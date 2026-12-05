@@ -129,7 +129,10 @@
                         <configuration>
                             <artifactSet>
                                 <excludes>
-                                    <exclude>dev.jayms:*</exclude>
+                                    <exclude>dev.jayms:voxel-core</exclude>
+                                    <exclude>dev.jayms:voxel-sandbox</exclude>
+                                    <exclude>dev.jayms:voxel-city</exclude>
+                                    <exclude>dev.jayms:voxel-physics</exclude>
                                 </excludes>
                             </artifactSet>
                             <shadedArtifactAttached>true</shadedArtifactAttached>
