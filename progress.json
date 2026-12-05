@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-05T15:39:20+00:00",
+  "updatedAt": "2026-12-05T16:37:02+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -4678,6 +4678,682 @@
       "status": "in_progress",
       "note": "Published and verified zero commits behind base. All 68 selected Windows tests passed. Awaiting independent review.",
       "updatedAt": "2026-12-05T15:39:15+00:00"
+    },
+    {
+      "id": "subproject-test-ownership",
+      "title": "Subproject test ownership",
+      "description": "City simulation, battle physics and engine tests now compile alongside their projects. Full reactor verification is running.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Subproject pull request",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/122"
+        }
+      ],
+      "status": "in_progress",
+      "note": "City simulation, battle physics and engine tests now compile alongside their projects. Full reactor verification is running.",
+      "updatedAt": "2026-12-05T16:37:02+00:00"
+    },
+    {
+      "id": "893fdc56-722d-4959-9eac-c7a0aa57aa22",
+      "title": "Voxel Battle Simulator offline arena",
+      "description": "Inspecting desktop routes and shared 120 Hz physics; bounded prototype uses two six-part fighters, ten attachments, no persistence. Runner owns publication.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Fight, knockdown and symmetric breakup fixtures; pending runner publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-38393366646335362d373232642d343935392d396561632d633761306161353761613232/dashboard/evidence/battle-fight.mp4"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Implementation and local validation finished: 73 distinct focused/compatibility tests, packaged jars, native combat/action-loss/reset, CLI/catalog launches and bounded desktop references passed. Fresh 14.143 s F10 clip and PNGs await runner publication. Exact-head hosted CI, synchronized-base validation, independent review and physical-GPU 60 FPS qualification remain pending.",
+      "updatedAt": "2026-11-22T00:50:54+00:00"
+    },
+    {
+      "id": "d04d25bc-dc2f-47a8-963f-e48398746f43",
+      "title": "HCF / PotPvP 3 \u2014 Faction combat, classes and objectives",
+      "description": "Prerequisite item 2 is merged at 30a06872. Building a separate opt-in HCF ruleset using the shared courtyard, combat service and native client; practice and existing saves stay isolated. Runner owns publication.",
+      "evidence": [
+        {
+          "kind": "video",
+          "label": "F10 team playtest (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64303464323562632d646332662d343761382d393633662d653438333938373436663433/dashboard/evidence/hcf-team-playtest.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "Ally aura and contested KOTH (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64303464323562632d646332662d343761382d393633662d653438333938373436663433/dashboard/evidence/hcf-team-aura-koth.png"
+        },
+        {
+          "kind": "image",
+          "label": "Tagged home rejection (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64303464323562632d646332662d343761382d393633662d653438333938373436663433/dashboard/evidence/hcf-tagged-home-rejected.png"
+        },
+        {
+          "kind": "image",
+          "label": "Combat logout and DTR loss (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64303464323562632d646332662d343761382d393633662d653438333938373436663433/dashboard/evidence/hcf-logout-deathban.png"
+        },
+        {
+          "kind": "image",
+          "label": "Rogue backstab (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64303464323562632d646332662d343761382d393633662d653438333938373436663433/dashboard/evidence/hcf-rogue-backstab.png"
+        },
+        {
+          "kind": "image",
+          "label": "KOTH takeover and zero DTR (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64303464323562632d646332662d343761382d393633662d653438333938373436663433/dashboard/evidence/hcf-koth-takeover.png"
+        },
+        {
+          "kind": "image",
+          "label": "Zero-DTR supply raid (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64303464323562632d646332662d343761382d393633662d653438333938373436663433/dashboard/evidence/hcf-raid-zero-dtr.png"
+        },
+        {
+          "kind": "report",
+          "label": "Validation and qualification gates (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64303464323562632d646332662d343761382d393633662d653438333938373436663433/docs/hcf-factions-validation.md"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Local implementation and validation complete. Final Java 17 verify passed 128 tests and packaging; five real TLS clients passed normal-entry classes, KOTH, combat logout/reconnect, zero-DTR raid and resupply. Fresh F10 MP4 is 1,355,946 bytes, 11.219s, all 98 frames decoded; screenshots and sampled frames visually inspected. Tick batching reduced 64-operation durable burst from 145.496ms to 7.019ms. Runner publication, exact-head hosted checks and independent review remain pending; physical-GPU qualification gates stable rollout.",
+      "updatedAt": "2026-11-20T05:22:08+00:00"
+    },
+    {
+      "id": "ded4d353-5ee3-47bd-9c46-04b3ee7f53d9",
+      "title": "HCF / PotPvP 2 \u2014 Playable No Debuff and Debuff duels",
+      "description": "Opt-in No Debuff and Debuff duels, with server-owned combat, isolated matches and recovery when pre-round peers leave.",
+      "evidence": [
+        {
+          "kind": "video",
+          "label": "Historical aacdd747: Two-client native duel",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/aacdd74724f5c8fd89fe5e27f9e633366d4d5e81/dashboard/evidence/practice-real-duel.mp4"
+        },
+        {
+          "kind": "video",
+          "label": "Historical aacdd747: Production controls and actual F10",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/aacdd74724f5c8fd89fe5e27f9e633366d4d5e81/dashboard/evidence/practice-controls.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "Historical aacdd747: 150 ms Debuff result",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/aacdd74724f5c8fd89fe5e27f9e633366d4d5e81/dashboard/evidence/practice-150ms-result.png"
+        },
+        {
+          "kind": "report",
+          "label": "Historical aacdd747: Validation report",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/aacdd74724f5c8fd89fe5e27f9e633366d4d5e81/docs/practice-duels-validation.md"
+        },
+        {
+          "kind": "video",
+          "label": "Historical c1961fe3: Revised real duel",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/c1961fe3d6bc44acc2f4e4eb305fd3e14fa0da01/dashboard/evidence/practice-lifecycle-duel.mp4"
+        },
+        {
+          "kind": "video",
+          "label": "Historical c1961fe3: READY recovery with actual F10",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/c1961fe3d6bc44acc2f4e4eb305fd3e14fa0da01/dashboard/evidence/practice-lifecycle-recovery.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "Historical c1961fe3: Recovered replacement duel",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/c1961fe3d6bc44acc2f4e4eb305fd3e14fa0da01/dashboard/evidence/practice-lifecycle-recovered-live.png"
+        },
+        {
+          "kind": "image",
+          "label": "Historical c1961fe3: Revised 150 ms Debuff result",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/c1961fe3d6bc44acc2f4e4eb305fd3e14fa0da01/dashboard/evidence/practice-lifecycle-150ms-result.png"
+        },
+        {
+          "kind": "report",
+          "label": "Historical c1961fe3: Lifecycle fixes and validation",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/c1961fe3d6bc44acc2f4e4eb305fd3e14fa0da01/docs/practice-duels-lifecycle-validation.md"
+        },
+        {
+          "kind": "image",
+          "label": "practice-input-kit-0ms-result.png; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/dashboard/evidence/practice-input-kit-0ms-result.png"
+        },
+        {
+          "kind": "image",
+          "label": "practice-input-kit-150ms-result.png; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/dashboard/evidence/practice-input-kit-150ms-result.png"
+        },
+        {
+          "kind": "image",
+          "label": "practice-input-kit-80ms-result.png; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/dashboard/evidence/practice-input-kit-80ms-result.png"
+        },
+        {
+          "kind": "video",
+          "label": "practice-input-kit-duel.mp4; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/dashboard/evidence/practice-input-kit-duel.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "practice-input-kit-edited.png; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/dashboard/evidence/practice-input-kit-edited.png"
+        },
+        {
+          "kind": "image",
+          "label": "practice-input-kit-frozen-result.png; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/dashboard/evidence/practice-input-kit-frozen-result.png"
+        },
+        {
+          "kind": "video",
+          "label": "practice-input-kit-keyboard.mp4; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/dashboard/evidence/practice-input-kit-keyboard.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "practice-input-kit-rematch.png; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/dashboard/evidence/practice-input-kit-rematch.png"
+        },
+        {
+          "kind": "image",
+          "label": "practice-input-kit-result.png; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/dashboard/evidence/practice-input-kit-result.png"
+        },
+        {
+          "kind": "image",
+          "label": "practice-input-kit-sprint.png; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/dashboard/evidence/practice-input-kit-sprint.png"
+        },
+        {
+          "kind": "report",
+          "label": "Sprint and RESULT kit validation; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-64656434643335332d356565332d343762642d396334362d303462336565376635336439/docs/practice-duels-input-kit-validation.md"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Fixed both new P2 findings: Shift-before-W starts sprint on movement while sprint hits still require release/repress; RESULT edits a separate visible next-round kit and preserves finished stats. Java 17 verify passed 108 tests and packaging. Production keys/F10 and normal/80/150 ms two-client workflows passed (1699/1645/1687 matching ticks). Two fresh decoded MP4s are below 6 MB. Controller publication, new CI and independent re-review remain pending. Physical-GPU qualification still gates stable rollout.",
+      "updatedAt": "2026-11-20T03:59:57+00:00"
+    },
+    {
+      "id": "hcf-potpvp-1b-basalt-courtyard",
+      "title": "HCF / PotPvP 1B \u2014 Basalt Courtyard fixture",
+      "description": "Original opt-in Basalt Courtyard fixture with a stable local coordinate contract, reset, safe landing/collision queries and real engine preview.",
+      "evidence": [
+        {
+          "kind": "image",
+          "label": "Arena overview (published; bytes verified)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-63333939313338642d346637312d346166662d623461362d623834383362643835366263/dashboard/evidence/basalt-courtyard-overview.png"
+        },
+        {
+          "kind": "video",
+          "label": "Engine fixture playtest video (published; bytes verified)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-63333939313338642d346637312d346166662d623461362d623834383362643835366263/dashboard/evidence/basalt-courtyard-engine-preview.mp4"
+        },
+        {
+          "kind": "link",
+          "label": "Four-platform Java 17 checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/44648461072"
+        },
+        {
+          "kind": "link",
+          "label": "Arena usage and coordinate contract",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/ac03fa413ca5d6067233fbb09e741223ba751f7c/docs/basalt-courtyard.md"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Ready for independent review of ac03fa413ca5d6067233fbb09e741223ba751f7c. Java 17 Maven verify, MP3 smoke and packaging passed on Linux, Windows, Intel Mac and Arm Mac: 787 tests per platform, 0 failures/errors, 1 opt-in browser skip; all 8 arena tests passed. 48 local regressions and the native fixture playtest passed. Published PNG/MP4 bytes match the tested head. No unrelated source changes or deletions. Final multiplayer scenarios belong to item 2; physical-GPU performance and stable rollout remain unqualified. Runner publication of this progress-only update and independent review remain pending.",
+      "updatedAt": "2026-11-20T01:01:45+00:00"
+    },
+    {
+      "id": "hcf-combat-1a",
+      "title": "HCF / PotPvP 1A \u2014 Combat rules and consumables",
+      "description": "Implementing an opt-in Java 17 combat foundation with immutable profiles, server-owned state and deterministic CLI validation. Publication is reserved to the controller.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Live combat CLI playtest PNG (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-35636530323038622d646165302d343364632d393832632d353464656239613166383332/dashboard/evidence/hcf-combat-1a-playtest.png"
+        },
+        {
+          "kind": "link",
+          "label": "Combat contract and validation notes (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-35636530323038622d646165302d343364632d393832632d353464656239613166383332/docs/hcf-combat-foundation.md"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Implementation and local validation complete: full Java 17 Maven verify passed (779 tests, 0 failures/errors, 1 opt-in browser skip); 28 combat and 67 direct regression tests passed. Live CLI playtest/media and synthetic capacity probe passed. Controller synchronization, publication and exact-head hosted CI remain pending before independent review.",
+      "updatedAt": "2026-11-19T23:55:19+00:00"
+    },
+    {
+      "id": "63d1aff7-c119-4abe-bfc8-53c7ce6b68d3",
+      "title": "iOS trusted validator: bounded expanded native test receipts",
+      "description": "Implementing a bounded 64-entry receipt limit with synthetic boundary and guard checks. Native and physical qualification gates remain required; runner owns publication.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Synthetic CLI results image; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36336431616666372d633131392d346162652d626663382d353363376365366236386433/dashboard/evidence/ios-receipt-capacity-synthetic-cli.png"
+        },
+        {
+          "kind": "link",
+          "label": "Synthetic validation report; pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36336431616666372d633131392d346162652d626663382d353363376365366236386433/dashboard/evidence/ios-receipt-capacity-validation.json"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Implemented 64-entry capacity only; 61 synthetic Python tests, parser playtest, compilation and diff checks passed. Local sanitized CLI image/report await runner publication and independent review. Native and physical qualification remain gated.",
+      "updatedAt": "2026-11-19T20:55:33+00:00"
+    },
+    {
+      "id": "living-landscape",
+      "title": "Living music landscape",
+      "description": "Living voxel terrain, rooted vegetation, water and bounded musical effects; controls and native audio retained.",
+      "evidence": [
+        {
+          "kind": "report",
+          "label": "Validation and pending qualifications (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-validation.md"
+        },
+        {
+          "kind": "report",
+          "label": "Three matched performance pairs (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-performance.json"
+        },
+        {
+          "kind": "report",
+          "label": "24 focused tests (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-unit-check.json"
+        },
+        {
+          "kind": "image",
+          "label": "Original baseline (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-baseline.png"
+        },
+        {
+          "kind": "image",
+          "label": "Living terrain and rooted grove (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-live-bass.png"
+        },
+        {
+          "kind": "image",
+          "label": "High-frequency fireflies (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-live-treble.png"
+        },
+        {
+          "kind": "video",
+          "label": "F10 contrasting passages and natural calm (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-live.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "Natural all-effect expiry (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-live-expired.png"
+        },
+        {
+          "kind": "report",
+          "label": "Final exact-head hosted results (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-final-hosted-review.md"
+        },
+        {
+          "kind": "video",
+          "label": "Hosted F10 contrasting passages and calm (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-final-hosted-live.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "Hosted decoded F10 frames (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-final-hosted-live-video-contact.png"
+        },
+        {
+          "kind": "report",
+          "label": "Restored Asset Manager and current landscape validation (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-restoration-validation.md"
+        },
+        {
+          "kind": "image",
+          "label": "Restored native model intake and inventory (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-restored-asset-manager-inventory.png"
+        },
+        {
+          "kind": "report",
+          "label": "Restored-source exact-head qualification (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-restored-hosted-review.md"
+        },
+        {
+          "kind": "video",
+          "label": "Restored-source hosted F10 (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-restored-hosted-live.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "Restored-source hosted decoded frames (published)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-32303665306237372d623933612d346464642d383435342d346162633836393964313931/dashboard/evidence/landscape-restored-hosted-live-video-contact.png"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Current-source audit: d412d969 already contains latest master 4a0bbd6a; product/harness source matches qualified 2e688dc6. Both current-head builds passed. 32 Asset Manager files preserved; no tracked deletions. Published F10/contact sheet/report hashes verified. Existing 29 test passes (1 optional browser unit skipped), real browser E2E, native workflows, 1800-second soak and three timing pairs remain valid. Ready for independent review. Physical GPU/audio remains pending and gates stable rollout.",
+      "updatedAt": "2026-10-23T06:00:47+00:00"
+    },
+    {
+      "id": "2ae7c6f2-358b-4d7a-8906-4c3687cda4ff",
+      "title": "Unblock Hub preview packaging: use a macOS-compatible package version",
+      "description": "Checking the registered workflow package version and boundary-generation contract. Publication is runner-owned.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Implemented 1.0.N package versions. Six registration/packaging tests and workflow syntax checks pass; old mapping fails all eight boundary/platform cases. Local report and rendered CLI evidence await runner publication and independent review. Native packaging rerun follows merge; physical qualification remains pending.",
+      "updatedAt": "2026-10-21T11:09:06+00:00"
+    },
+    {
+      "id": "register-hub-preview-build-2026-10-20",
+      "title": "Register controller-only Hub preview package preparation",
+      "description": "Inspecting exact launcher workflow and adding read-only source, generation and catalog fences. Publication remains controller-owned.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Local registration test report (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-31333464633235302d303833302d346363332d613065382d353937613231663538316535/dashboard/evidence/hub-preview-registration-tests.json"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Rebase complete at f0b4084b. Five CLI registration tests, YAML and embedded Bash/Python syntax checks passed. Both Hub and music-mp3 entries retained; current-master music features and existing workflows preserved. Refreshed report/image saved locally. Ready for independent review; hosted packaging and parent launcher qualification remain pending.",
+      "updatedAt": "2026-10-20T22:06:12+00:00"
+    },
+    {
+      "id": "music-mp3",
+      "title": "Music Visualizer MP3 loading",
+      "description": "Inspecting Java Sound import; retain 32 MiB input and decoded limits. Adding decoder and native workflow checks.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "MP3 validation report (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-61643037396437352d643830382d343361332d396664322d613831663766373738623861/dashboard/evidence/music-mp3-validation.md"
+        },
+        {
+          "kind": "link",
+          "label": "Exact-head hosted validation (queued at inspection)",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/39493586227"
+        },
+        {
+          "kind": "link",
+          "label": "Fresh MP3 workflow video (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-61643037396437352d643830382d343361332d396664322d613831663766373738623861/dashboard/evidence/music-mp3.mp4"
+        },
+        {
+          "kind": "link",
+          "label": "Native MP3 validation and media (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-61643037396437352d643830382d343361332d396664322d613831663766373738623861/dashboard/evidence/music-mp3-validation.md"
+        },
+        {
+          "kind": "link",
+          "label": "Exact-source Linux CI passed",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/39497933277/job/118887726813"
+        },
+        {
+          "kind": "link",
+          "label": "Exact-head four-platform CI passed",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/39497933277"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Implemented and validated; ready for independent review. Exact source e6e1acb4 passed local full Java 17 verify and all four hosted desktop jobs; downloaded artifacts each confirm 741 tests / 142 suites, zero failures/errors/skips. Native MP3 workflow and published media independently verified. Awaiting reviewer; physical speaker/GPU stable-rollout gates retained.",
+      "updatedAt": "2026-10-20T21:48:14+00:00"
+    },
+    {
+      "id": "61353661313662322d303366332d343264362d613762342d653335666538313136623266",
+      "title": "Voxel Street \u2014 first playable trading day",
+      "description": "Implementing deterministic trading simulation, focused voxel desk, and full-loop tests. Publication is reserved to the controller.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Linux full-loop MP4 (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-61353661313662322d303366332d343264362d613762342d653335666538313136623266/dashboard/evidence/voxel-street-playthrough-linux.mp4"
+        },
+        {
+          "kind": "link",
+          "label": "Closing review image (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-61353661313662322d303366332d343264362d613762342d653335666538313136623266/dashboard/evidence/voxel-street-review.png"
+        },
+        {
+          "kind": "link",
+          "label": "Validation notes (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-61353661313662322d303366332d343264362d613762342d653335666538313136623266/dashboard/evidence/voxel-street-validation.md"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Review fix: website package now includes Voxel Street and a home-page launch link. Package integration check passed; full real-time playtest from the built site is running. Physical-GPU qualification remains pending.",
+      "updatedAt": "2026-10-20T17:39:33+00:00"
+    },
+    {
+      "id": "music-visualizer",
+      "title": "Voxel Music Visualizer",
+      "description": "Local music application with independent stereo-channel energy analysis, bounded voxel effects and playback controls; awaiting independent review.",
+      "evidence": [
+        {
+          "kind": "video",
+          "label": "F10 MP4 (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36663630636537352d393361332d343631392d396238662d393665636466306164316163/dashboard/evidence/music-visualizer.mp4"
+        },
+        {
+          "kind": "report",
+          "label": "Validation report (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36663630636537352d393361332d343631392d396238662d393665636466306164316163/dashboard/evidence/music-validation.md"
+        },
+        {
+          "kind": "image",
+          "label": "Controls and beat memory (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36663630636537352d393361332d343631392d396238662d393665636466306164316163/dashboard/evidence/music-controls.png"
+        },
+        {
+          "kind": "image",
+          "label": "Antiphase bass response (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36663630636537352d393361332d343631392d396238662d393665636466306164316163/dashboard/evidence/music-antiphase.png"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Stereo phase cancellation fixed without changing playback PCM. 16 focused tests pass, including decoded antiphase and left/right-only tones. Fresh native stereo workflow and Main/Sandbox/City regressions pass; package build passes. Linux llvmpipe 1100x720: 68.10 FPS. Fresh F10 MP4 1,394,976 bytes, 94 decoded frames, 11.34 s. Revised evidence awaits controller publication; physical GPU/speaker qualification remains pending.",
+      "updatedAt": "2026-10-20T13:59:47+00:00"
+    },
+    {
+      "id": "voxel-asset-manager",
+      "title": "Voxel Asset Manager",
+      "description": "Inspected launcher and existing model serialization/library. Original skyscraper geometry requested; implementation and workflow validation remain pending.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Rebased source validated: 15 tests/package, Launcher-browser-engine and native both-seed workflow pass. Fresh media captured and decoded. Awaiting controller feature publication and exact-source CI.",
+      "updatedAt": "2026-10-21T12:06:01+00:00"
+    },
+    {
+      "id": "9c35cf2b-7ce5-4874-9649-13bf9392c208",
+      "title": "Voxel Sandbox: eliminate frame drops when loading new chunks",
+      "description": "Bounded async Sandbox generation, staged mesh/lighting work, reusable GPU stores and worker-built mip levels; validated on the available Linux software renderer.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Ready for controller push/review. Delayed-writer history race reproduced then fixed with reply-based pacing; 5 repeated regressions and full Java 17 verify passed (731 tests/140 suites). Bounded terrain-readiness helper and 3 native multiplayer runs passed, including a real two-pump case. Offline/F10 and City passed; fresh clip decoded/inspected. Hosted Mac ARM rerun pending push; physical-GPU/performance gates unchanged.",
+      "updatedAt": "2026-10-18T05:28:05+00:00"
+    },
+    {
+      "id": "607ad2ae-9047-4ee1-bff3-f41033b6a910",
+      "title": "Voxel Space Invaders: alternate-Earth portal",
+      "description": "Adds a walk-through portal from secured alien ground combat to an original occupied 1964 harbour chapter.",
+      "evidence": [
+        {
+          "kind": "report",
+          "label": "Validation report \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36303761643261652d393034372d346565312d626666332d663431303333623661393130/dashboard/evidence/portal-validation.md"
+        },
+        {
+          "kind": "video",
+          "label": "Portal journey \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36303761643261652d393034372d346565312d626666332d663431303333623661393130/dashboard/evidence/portal-journey.mp4"
+        },
+        {
+          "kind": "video",
+          "label": "Normal-rules guard fight \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36303761643261652d393034372d346565312d626666332d663431303333623661393130/dashboard/evidence/portal-natural-combat.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "Source portal \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36303761643261652d393034372d346565312d626666332d663431303333623661393130/dashboard/evidence/portal-source-chromium-desktop.png"
+        },
+        {
+          "kind": "image",
+          "label": "1964 arrival \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36303761643261652d393034372d346565312d626666332d663431303333623661393130/dashboard/evidence/portal-arrival-chromium-desktop.png"
+        },
+        {
+          "kind": "image",
+          "label": "Recoverable preparation failure \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36303761643261652d393034372d346565312d626666332d663431303333623661393130/dashboard/evidence/portal-failure-webkit-desktop.png"
+        },
+        {
+          "kind": "image",
+          "label": "Reduced landscape \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-36303761643261652d393034372d346565312d626666332d663431303333623661393130/dashboard/evidence/portal-arrival-chromium-touch-landscape.png"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Git recovery complete on c6891730; game hashes unchanged. Fresh final-source checks passed: 86 unit tests and all four Chromium/WebKit desktop/touch portal, combat, objective and recovery workflows. Fresh 48-second video and screenshots saved. Awaiting controller publication and independent review; no deployment performed.",
+      "updatedAt": "2026-10-16T22:21:35+00:00"
+    },
+    {
+      "id": "skip-unchanged-shared-engine-block-writes",
+      "title": "Skip unchanged shared-engine block writes",
+      "description": "Checking encoded uniform-cell semantics and CPU-only Java regression coverage.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "CPU cell playtest image (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-6c6f6f702d64663263356131332d656263302d343233352d383361302d346232653365383135633137/dashboard/evidence/chunk-unchanged-write.png"
+        },
+        {
+          "kind": "link",
+          "label": "Java verification report (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-6c6f6f702d64663263356131332d656263302d343233352d383361302d346232653365383135633137/dashboard/evidence/chunk-unchanged-write-report.json"
+        }
+      ],
+      "status": "complete",
+      "note": "Implemented guard; 39 selected Java checks and CPU integration playtest passed. Awaiting independent review; evidence publication reserved to controller.",
+      "updatedAt": "2026-10-16T03:03:48+00:00"
+    },
+    {
+      "id": "shared-free-camera-speed",
+      "title": "Normalize shared free-camera movement speed",
+      "description": "Inspecting movement math; adding CPU and GLFW workflow checks.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Implemented and locally verified: 15 CPU/regression tests and six live GLFW input cases pass. Evidence captured; pending controller publication and independent review.",
+      "updatedAt": "2026-10-16T01:01:40+00:00"
+    },
+    {
+      "id": "35646363663531322d366264352d343836662d396630622d383337616439623934383133",
+      "title": "Minecraft-style tool holding and swing presentation",
+      "description": "Inspecting current grip, animation and render harness; preparing fresh baseline captures.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Tool presentation implemented; 34 regressions, Sandbox and City workflows, final-source observer/FOV arc checks passed. Evidence saved; awaiting controller synchronization and independent review.",
+      "updatedAt": "2026-10-16T00:11:40+00:00"
+    },
+    {
+      "id": "loop-3d3209e0-5089-49f5-a18e-fe5c4ed9afda",
+      "title": "Reject invalid shared-engine block raycast inputs",
+      "description": "Inspecting ray input validation and adding focused CPU regression checks.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Implementation and Java 17 CPU validation finished: 16 tests passed. Evidence saved locally; awaiting controller publication and independent review.",
+      "updatedAt": "2026-10-15T22:28:07+00:00"
+    },
+    {
+      "id": "7d0eaed5-c9e3-4f16-80fa-2b07c154a91d",
+      "title": "Space Invaders level 3 ground combat",
+      "description": "Implementing isolated ground mission, frozen terrain handoff, perspective renderer and combat controls. Controller owns publication.",
+      "evidence": [
+        {
+          "kind": "report",
+          "label": "ground-validation.md (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-37643065613964352d633965332d346631362d383066612d326230376331353461393164/dashboard/evidence/ground-validation.md"
+        },
+        {
+          "kind": "video",
+          "label": "ground-playtest.mp4 (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-37643065613964352d633965332d346631362d383066612d326230376331353461393164/dashboard/evidence/ground-playtest.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "ground-after-chromium-390.png (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-37643065613964352d633965332d346631362d383066612d326230376331353461393164/dashboard/evidence/ground-after-chromium-390.png"
+        },
+        {
+          "kind": "link",
+          "label": "Reviewed orbital-to-FPS video (pending controller publication)",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-37643065613964352d633965332d346631362d383066612d326230376331353461393164/dashboard/evidence/ground-orbital-playtest.mp4"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Implementation ready for independent review on synchronized base 9b069b2. 73 unit tests, six default Chromium/WebKit workflows, reviewed orbital-preview workflow, controls/edge/launcher regressions and 20 classic collision cases pass. Fresh normal-speed clips and screenshots saved; physical hardware and deployment checks remain follow-up. Controller owns publication.",
+      "updatedAt": "2026-10-15T22:04:35+00:00"
+    },
+    {
+      "id": "orbital-descent",
+      "title": "Milestone 1: opt-in orbital descent preview",
+      "description": "Implementing a shared planet profile, browser atmosphere and continuous entry camera. Validation remains pending.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Milestone 1 review fix validated: old-shader control reproduced black band; corrected WebGL exterior/shell poses and airless framebuffer checks passed. 53 units and Chromium/WebKit ordinary gate passed. New captures/video/report saved. Both renderers remain opt-in; R1\u2013R5 and hardware qualification stay open.",
+      "updatedAt": "2026-10-15T21:28:36+00:00"
+    },
+    {
+      "id": "36646561376136642d646639322d343635352d616365372d356135643135353263316664",
+      "title": "Upright held-tool grips",
+      "description": "Inspecting model handle anchors and shared player attachment paths.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Implemented shared lower-handle grip. 37 focused tests, Sandbox placement, City compatibility and two-client rendered grip checks passed. Final media is local; controller publication, synchronization and independent review remain.",
+      "updatedAt": "2026-10-14T11:48:56+00:00"
+    },
+    {
+      "id": "dc0aba35-2d3f-4eac-abdb-2c27245b7f27",
+      "title": "Voxel City One: historical metrics and improved line-chart dashboards",
+      "description": "Authoritative collection, bounded CRC-checked persistence, authenticated queries and native charts are implemented. Final validation covers exact range edges, company comparisons, application reload and scaled UI. Fixed the progress ID to match this queue assignment.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Fixed/custom Overview queries, comparisons and sparklines now retain selected bounds. Final 18 focused tests, TLS range-change regression, packaging, 48-step dashboard and 57-step Overview runs passed. Fresh screenshots and three fully decoded F10 clips below 6 MB await controller publication and independent review.",
+      "updatedAt": "2026-10-14T04:11:20+00:00"
+    },
+    {
+      "id": "cdfd1695-7113-4601-a7cc-f671ee4a71c2",
+      "title": "Voxel Sandbox recipe book for tools and goods",
+      "description": "Responsive Sandbox inventory recipe book, real wooden and stone tool items, stable catalog identities and authoritative bounded batch crafting.",
+      "evidence": [
+        {
+          "label": "Linux software-rendered F10 highlights \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-63646664313639352d373131332d343630312d613763632d663637316565346137316332/dashboard/evidence/recipe-book-tour.mp4",
+          "kind": "video"
+        },
+        {
+          "label": "Recipe book missing ingredients, 1280x720 \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-63646664313639352d373131332d343630312d613763632d663637316565346137316332/dashboard/evidence/recipe-book-missing.png",
+          "kind": "image"
+        },
+        {
+          "label": "Recipe goods details, 640x480 \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-63646664313639352d373131332d343630312d613763632d663637316565346137316332/dashboard/evidence/recipe-book-small-goods.png",
+          "kind": "image"
+        },
+        {
+          "label": "Client A held and remote tool models \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-63646664313639352d373131332d343630312d613763632d663637316565346137316332/dashboard/evidence/recipe-network-first-hands.png",
+          "kind": "image"
+        },
+        {
+          "label": "Client B held and dropped tool models \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-63646664313639352d373131332d343630312d613763632d663637316565346137316332/dashboard/evidence/recipe-network-second-hands.png",
+          "kind": "image"
+        },
+        {
+          "label": "Commands, results, source and media hashes \u2014 pending controller publication",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/feature/queue-63646664313639352d373131332d343630312d613763632d663637316565346137316332/dashboard/evidence/recipe-book-validation.json",
+          "kind": "report"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Implementation and local validation complete: 86 tests, four desktop package checks, offline and two-client native software-rendered playtests, ordinary/small screenshots and 20-second F10 highlights. Awaiting controller master synchronization and independent exact-head review.",
+      "updatedAt": "2026-10-12T18:51:38+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
