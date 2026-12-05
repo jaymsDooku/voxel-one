@@ -219,6 +219,7 @@ public final class PracticeGame {
     private void runScene(FrameObserver observer) throws Exception {
         World world = new World();
         try (var recorder = new ScreenRecorder(recordings);
+             var audio = new PracticeAudio();
              var shader = new ShaderProgram("shaders/voxel.vert", "shaders/voxel.frag");
              var rendering = new RenderPipeline(GraphicsProfile.preset(GraphicsProfile.Preset.LOW)
                      .with(GraphicsProfile.Key.SHADOWS, "OFF").with(GraphicsProfile.Key.AA, "OFF"), shader);
@@ -238,6 +239,7 @@ public final class PracticeGame {
                 if (entry.getKey().chunkY() >= 2) entry.getValue().checkMesh();
             bind(recorder);
             view = snapshot();
+            audio.observe(view);
             updatePresentation(System.nanoTime(), observer);
             window.show();
             glViewport(0, 0, width, height);
@@ -262,6 +264,7 @@ public final class PracticeGame {
                     }
                 }
                 view = snapshot();
+                audio.observe(view);
                 updatePresentation(now, observer);
                 if (width == 0 || height == 0) { glfwWaitEventsTimeout(.1); continue; }
                 render(world, shader, rendering, models, avatars, hitboxes, now);
@@ -1133,7 +1136,7 @@ public final class PracticeGame {
 
     private void drawInventory(Overlay ui) {
         float x = (width - 540) / 2f, y = (height - 184) / 2f;
-        ui.rectangle(x - 12, y - 46, 564, 242, .031f, .05f, .065f, .96f);
+        ui.rectangle(x - 12, y - 46, 564, 242, .031f, .05f, .065f, .64f);
         ui.text(view.phase() == Phase.WAITING ? "Kit layout" : "Inventory", x, y - 33, 1.6f);
         ui.text("Click two slots  |  Shift-click to move  |  Hotbar key to swap hovered slot", x, y - 15, 1.05f);
         int hovered = hoveredInventorySlot();

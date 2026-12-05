@@ -59,6 +59,7 @@ class BowPhysicsTest {
         draw(armed, 1, 2);
         release(armed, 1);
         assertTrue(armed.projectiles().isEmpty());
+        assertEquals(-1, armed.snapshot(1).bowSoundTick());
         assertEquals(2, armed.snapshot(1).inventory().get(35).count());
         assertEquals(384, armed.snapshot(1).bowDurability());
 
@@ -72,6 +73,7 @@ class BowPhysicsTest {
         armed.tick();
         var flight = armed.projectiles().get(0);
         assertTrue(flight.critical());
+        assertTrue(armed.snapshot(1).bowSoundTick() >= 0);
         assertFalse(flight.embedded());
         assertEquals(2.97, flight.velocity().x(), EPSILON);
         assertTrue(armed.snapshot(1).velocity().x() > 0);
@@ -126,6 +128,7 @@ class BowPhysicsTest {
         assertFalse(arrow.critical());
         assertEquals(2.95, arrow.position().x(), EPSILON);
         assertEquals(20, e.snapshot(2).health());
+        assertEquals(-1, e.snapshot(2).damageSoundTick());
         assertTrue(e.join(3, new Vec3(2.5, 1, .5), 180));
         for (int tick = 0; tick < 6; tick++) e.tick();
         assertEquals(1, e.projectiles().size());
@@ -233,6 +236,7 @@ class BowPhysicsTest {
         assertEquals(-1, e.snapshot(2).hurtTick());
         assertEquals(-1, e.snapshot(2).impulseTick());
         assertTrue(e.snapshot(3).health() < e.snapshot(4).health());
+        assertTrue(e.snapshot(3).damageSoundTick() >= 0);
         assertTrue(e.snapshot(4).health() < 20);
         assertTrue(e.snapshot(3).hitImpulse().x() > 0);
         assertTrue(e.snapshot(4).hitImpulse().z() > 0);

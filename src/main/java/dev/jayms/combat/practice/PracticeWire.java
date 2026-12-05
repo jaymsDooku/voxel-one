@@ -19,7 +19,7 @@ final class PracticeWire {
     static final int MAGIC = 0x56505241, LEGACY_VERSION = 1, POSE_VERSION = 2, CLICK_VERSION = 3,
             WALL_VERSION = 4, IMPULSE_VERSION = 5, SWING_VERSION = 6, KNOCKBACK_LAB_VERSION = 7,
             TEAMFIGHTING_LAB_VERSION = 8, BATTLEFIELD_VERSION = 9, VAULT_BATTLES_VERSION = 10,
-            BOW_VERSION = 11, EXPLOSIVE_ARROW_VERSION = 12, VERSION = EXPLOSIVE_ARROW_VERSION;
+            BOW_VERSION = 11, EXPLOSIVE_ARROW_VERSION = 12, SOUND_VERSION = 13, VERSION = SOUND_VERSION;
     static final float MAX_VELOCITY = 3.9f; // Paper 1.7.10 entity velocity packet component bound.
     static final int CONTROL = 1, READY = 2, SWAP = 3, ACTION = 4;
     // SWAP with an out-of-range destination is ignored by older arena servers.
@@ -173,6 +173,10 @@ final class PracticeWire {
             out.writeUTF(line.substring(0, Math.min(line.length(), 120)));
         }
         if (v.kit() == Kit.VAULT_BATTLES) out.writeByte(v.vaultStage().ordinal());
+        if (version >= SOUND_VERSION) {
+            out.writeLong(v.sounds().damageTick());
+            out.writeLong(v.sounds().bowTick());
+        }
     }
 
     static View readView(DataInputStream in, int version) throws IOException {
@@ -273,9 +277,18 @@ final class PracticeWire {
             status.add(line);
         }
         VaultStage vaultStage = kit == Kit.VAULT_BATTLES ? readEnum(in, VaultStage.values()) : null;
+        var sounds = version >= SOUND_VERSION
+                ? new PracticeMatch.SoundCues(readSoundTick(in, tick), readSoundTick(in, tick))
+                : PracticeMatch.SoundCues.NONE;
         return new View(phase, kit, result, winner, ticksLeft, spectatorId, tick, List.copyOf(fighters),
                 List.copyOf(inventory), food, cooldown, java.util.Map.copyOf(effects), List.copyOf(durability),
-                List.copyOf(missiles), hit, splash, List.copyOf(status), vaultStage);
+                List.copyOf(missiles), hit, splash, List.copyOf(status), vaultStage, sounds);
+    }
+
+    private static long readSoundTick(DataInputStream in, long tick) throws IOException {
+        long soundTick = in.readLong();
+        if (soundTick < -1 || soundTick > tick) throw new IOException("Invalid combat sound tick");
+        return soundTick;
     }
 
     private static Item wireItem(Item item, int version) {
