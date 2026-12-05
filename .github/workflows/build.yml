@@ -43,6 +43,7 @@ jobs:
           java-version: '17'
           cache: maven
       - run: mvn --batch-mode verify
+      - run: python3 deploy/check_distribution.py
       - name: Check bundled MP3 decoder in shipped client
         run: java -cp target/voxel-one-1.0-SNAPSHOT-client.jar deploy/MusicMp3DecodeSmoke.java
       - name: Summarize Maven tests without runtime data
