@@ -82,7 +82,7 @@ class SurvivalTest {
     @Test
     void offlineBreakPickupPlacementAndSave() throws Exception {
         Path save = temp.resolve("offline.dat");
-        LocalGame g = new LocalGame(save, 42);
+        SurvivalWorld g = new SurvivalWorld(save, 42);
         var e = new Protocol.Edit(0, 10, 0, 0);
         assertTrue(g.edit(e, Blocks.STONE, 0));
         assertEquals(0, g.inventory.count(0));
@@ -95,7 +95,7 @@ class SurvivalTest {
         assertFalse(g.edit(new Protocol.Edit(2, 10, 0, Blocks.STONE), 0, 0));
         assertEquals(0, g.inventory.count(0));
         g.save();
-        LocalGame loaded = new LocalGame(save, 999);
+        SurvivalWorld loaded = new SurvivalWorld(save, 999);
         assertEquals(42, loaded.seed);
         assertEquals(place, loaded.edits.get(place.key()));
         assertEquals(0, loaded.inventory.count(0));
@@ -103,7 +103,7 @@ class SurvivalTest {
 
     @Test
     void fallingHurtsFlightIsSafeAndDeathRespawns() throws Exception {
-        LocalGame g = new LocalGame(temp.resolve("health.dat"), 1);
+        SurvivalWorld g = new SurvivalWorld(temp.resolve("health.dat"), 1);
         g.tick(new Protocol.Pose(0, 0, 20, 0, 0, 0), false, .01f, b -> 3);
         assertFalse(g.tick(new Protocol.Pose(0, 0, 10, 0, 0, 0), true, .01f, b -> 3));
         assertEquals(13, g.health);

@@ -84,17 +84,17 @@ class ItemCraftingTest {
   var reload=ModelLibrary.read(new DataInputStream(new ByteArrayInputStream(out.toByteArray())));assertNotNull(reload.get(198));
  }
  @Test void localToolOverflowIsSplitAndPersistsThenDropsAndPicksUp() throws Exception {
-  Path file=temp.resolve("game.dat");var g=new LocalGame(file,42);var pose=new Protocol.Pose(0,8,70,24,0,0);
+  Path file=temp.resolve("game.dat");var g=new SurvivalWorld(file,42);var pose=new Protocol.Pose(0,8,70,24,0,0);
   g.inventory.add(165,64);g.inventory.add(190,64);g.inventory.add(2,34*64);
   assertTrue(g.craft(96,2,pose).contains("2 dropped nearby"));assertEquals(2,g.drops.size());
   assertTrue(g.drops.values().stream().allMatch(d->d.type()==191&&d.count()==1));
-  g.save();g=new LocalGame(file,999);assertEquals(42,g.seed);assertEquals(2,g.drops.size());
+  g.save();g=new SurvivalWorld(file,999);assertEquals(42,g.seed);assertEquals(2,g.drops.size());
   g.inventory.consume(Map.of(2,128));g.tick(pose,true,.016f,e->3);
   assertEquals(2,g.inventory.countType(191));assertTrue(g.drops.isEmpty());
   int slot=0;while(g.inventory.type(slot)!=191)slot++;
   assertTrue(g.drop(slot,pose).contains("Wooden pickaxe"));assertEquals(1,g.drops.size());
   g.tick(new Protocol.Pose(0,11,70,24,0,0),true,.016f,e->3);assertTrue(g.drops.isEmpty());assertEquals(2,g.inventory.countType(191));
-  g.save();var reload=new LocalGame(file,42);assertEquals(2,reload.inventory.countType(191));
+  g.save();var reload=new SurvivalWorld(file,42);assertEquals(2,reload.inventory.countType(191));
  }
  @Test void maximumAndIngredientSearchFollowChangedInventoryAndBackHasNoCycle() {
   var inv=new Inventory();inv.add(165,9); inv.add(190,4);assertEquals(2,Crafting.recipe(96).maximum(inv));
@@ -105,15 +105,15 @@ class ItemCraftingTest {
   hud.ingredient(3);assertEquals(96,hud.selectedRecipe());
  }
  @Test void localAuthorityRejectsFullDropCapacityAndGroundIdExhaustionAtomically() throws Exception {
-  var g=new LocalGame(temp.resolve("capacity.dat"),42);var pose=new Protocol.Pose(0,8,70,24,0,0);
+  var g=new SurvivalWorld(temp.resolve("capacity.dat"),42);var pose=new Protocol.Pose(0,8,70,24,0,0);
   g.inventory.add(165,64);g.inventory.add(190,64);g.inventory.add(2,34*64);
   for(int id=1;id<=Crafting.MAX_DROPS;id++)g.drops.put(id,new ItemDrop(id,2,1,100,70,100));
   assertTrue(g.craft(96,2,pose).contains("Too many ground items"));assertEquals(64,g.inventory.countType(165));assertEquals(64,g.inventory.countType(190));assertEquals(Crafting.MAX_DROPS,g.drops.size());
-  g.drops.clear();var f=LocalGame.class.getDeclaredField("nextDrop");f.setAccessible(true);f.setInt(g,Integer.MAX_VALUE);
+  g.drops.clear();var f=SurvivalWorld.class.getDeclaredField("nextDrop");f.setAccessible(true);f.setInt(g,Integer.MAX_VALUE);
   assertTrue(g.craft(96,2,pose).contains("IDs exhausted"));assertEquals(64,g.inventory.countType(165));assertTrue(g.drops.isEmpty());
  }
  @Test void heldDropNearWorldBoundaryStaysReachable() throws Exception {
-  var g=new LocalGame(temp.resolve("edge.dat"),42);g.inventory.add(191,1);
+  var g=new SurvivalWorld(temp.resolve("edge.dat"),42);g.inventory.add(191,1);
   var pose=new Protocol.Pose(0,Terrain.LIMIT,70,24,0,0);assertTrue(g.drop(0,pose).contains("Dropped"));
   var d=g.drops.values().iterator().next();assertEquals(Terrain.LIMIT-3,d.x());
   g.tick(new Protocol.Pose(0,d.x(),70,24,0,0),true,.016f,e->3);assertEquals(1,g.inventory.countType(191));assertTrue(g.drops.isEmpty());

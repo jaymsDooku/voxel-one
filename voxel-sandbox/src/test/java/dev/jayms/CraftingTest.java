@@ -79,7 +79,7 @@ class CraftingTest {
 
     @Test
     void overflowBecomesGroundItemsAndFractionalInventorySurvivesSaveReload() throws Exception {
-        var game = new LocalGame(temp.resolve("offline.dat"), 42);
+        var game = new SurvivalWorld(temp.resolve("offline.dat"), 42);
         game.inventory.add(Blocks.STONE, 64);
         game.inventory.add(Blocks.DIRT, 35 * 64);
         int half = Blocks.piece(Blocks.STONE, 1);
@@ -95,7 +95,7 @@ class CraftingTest {
         assertEquals(8, game.drops.values().stream().mapToInt(ItemDrop::count).sum());
         game.edits.put("10,70,24/1/0/0/0", new Protocol.Edit(10, 70, 24, half, 1, 0, 0, 0));
         game.save();
-        var restored = new LocalGame(temp.resolve("offline.dat"), 100);
+        var restored = new SurvivalWorld(temp.resolve("offline.dat"), 100);
         assertEquals(42, restored.seed);
         assertEquals(63, restored.inventory.countType(Blocks.STONE));
         assertEquals(half, restored.edits.values().iterator().next().type());
@@ -104,7 +104,7 @@ class CraftingTest {
 
     @Test
     void brokenFractionalPiecesDropAtTheirCenterAndCanBeCollected() throws Exception {
-        var game = new LocalGame(temp.resolve("pieces.dat"), 42);
+        var game = new SurvivalWorld(temp.resolve("pieces.dat"), 42);
         int piece = Blocks.piece(Blocks.STONE, 4);
         var edit = new Protocol.Edit(8, 30, 21, 0, 4, 15, 8, 15);
         assertTrue(game.edit(edit, piece, 0));
@@ -154,11 +154,11 @@ class CraftingTest {
             out.writeInt(Blocks.STONE);
             out.writeInt(0);
         }
-        var game = new LocalGame(save, 100);
+        var game = new SurvivalWorld(save, 100);
         assertEquals(5, game.inventory.countType(Blocks.WOOD));
         assertEquals(Blocks.STONE, game.edits.get("-1,70,-1").type());
         game.save();
-        var reloaded = new LocalGame(save, 100);
+        var reloaded = new SurvivalWorld(save, 100);
         assertEquals(17, reloaded.health);
         assertEquals(42, reloaded.seed);
         assertEquals(game.edits, reloaded.edits);
