@@ -1133,7 +1133,7 @@ public final class PracticeGame {
 
     private void drawInventory(Overlay ui) {
         float x = (width - 540) / 2f, y = (height - 184) / 2f;
-        ui.rectangle(x - 12, y - 46, 564, 242, .031f, .05f, .065f, .96f);
+        ui.rectangle(x - 12, y - 46, 564, 242, .031f, .05f, .065f, .64f);
         ui.text(view.phase() == Phase.WAITING ? "Kit layout" : "Inventory", x, y - 33, 1.6f);
         ui.text("Click two slots  |  Shift-click to move  |  Hotbar key to swap hovered slot", x, y - 15, 1.05f);
         int hovered = hoveredInventorySlot();
