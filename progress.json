@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-05T15:39:15+00:00",
+  "updatedAt": "2026-12-05T15:39:20+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -4643,10 +4643,21 @@
       "id": "pr-95-base-sync",
       "title": "Update hitbox overlay PR #95",
       "description": "Integrated the updated knockback branch and verified the overlay patch is identical.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Tested commit",
+          "url": "https://github.com/jaymsDooku/voxel-one/commit/d62ebc58ec9c5bd38cff74f82dfc6069a110ef98"
+        },
+        {
+          "kind": "report",
+          "label": "pr 95 merge tests.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/pr-95-merge-tests.txt"
+        }
+      ],
       "status": "in_progress",
-      "note": "Integrated the updated knockback branch and verified the overlay patch is identical.",
-      "updatedAt": "2026-12-05T15:38:24+00:00"
+      "note": "Published and verified zero commits behind base. All 68 selected Windows tests passed. Awaiting independent review.",
+      "updatedAt": "2026-12-05T15:39:20+00:00"
     },
     {
       "id": "pr-93-base-sync",
