@@ -1,0 +1,33 @@
+Windows Maven regression completed successfully.
+Full suite: 927 tests, 0 failures, 0 errors, 1 skipped.
+
+PR #83 merge f9f157153a7c1c61ae0fdcbd1bdd59b2c18d167b
+Windows | mvn -o -B -ntp test | combat and battle reports
+Scope: both combat implementations, both Basalt Courtyard suites,
+Practice and Factions network coverage, and Battle Arena.
+PotPvP practice exercised 0, 80, and 150 ms added RTT.
+
+dev.jayms.combat.arena.BasaltCourtyardTest  8 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.arena.PotPvpCourtyardTest  4 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.client.ArenaMotionTimelineTest  11 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.client.ArenaSprintToggleTest  5 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.client.PracticeHandAnimationTest  8 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.CombatBoundaryTest  9 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.CombatEngineTest  25 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.CombatMovementTest  11 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.CombatSimulationTest  19 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.duel.DuelLifecycleTest  5 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.duel.DuelSessionTest  14 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.duel.DuelTransportTest  5 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.faction.FactionMatchTest  6 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.faction.FactionNetworkTest  1 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.hcf.HcfSessionTest  14 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.hcf.HcfStoreTest  3 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.hcf.HcfTransportTest  3 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.practice.PracticeNetworkTest  4 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.combat.practice.PracticeWireTest  4 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.battle.BattleArenaTest  9 tests, 0 failures, 0 errors, 0 skipped
+dev.jayms.player.PracticeHandPoseTest  6 tests, 0 failures, 0 errors, 0 skipped
+
+Total: 174 tests, 0 failures, 0 errors, 0 skipped
+
