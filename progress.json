@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-11-21T11:50:20+00:00",
+  "updatedAt": "2026-12-05T15:05:50+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -4593,6 +4593,21 @@
       "status": "in_progress",
       "note": "Palace built and verified on Windows. Independent review approved 6d0a3a19. PR 105 is awaiting platform checks and merge.",
       "updatedAt": "2026-11-21T11:50:20+00:00"
+    },
+    {
+      "id": "pr-83-base-sync",
+      "title": "Update PotPvP PR #83 with master",
+      "description": "Pushed the conflict resolutions. Both arena networking suites passed and the Windows regression suite is still running.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Merge commit",
+          "url": "https://github.com/jaymsDooku/voxel-one/commit/f9f157153a7c1c61ae0fdcbd1bdd59b2c18d167b"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Pushed the conflict resolutions. Both arena networking suites passed and the Windows regression suite is still running.",
+      "updatedAt": "2026-12-05T15:05:50+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
