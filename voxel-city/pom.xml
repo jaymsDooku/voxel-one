@@ -32,6 +32,8 @@
                             <goal>test-jar</goal>
                         </goals>
                         <configuration>
+                            <!-- Release builds that skip test compilation still resolve this artifact. -->
+                            <skip>false</skip>
                             <includes>
                                 <include>dev/jayms/CityTestFixtures*.class</include>
                             </includes>
