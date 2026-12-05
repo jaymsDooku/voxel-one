@@ -1,0 +1,8 @@
+PR #95 on Windows at d62ebc58ec9c5bd38cff74f82dfc6069a110ef98
+68 passed. Multiplayer coverage at 0, 80, and 150 ms added RTT.
+Tests run: 33, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.258 s -- in dev.jayms.combat.CombatEngineTest
+Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.032 s -- in dev.jayms.combat.CombatMovementTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in dev.jayms.combat.ThrowablePhysicsTest
+Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.411 s -- in dev.jayms.combat.arena.PotPvpCourtyardTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 38.08 s -- in dev.jayms.combat.practice.PracticeNetworkTest
+Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.049 s -- in dev.jayms.combat.client.ArenaMotionTimelineTest
