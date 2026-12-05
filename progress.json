@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-05T15:38:24+00:00",
+  "updatedAt": "2026-12-05T15:39:15+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -4652,10 +4652,21 @@
       "id": "pr-93-base-sync",
       "title": "Update knockback PR #93",
       "description": "Resolved the combat rule rename and started regression tests.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Tested commit",
+          "url": "https://github.com/jaymsDooku/voxel-one/commit/eecbbdf458c05352d3611efe7dc9b0c135d26632"
+        },
+        {
+          "kind": "report",
+          "label": "pr 93 merge tests.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/pr-93-merge-tests.txt"
+        }
+      ],
       "status": "in_progress",
-      "note": "Resolved the combat rule rename and started regression tests.",
-      "updatedAt": "2026-12-05T15:38:24+00:00"
+      "note": "Published and verified zero commits behind base. All 68 selected Windows tests passed. Awaiting independent review.",
+      "updatedAt": "2026-12-05T15:39:15+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
