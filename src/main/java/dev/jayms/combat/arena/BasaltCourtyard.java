@@ -1,172 +1,178 @@
 package dev.jayms.combat.arena;
 
+import dev.jayms.*;
+import dev.jayms.combat.Vec3;
 import dev.jayms.net.Blocks;
-import dev.jayms.net.Protocol;
-import dev.jayms.net.Terrain;
-import dev.jayms.player.PlayerDimensions;
-
-import java.util.function.Consumer;
+import dev.jayms.physics.VoxelQueries;
+import java.util.List;
 
 /**
- * Original practice court with four mirrored cover islands and two low side terraces.
- * All positions are in world blocks and all spawn Y values describe the player's feet.
+ * Original, opt-in practice fixture. One block is one world unit. All coordinates are local;
+ * +Y is up, +Z runs from NORTH to SOUTH, and yaw uses Camera's +X=0, +Z=90 convention.
+ * Cell ranges are half-open; cell reflection is x -> -x-1, z -> -z-1; point reflection is -x,-z.
+ * Floor cells have y=0, so ordinary feet are at y=1. No combat tuning is implied by this map.
+ *
+ * <p>Use {@link #generate()} in a dedicated, nonstreaming world. This does not change terrain,
+ * saves, the protocol, or entry points. Keep all resident chunks until close. The match owner
+ * handles participants, opt-in, spectator permissions, projectile sweeps and containment above
+ * the eight-block walls. Landing queries are geometry policy, not a complete CombatWorld.
+ *
+ * <p>Stable integration landmarks: flat exchanges (0,1,-8)/(0,1,8); safe pearl destination
+ * (6,1,0); rejected destination (12,1,12), inside cover; interception ray from (12,1.5,5)
+ * toward +Z hits cover at z=10. Platform feet (23,3,0); access steps (23,2,+/-6).
+ * Detached spectator feet (0,11,+/-44) have no route into the arena and are rejected as
+ * participant landings. Item 2 supplies the final multiplayer controller and scenarios.
  */
 public final class BasaltCourtyard {
-    public static final int MIN_X = -24;
-    public static final int MAX_X = 24;
-    public static final int MIN_Z = -18;
-    public static final int MAX_Z = 18;
-    public static final int FLOOR_Y = 72;
-    public static final int CEILING_Y = 84;
-    private static final double PLAYER_RADIUS = PlayerDimensions.RADIUS;
-    private static final double PLAYER_HEIGHT = PlayerDimensions.HEIGHT;
-    private static final double GROUND_TOLERANCE = .02;
-    private static final int SPECTATOR_FLOOR = FLOOR_Y + 5;
+    public static final String ID = "basalt-courtyard-v1";
+    public static final String NAME = "Basalt Courtyard";
+    public static final int WALL_HEIGHT = 8;
+    public static final Bounds FOOTPRINT = new Bounds(-32, -32, -48, 32, 128, 48);
+    public static final Bounds PLAY = new Bounds(-31, 1, -39, 31, 24, 39);
+    public static final Bounds FLAT_LANE = new Bounds(-8, 1, -36, 8, 16, 36);
+    public static final List<Bounds> COVER = List.of(
+            new Bounds(-14, 1, -14, -10, 2, -10),
+            new Bounds(10, 1, -14, 14, 2, -10),
+            new Bounds(-14, 1, 10, -10, 2, 14),
+            new Bounds(10, 1, 10, 14, 2, 14));
+    public static final List<Bounds> PLATFORMS = List.of(
+            new Bounds(-26, 1, -5, -20, 3, 5),
+            new Bounds(20, 1, -5, 26, 3, 5));
 
-    public record Spawn(float x, float y, float z, float yaw, float pitch) {}
-
-    public static Spawn spawn(int side) {
-        return teamSpawn(side, 0);
-    }
-
-    /** Places up to five members per side along its rear line without overlapping. */
-    public static Spawn teamSpawn(int side, int member) {
-        if (side < 0 || side > 1 || member < 0 || member > 4) {
-            throw new IllegalArgumentException("Invalid courtyard team slot");
+    /** Axis-aligned half-open local volume. */
+    public record Bounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+        public Bounds {
+            if (minX >= maxX || minY >= maxY || minZ >= maxZ)
+                throw new IllegalArgumentException("Empty bounds");
         }
-        int sideSign = side == 0 ? 1 : -1;
-        int column = (member + 1) / 2 * (member % 2 == 0 ? -1 : 1);
-        return new Spawn(column * sideSign * 2, FLOOR_Y + 1, sideSign * 12.5f,
-                side == 0 ? -90 : 90, 0);
-    }
-
-    public static Spawn spectator() {
-        return new Spawn(0, SPECTATOR_FLOOR + 1, 22.5f, -90, -15);
-    }
-
-    /** Arena bounds, including the enclosing wall cells. Maxima are exclusive. */
-    public static boolean contains(double x, double y, double z) {
-        return x >= MIN_X && x < MAX_X && z >= MIN_Z && z < MAX_Z
-                && y >= FLOOR_Y && y < CEILING_Y;
-    }
-
-    /** Authoritative collision also seals the open-air visual ceiling and exterior. */
-    public static boolean solid(int x, int y, int z) {
-        return !contains(x, y, z) || block(x, y, z) != Blocks.AIR;
-    }
-
-    public static boolean canStand(double x, double y, double z) {
-        return canStand(x, y, z, BasaltCourtyard::solid);
-    }
-
-    static boolean canStand(double x, double y, double z, SolidSampler sampler) {
-        if (!contains(x - PLAYER_RADIUS, y, z - PLAYER_RADIUS)
-                || !contains(x + PLAYER_RADIUS, y + PLAYER_HEIGHT, z + PLAYER_RADIUS)) {
-            return false;
+        public boolean contains(int x, int y, int z) {
+            return x >= minX && x < maxX && y >= minY && y < maxY && z >= minZ && z < maxZ;
         }
-        int minX = (int) Math.floor(x - PLAYER_RADIUS);
-        int maxX = (int) Math.floor(Math.nextDown(x + PLAYER_RADIUS));
-        int minZ = (int) Math.floor(z - PLAYER_RADIUS);
-        int maxZ = (int) Math.floor(Math.nextDown(z + PLAYER_RADIUS));
-        int foot = (int) Math.floor(y);
-        int head = (int) Math.floor(Math.nextDown(y + PLAYER_HEIGHT));
-        int below = (int) Math.floor(y - GROUND_TOLERANCE);
-        boolean supported = false;
-        for (int bx = minX; bx <= maxX; bx++) {
-            for (int bz = minZ; bz <= maxZ; bz++) {
-                for (int by = foot; by <= head; by++) {
-                    if (sampler.solid(bx, by, bz)) return false;
-                }
-                supported |= sampler.solid(bx, below, bz);
+    }
+
+    public enum Side { NORTH, SOUTH }
+    public record Start(Vec3 feet, float yawDegrees) {}
+
+    public static Start spawn(Side side) {
+        return switch (side) {
+            case NORTH -> new Start(new Vec3(0, 1, -28), 90);
+            case SOUTH -> new Start(new Vec3(0, 1, 28), -90);
+        };
+    }
+
+    /** Three equal-distance slots per side. Slot order mirrors through the origin. */
+    public static List<Start> teamStarts(Side side) {
+        Start center = spawn(side);
+        int sign = side == Side.NORTH ? 1 : -1;
+        return List.of(new Start(new Vec3(-2 * sign, 1, center.feet.z()), center.yawDegrees),
+                center, new Start(new Vec3(2 * sign, 1, center.feet.z()), center.yawDegrees));
+    }
+
+    public static Start spectator(Side side) {
+        return side == Side.NORTH ? new Start(new Vec3(0, 11, -44), 90)
+                : new Start(new Vec3(0, 11, 44), -90);
+    }
+
+    /** Fresh geometry; existing block materials are used as a restrained stone/white/ochre palette. */
+    public static int blockAt(int x, int y, int z) {
+        if (!FOOTPRINT.contains(x, y, z) || y < 0 || y >= 32) return Blocks.AIR;
+        int ax = x < 0 ? -x - 1 : x, az = z < 0 ? -z - 1 : z;
+        if (az < 40) {
+            if (y == 0) {
+                if (ax == 8 || az == 28 && ax < 4) return Blocks.SNOW;
+                if (ax < 8) return Blocks.STONE;
+                return (ax / 4 + az / 4) % 2 == 0 ? Blocks.STONE : Blocks.BRICKS;
+            }
+            if ((ax == 31 || az == 39) && y <= WALL_HEIGHT)
+                return y == WALL_HEIGHT ? Blocks.SNOW : Blocks.STONE;
+            if (ax >= 10 && ax < 14 && az >= 10 && az < 14 && y == 1)
+                return Blocks.SNOW;
+            if (ax >= 20 && ax < 26) {
+                if (az < 5 && y <= 2) return y == 2 ? Blocks.SAND : Blocks.STONE;
+                if (az >= 5 && az < 7 && y == 1) return Blocks.SAND;
             }
         }
-        return supported;
+        // Two detached galleries, with a two-block gap beyond each enclosing wall.
+        if (ax < 8 && az >= 42) {
+            if (y == 10) return Blocks.STONE;
+            if ((ax == 7 || az == 47) && y > 10 && y <= 12) return Blocks.SNOW;
+        }
+        return Blocks.AIR;
     }
 
-    /**
-     * Emits the layout edits that differ from the supplied terrain. The dedicated
-     * server can install them without loading client graphics or chunk classes.
-     */
-    public static void install(Terrain terrain, Consumer<Protocol.Edit> edits) {
-        restore(terrain::block, edits);
+    public static Fixture generate() {
+        World world = new World(0);
+        for (int cx = -2; cx < 2; cx++)
+            for (int cz = -3; cz < 3; cz++)
+                // Full engine-height columns keep natural fallback terrain out of lighting queries.
+                for (int cy = -2; cy < 8; cy++) {
+                    Chunk chunk = new Chunk();
+                    for (int x = 0; x < 16; x++)
+                        for (int z = 0; z < 16; z++)
+                            for (int y = 0; y < 16; y++) {
+                                int type = blockAt(cx * 16 + x, cy * 16 + y, cz * 16 + z);
+                                if (type != Blocks.AIR) chunk.setBlock(x, y, z, type);
+                            }
+                    world.addChunk(new ChunkPos(cx, cy, cz), chunk);
+                }
+        return new Fixture(world);
     }
 
-    static void restore(BlockSampler sample, Consumer<Protocol.Edit> edits) {
-        restoreRegion(MIN_X, MAX_X, MIN_Z, MAX_Z, sample, edits);
-        restoreRegion(-8, 8, 19, 26, sample, edits);
-    }
+    public static final class Fixture implements AutoCloseable {
+        private final World world;
+        private Fixture(World world) { this.world = world; }
+        public World world() { return world; }
 
-    private static void restoreRegion(
-            int minX, int maxX, int minZ, int maxZ, BlockSampler sample, Consumer<Protocol.Edit> edits) {
-        for (int x = minX; x < maxX; x++) {
-            for (int z = minZ; z < maxZ; z++) {
-                for (int y = FLOOR_Y - 1; y < CEILING_Y; y++) {
-                    int planned = block(x, y, z);
-                    if (sample.block(x, y, z) != planned) {
-                        edits.accept(new Protocol.Edit(x, y, z, planned));
+        /** Exact current resident geometry, including edits and partial blocks. Unloaded is solid. */
+        public boolean collides(VoxelQueries.Box body) {
+            requireOpen();
+            return VoxelQueries.collides(world, body);
+        }
+
+        /** Participant landing only: whole body within play bounds, clear, and fully supported.
+         * Supports floor, cover and platforms. Dimensions are bounded to avoid unbounded queries.
+         * Rejects unsupported air, outside, spectators, walls, nonfinite and oversized bodies.
+         */
+        public boolean safeLanding(Vec3 feet, double halfWidth, double height) {
+            requireOpen();
+            if (feet == null || !Double.isFinite(halfWidth) || !Double.isFinite(height)
+                    || halfWidth <= 0 || halfWidth > 2 || height <= 0 || height > 4) return false;
+            double x0 = feet.x() - halfWidth, x1 = feet.x() + halfWidth;
+            double z0 = feet.z() - halfWidth, z1 = feet.z() + halfWidth;
+            if (x0 < PLAY.minX || x1 > PLAY.maxX || z0 < PLAY.minZ || z1 > PLAY.maxZ
+                    || feet.y() < PLAY.minY || feet.y() + height > PLAY.maxY) return false;
+            if (collides(new VoxelQueries.Box((float)x0, (float)feet.y(), (float)z0,
+                    (float)x1, (float)(feet.y() + height), (float)z1))) return false;
+            // Full-cell map surfaces only. A changed partial/model/water cell is not trusted support.
+            int y = (int)Math.floor(feet.y() - 0.001);
+            if (Math.abs(feet.y() - (y + 1)) > 0.001) return false;
+            for (int x = (int)Math.floor(x0); x < Math.ceil(x1); x++)
+                for (int z = (int)Math.floor(z0); z < Math.ceil(z1); z++) {
+                    int type = world.getBlock(x, y, z);
+                    if (type == Blocks.AIR || type == Blocks.WATER || type == Blocks.PARTIAL
+                            || Blocks.isModel(type) || Blocks.isPiece(type)) return false;
+                }
+            return true;
+        }
+
+        /** Restores all owned cells, including deleted floors, added blocks and partial edits.
+         * Does not clear external match/player state. Call between matches on the world owner thread.
+         */
+        public void reset() {
+            requireOpen();
+            for (int x = FOOTPRINT.minX; x < FOOTPRINT.maxX; x++)
+                for (int z = FOOTPRINT.minZ; z < FOOTPRINT.maxZ; z++)
+                    for (int y = FOOTPRINT.minY; y < FOOTPRINT.maxY; y++) {
+                        if (!world.isLoaded(x, y, z))
+                            throw new IllegalStateException("Arena chunks must remain resident");
+                        int expected = blockAt(x, y, z);
+                        if (world.getBlock(x, y, z) != expected) world.setBlock(x, y, z, expected);
                     }
-                }
-            }
         }
-    }
-
-    /** Canonical render material. Unmanaged cells outside the court and gallery return air. */
-    public static int block(int x, int y, int z) {
-        if (x < MIN_X || x >= MAX_X || z < MIN_Z || z >= MAX_Z) {
-            return gallery(x, y, z);
+        private void requireOpen() {
+            if (world.isClosed()) throw new IllegalStateException("Arena closed");
         }
-        int side = mirrored(x);
-        int end = mirrored(z);
-        int layer = y - FLOOR_Y;
-        boolean perimeter = side == MAX_X - 1 || end == MAX_Z - 1;
-        if (layer == -1) return perimeter ? Blocks.BRICKS : Blocks.STONE;
-        if (layer == 0) return floor(side, end);
-        if (perimeter && layer >= 1 && layer <= 5) {
-            if (layer == 3 && (side % 7 == 3 || end % 6 == 2)) return Blocks.LED;
-            return layer == 1 || layer == 5 ? Blocks.STONE : Blocks.BRICKS;
-        }
-        if (side >= 8 && side <= 11 && end >= 6 && end <= 8) {
-            if (layer == 1) return Blocks.BRICKS;
-            if (layer == 2) return Blocks.STONE;
-        }
-        if (side >= 15 && side <= 20 && end <= 5) {
-            if (layer == 1) return Blocks.BRICKS;
-            if (layer == 2 && end <= 4) return Blocks.STONE;
-        }
-        return Blocks.AIR;
+        @Override public void close() throws Exception { world.close(); }
     }
-
-    private static int floor(int side, int end) {
-        if (side == 5 || (side <= 4 && (end == 0 || end == 12))) return Blocks.SAND;
-        if (side >= 13 && side <= 21) return Blocks.ASPHALT;
-        return Blocks.STONE;
-    }
-
-    private static int gallery(int x, int y, int z) {
-        if (x < -8 || x >= 8 || z < 19 || z >= 26) return Blocks.AIR;
-        int side = mirrored(x);
-        if (y == SPECTATOR_FLOOR) return side == 7 ? Blocks.STONE : Blocks.PLANKS;
-        if (y == SPECTATOR_FLOOR + 1 && (side == 7 || z == 25)) return Blocks.BRICKS;
-        if (y == SPECTATOR_FLOOR + 2 && side == 7 && (z == 19 || z == 25)) return Blocks.LED;
-        if (y >= FLOOR_Y && y < SPECTATOR_FLOOR && (side == 1 || side == 6) && (z == 20 || z == 24)) {
-            return Blocks.STONE;
-        }
-        return Blocks.AIR;
-    }
-
-    private static int mirrored(int coordinate) {
-        return coordinate < 0 ? -coordinate - 1 : coordinate;
-    }
-
-    @FunctionalInterface
-    interface SolidSampler {
-        boolean solid(int x, int y, int z);
-    }
-
-    @FunctionalInterface
-    interface BlockSampler {
-        int block(int x, int y, int z);
-    }
-
     private BasaltCourtyard() {}
 }

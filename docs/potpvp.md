@@ -7,10 +7,10 @@ Choose **PotPvP Practice** from the Voxel One launch window to spar offline. Bas
 Use the packaged client JAR for the desktop player. The matching server JAR can host a lobby without graphics.
 
 ```text
-java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --game practice --offline --kit no-debuff
+java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --game potpvp --offline --kit no-debuff
 java -jar target/voxel-one-1.0-SNAPSHOT-server.jar --practice-server --kit debuff --tls ./practice-tls
-java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --game practice --server 127.0.0.1 --name Aster --fingerprint PRINTED_SHA256
-java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --game practice --server 127.0.0.1 --name Rowan --fingerprint PRINTED_SHA256
+java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --game potpvp --server 127.0.0.1 --name Aster --fingerprint PRINTED_SHA256
+java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --game potpvp --server 127.0.0.1 --name Rowan --fingerprint PRINTED_SHA256
 ```
 
 The lobby listens on port 25567 on loopback by default. Use `--bind` on the server and `--port` on both ends for a different address or port. Check the certificate fingerprint against the one printed by the host. No Debuff and Debuff lobbies use temporary guest names, and each server hosts one arena.
@@ -35,7 +35,7 @@ No Debuff starts players with a sword, armor, healing, speed, fire resistance, f
 
 ```text
 java -jar target/voxel-one-1.0-SNAPSHOT-server.jar --practice-server --factions ./faction-arena.dat --tls ./faction-tls
-java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --game practice --factions --server 127.0.0.1 --name Aster --fingerprint PRINTED_SHA256
+java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --game potpvp --factions --server 127.0.0.1 --name Aster --fingerprint PRINTED_SHA256
 ```
 
 Create a faction account in the sign-in prompt on your first visit. The server stores faction progress and salted account hashes in separate files next to the requested save. The kit map uses two factions, Ember and Slate, with up to two fighters per side. It supports eliminations and King of the Hill.
