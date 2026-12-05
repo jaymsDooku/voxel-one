@@ -8,6 +8,7 @@ import dev.jayms.World;
 import dev.jayms.combat.CombatEngine;
 import dev.jayms.combat.CombatEngine.Arena;
 import dev.jayms.combat.CombatEngine.AttackView;
+import dev.jayms.combat.CombatEngine.Effect;
 import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.Item;
 import dev.jayms.combat.CombatEngine.PoseView;
@@ -226,6 +227,7 @@ public final class PracticeGame {
              var overlay = new Overlay();
              var avatars = new PlayerModel();
              var potions = new PracticePotionModels();
+             var splashes = new PracticeSplashParticles();
              var hitboxes = new PracticeHitboxes();
              var models = new VoxelModelRenderer(world.models())) {
             switch (terrain) {
@@ -240,8 +242,8 @@ public final class PracticeGame {
                 if (entry.getKey().chunkY() >= 2) entry.getValue().checkMesh();
             bind(recorder);
             view = snapshot();
-            audio.observe(view);
             updatePresentation(System.nanoTime(), observer);
+            audio.observe(view, camera.position(), camera.yaw());
             window.show();
             glViewport(0, 0, width, height);
             frameInput = System.nanoTime();
@@ -265,10 +267,10 @@ public final class PracticeGame {
                     }
                 }
                 view = snapshot();
-                audio.observe(view);
                 updatePresentation(now, observer);
+                audio.observe(view, camera.position(), camera.yaw());
                 if (width == 0 || height == 0) { glfwWaitEventsTimeout(.1); continue; }
-                render(world, shader, rendering, models, avatars, potions, hitboxes, now);
+                render(world, shader, rendering, models, avatars, potions, splashes, hitboxes, now);
                 drawHud(overlay, recorder);
                 if (observer != null) {
                     observer.hitFeedback(view.tick(), hitFeedback.received(), hitFeedback.dealt(), hitFeedback.rollRadians());
@@ -725,7 +727,8 @@ public final class PracticeGame {
     }
 
     private void render(World world, ShaderProgram shader, RenderPipeline pipeline, VoxelModelRenderer models,
-                        PlayerModel avatars, PracticePotionModels potions, PracticeHitboxes hitboxes, long now) {
+                        PlayerModel avatars, PracticePotionModels potions, PracticeSplashParticles splashes,
+                        PracticeHitboxes hitboxes, long now) {
         Vector3f eye = camera.position();
         projection.identity().perspective((float) Math.toRadians(73), (float) width / height, .06f, 180);
         Matrix4f matrix = practiceViewMatrix(camera, hitFeedback.rollRadians());
@@ -757,7 +760,7 @@ public final class PracticeGame {
         for (var shot : projectiles.sample(now)) {
             if (!frustum.testAab(shot.x() - 1, shot.y() - 1, shot.z() - 1,
                     shot.x() + 1, shot.y() + 1, shot.z() + 1)) continue;
-            if (potions.contains(shot.item())) {
+            if (shot.item().isSplashPotion()) {
                 potions.render(shot, now, shader);
             } else if (shot.blastProgress() >= 0) {
                 avatars.renderPracticeArrowBlast(shot.x(), shot.y(), shot.z(), shot.blastProgress(), shader);
@@ -769,6 +772,7 @@ public final class PracticeGame {
                 avatars.renderDrop(drop, view.tick() / 20f, shader);
             }
         }
+        splashes.render(view, clipFromWorld, height, now);
         if (showHitboxes && !remoteActors.isEmpty()) hitboxes.render(clipFromWorld, remoteActors);
         pipeline.finish();
         Fighter actor = self();
@@ -866,7 +870,10 @@ public final class PracticeGame {
             float top = 76 + line * 19;
             ui.rectangle(16, top, ui.textWidth(sprintStatus, 1.35f) + 22, 24, .031f, .05f, .065f, .94f);
             ui.text(sprintStatus, 27, top + 7, 1.35f, .61f, .94f, .76f, 1);
+            line += 2;
         }
+        if (actor != null && actor.health() > 0 && !view.effects().isEmpty())
+            drawEffects(ui, 16, 80 + line * 19);
         if (view.phase() == Phase.COUNTDOWN || view.phase() == Phase.RESULT) {
             String notice = view.phase() == Phase.COUNTDOWN ? Integer.toString((view.ticksLeft() + 19) / 20)
                     : resultText();
@@ -978,7 +985,7 @@ public final class PracticeGame {
             String state = view.kit().teamBased() && actor != null && actor.health() <= 0
                     ? "Eliminated  |  Spectating" : "Spectating";
             return view.kit() == Kit.VAULT_BATTLES && view.phase() == Phase.FIGHT
-                    ? state + "  /  " + vaultClock(view.ticksLeft()) : state;
+                    ? state + "  /  " + durationClock(view.ticksLeft()) : state;
         }
         return switch (view.phase()) {
             case WAITING -> view.kit().teamBased() && view.fighters().size() < view.kit().fighterCapacity()
@@ -992,13 +999,39 @@ public final class PracticeGame {
     }
 
     private String fightState() {
-        if (view.kit() == Kit.VAULT_BATTLES) return "Siege  /  " + vaultClock(view.ticksLeft());
+        if (view.kit() == Kit.VAULT_BATTLES) return "Siege  /  " + durationClock(view.ticksLeft());
         if (view.kit().rules().knockbackOnly()) return "Trading";
         return "Fight  /  " + view.ticksLeft() / PracticeMatch.TICKS_PER_SECOND + "s";
     }
 
-    private static String vaultClock(int ticks) {
-        int seconds = (ticks + PracticeMatch.TICKS_PER_SECOND - 1) / PracticeMatch.TICKS_PER_SECOND;
+    private void drawEffects(Overlay ui, float x, float y) {
+        int panelWidth = 176;
+        ui.rectangle(x, y, panelWidth, 21 + 20 * view.effects().size(), .031f, .05f, .065f, .83f);
+        ui.text("Active effects", x + 8, y + 6, 1.14f);
+        float row = y + 21;
+        for (Effect effect : Effect.values()) {
+            Integer ticks = view.effects().get(effect);
+            if (ticks == null || ticks <= 0) continue;
+            Item icon = switch (effect) {
+                case SPEED -> Item.SPEED;
+                case FIRE_RESISTANCE -> Item.FIRE_RESISTANCE;
+                case POISON -> Item.POISON;
+                case SLOWNESS -> Item.SLOWNESS;
+                default -> Item.EMPTY;
+            };
+            PracticeItemIcons.draw(ui, icon, x + 6, row, 17);
+            String label = effect == Effect.FIRE_RESISTANCE ? "Fire Resistance"
+                    : effect.name().charAt(0) + effect.name().substring(1).toLowerCase(Locale.ROOT);
+            ui.text(label, x + 27, row + 4, 1.12f);
+            String time = durationClock(ticks);
+            ui.text(time, x + panelWidth - 8 - ui.textWidth(time, 1.12f), row + 4, 1.12f,
+                    1f, ticks <= 100 ? .72f : .93f, ticks <= 100 ? .36f : .98f, 1f);
+            row += 20;
+        }
+    }
+
+    static String durationClock(int ticks) {
+        long seconds = (ticks + (long) PracticeMatch.TICKS_PER_SECOND - 1) / PracticeMatch.TICKS_PER_SECOND;
         return seconds / 60 + ":" + (seconds % 60 < 10 ? "0" : "") + seconds % 60;
     }
 
@@ -1081,7 +1114,6 @@ public final class PracticeGame {
         }
         String timers = (held.isEmpty() ? "" : held + "   ") + "Armor " + armor
                 + (view.cooldown() > 0 ? "   Pearl " + (view.cooldown() + 19) / 20 + "s" : "");
-        for (var effect : view.effects().entrySet()) timers += "   " + effect.getKey().name() + " " + (effect.getValue() + 19) / 20 + "s";
         float timerScale = Math.min(1.02f, 532f / Math.max(1, ui.textWidth(timers, 1f)));
         ui.rectangle(x, y + 48, ui.textWidth(timers, timerScale) + 8, 13, .031f, .05f, .065f, .90f);
         ui.text(timers, x + 4, y + 51, timerScale);

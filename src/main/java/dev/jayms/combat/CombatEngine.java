@@ -64,6 +64,7 @@ public final class CombatEngine {
         EMPTY, SWORD, HEALING, SPEED, FIRE_RESISTANCE, PEARL, FOOD, POISON, SLOWNESS, BOW, ARROW, EXPLOSIVE_ARROW;
 
         public boolean isArrow() { return this == ARROW || this == EXPLOSIVE_ARROW; }
+        public boolean isSplashPotion() { return this == HEALING || this == POISON || this == SLOWNESS; }
     }
     public enum Effect { SPEED, FIRE_RESISTANCE, POISON, SLOWNESS, STRENGTH, RESISTANCE, MARK, REGENERATION }
     public enum EventType { SWING, HIT, THROW, SPLASH, DRINK, TELEPORT, DEATH, REJECTED_PEARL, ARMOR_BREAK, DEBUFF }
@@ -119,6 +120,8 @@ public final class CombatEngine {
         }
     }
     public record Event(EventType type, int actorId, int targetId, Item item, Vec3 position, double amount) {}
+    public record PotionImpact(long id, long tick, Item item, float x, float y, float z) {}
+    public static final int IMPACT_TICKS = 14, MAX_POTION_IMPACTS = 128;
     /** Velocity describes the last step. A hit impulse is the carried motion for the next step. */
     public record PlayerState(int id, Vec3 feet, Vec3 velocity, float yaw, float pitch, boolean grounded,
                               boolean sprinting, double health, int food, int slot, List<Stack> inventory,
@@ -137,6 +140,7 @@ public final class CombatEngine {
     private final Map<Integer, Actor> actors = new TreeMap<>();
     private final ArrayDeque<Click> pendingMelee = new ArrayDeque<>();
     private final List<Projectile> shots = new ArrayList<>();
+    private final ArrayDeque<PotionImpact> potionImpacts = new ArrayDeque<>();
     private final ArrayDeque<Event> events = new ArrayDeque<>();
     private long currentTick, arenaTick, nextProjectile;
 
@@ -397,6 +401,12 @@ public final class CombatEngine {
 
     /** Ends in-flight effects at a match phase boundary without resetting participants. */
     public void clearProjectiles() { shots.clear(); }
+
+    public List<PotionImpact> recentPotionImpacts(long matchTick) {
+        while (!potionImpacts.isEmpty() && matchTick - potionImpacts.getFirst().tick() >= IMPACT_TICKS)
+            potionImpacts.removeFirst();
+        return List.copyOf(potionImpacts);
+    }
 
     public List<Event> drainEvents() {
         var drained = List.copyOf(events);
@@ -831,7 +841,12 @@ public final class CombatEngine {
                     pearlHit(owner, target, hit);
                     landPearl(owner, shot.position, hit, shot.velocity);
                 }
-                default -> splash(owner, shot.item, shot.position, target);
+                default -> {
+                    if (potionImpacts.size() == MAX_POTION_IMPACTS) potionImpacts.removeFirst();
+                    potionImpacts.addLast(new PotionImpact(shot.id, arenaTick, shot.item,
+                            (float) hit.x(), (float) hit.y(), (float) hit.z()));
+                    splash(owner, shot.item, shot.position, target);
+                }
             }
             return true;
         }
