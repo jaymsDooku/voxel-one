@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-05T16:37:02+00:00",
+  "updatedAt": "2026-12-05T16:47:21+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -4688,11 +4688,16 @@
           "kind": "link",
           "label": "Subproject pull request",
           "url": "https://github.com/jaymsDooku/voxel-one/pull/122"
+        },
+        {
+          "kind": "link",
+          "label": "Test ownership and verification",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/122"
         }
       ],
       "status": "in_progress",
-      "note": "City simulation, battle physics and engine tests now compile alongside their projects. Full reactor verification is running.",
-      "updatedAt": "2026-12-05T16:37:02+00:00"
+      "note": "Submitted for independent review. Java verification passed with 839 tests passing and one optional browser check skipped. The packaged HCF desktop playtest and release packaging without test compilation passed.",
+      "updatedAt": "2026-12-05T16:47:21+00:00"
     },
     {
       "id": "893fdc56-722d-4959-9eac-c7a0aa57aa22",
