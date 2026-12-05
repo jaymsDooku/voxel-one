@@ -269,6 +269,7 @@ class SkyVisibilitySchedulerTest {
         try(var world=new World(42);var sky=new SkyVisibilityScheduler()){
             for(int x=0;x<2;x++)for(int y=-2;y<=7;y++){var p=new ChunkPos(x,y,0);world.addChunk(p,ChunkGenerator.generate(p,world.terrain()));}
             await(sky,world,p->sky.cachedColumns()==2&&sky.pending()==0&&p.localReady(world,0,0));
+            long initialPartialPublications = sky.partialPublications;
             var cache=SkyVisibilityScheduler.class.getDeclaredField("cache");cache.setAccessible(true);var values=new java.util.ArrayList<>(((java.util.Map<?,?>)cache.get(sky)).values());
             var generation=SkyVisibilityScheduler.class.getDeclaredField("generation");generation.setAccessible(true);long current=generation.getLong(sky);int[] visited={0};
             // Resume a cursor from before a second disjoint tile arrived. A weak
@@ -281,7 +282,7 @@ class SkyVisibilitySchedulerTest {
             sky.update(world,0,0,10_000_000);assertEquals(1,visited[0],"Disjoint arrivals cannot discard completed cursor work");
             field=SkyVisibilityScheduler.class.getDeclaredField("submittedGeneration");field.setAccessible(true);assertEquals(current-1,field.getLong(sky),"Merge records the generation when capture began, not when it ended");
             field=SkyVisibilityScheduler.class.getDeclaredField("packed");field.setAccessible(true);((Future<?>)field.get(sky)).get(10,TimeUnit.SECONDS);
-            var partial=sky.update(world,0,0,1_000_000);assertNotNull(partial);assertEquals(1,sky.partialPublications);
+            var partial=sky.update(world,0,0,1_000_000);assertNotNull(partial);assertEquals(initialPartialPublications + 1, sky.partialPublications);
             var complete=await(sky,world,p->sky.pending()==0&&p.localReady(world,16,0));assertArrayEquals(WorldSkyVisibility.build(world).data,complete.data.data,"A follow-up includes the omitted newer tile");
         }
     }
