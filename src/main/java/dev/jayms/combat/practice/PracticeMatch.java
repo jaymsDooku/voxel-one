@@ -71,6 +71,12 @@ public final class PracticeMatch implements ArenaMatch {
         engine = new CombatEngine(rules, new CombatEngine.Arena() {
             @Override public boolean solid(int x, int y, int z) { return PotPvpCourtyard.solid(x, y, z); }
             @Override public boolean contains(Vec3 feet) { return PotPvpCourtyard.contains(feet.x(), feet.y(), feet.z()); }
+            @Override public boolean throwableSolid(int x, int y, int z) {
+                return PotPvpCourtyard.throwableSolid(x, y, z);
+            }
+            @Override public boolean containsThrowable(Vec3 position) {
+                return PotPvpCourtyard.containsThrowable(position.x(), position.y(), position.z());
+            }
         });
         if (offline) {
             join("You");

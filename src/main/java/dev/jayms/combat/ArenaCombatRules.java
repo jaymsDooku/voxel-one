@@ -14,11 +14,11 @@ public record ArenaCombatRules(
         int poisonDuration, int slownessDuration) {
 
     public static final ArenaCombatRules NO_DEBUFF = new ArenaCombatRules(
-            false, 3.05, 10, 8.0, 0.68, 0.35, 0.25, 0.25, 8.0, 3.4,
-            320, 2.0, 90 * 20, 180 * 20, 8 * 20, 14 * 20);
+            false, 3.05, 10, 8.0, 0.68, 0.35, 0.25, 0.25, 8.0, 4.0,
+            320, 5.0, 90 * 20, 180 * 20, 8 * 20, 14 * 20);
     public static final ArenaCombatRules DEBUFF = new ArenaCombatRules(
-            true, 3.05, 10, 8.0, 0.68, 0.35, 0.25, 0.25, 8.0, 3.4,
-            320, 2.0, 90 * 20, 180 * 20, 8 * 20, 14 * 20);
+            true, 3.05, 10, 8.0, 0.68, 0.35, 0.25, 0.25, 8.0, 4.0,
+            320, 5.0, 90 * 20, 180 * 20, 8 * 20, 14 * 20);
 
     public ArenaCombatRules {
         if (!valid(reach, 1, 6) || hurtTicks < 1 || hurtTicks > 60
