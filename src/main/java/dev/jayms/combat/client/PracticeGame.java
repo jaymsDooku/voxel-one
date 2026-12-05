@@ -1161,6 +1161,7 @@ public final class PracticeGame {
                 selected ? .70f : hovered ? .52f : .34f);
         if (key != null) {
             float scale = Math.min(.9f, 48f / Math.max(1, ui.textWidth(key, 1)));
+            ui.text(key, x + 5, y + 4, scale, .05f, .07f, .09f, .9f);
             ui.text(key, x + 4, y + 3, scale, .70f, .79f, .87f, 1);
         }
         if (stack.count() == 0) return;
