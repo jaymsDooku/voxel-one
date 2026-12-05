@@ -163,7 +163,15 @@ public final class PracticeMatch implements ArenaMatch {
     public record View(Phase phase, Kit kit, Result result, int winner, int ticksLeft, int spectatorId,
                        long tick, List<Fighter> fighters, List<Stack> inventory, int food, int cooldown,
                        Map<Effect, Integer> effects, List<Integer> durability, List<Missile> missiles,
-                       long lastHit, long lastSplash, List<String> status, VaultStage vaultStage, SoundCues sounds) {
+                       long lastHit, long lastSplash, List<String> status, VaultStage vaultStage, SoundCues sounds,
+                       List<PotionImpact> potionImpacts) {
+        public View(Phase phase, Kit kit, Result result, int winner, int ticksLeft, int spectatorId,
+                    long tick, List<Fighter> fighters, List<Stack> inventory, int food, int cooldown,
+                    Map<Effect, Integer> effects, List<Integer> durability, List<Missile> missiles,
+                    long lastHit, long lastSplash, List<String> status, VaultStage vaultStage, SoundCues sounds) {
+            this(phase, kit, result, winner, ticksLeft, spectatorId, tick, fighters, inventory, food, cooldown,
+                    effects, durability, missiles, lastHit, lastSplash, status, vaultStage, sounds, List.of());
+        }
         public View(Phase phase, Kit kit, Result result, int winner, int ticksLeft, int spectatorId,
                     long tick, List<Fighter> fighters, List<Stack> inventory, int food, int cooldown,
                     Map<Effect, Integer> effects, List<Integer> durability, List<Missile> missiles,
@@ -457,7 +465,7 @@ public final class PracticeMatch implements ArenaMatch {
                 self == null ? 0 : self.pearlCooldownTicks(), self == null ? Map.of() : self.effects(),
                 self == null ? List.of() : self.durability(), missileViews, member == null ? -1 : member.lastHit,
                 lastSplash, vault == null ? List.of() : vault.status(phase, result),
-                vault == null ? null : vault.stage(), sounds);
+                vault == null ? null : vault.stage(), sounds, engine.recentPotionImpacts(tick));
     }
 
     private int freeSeat() {

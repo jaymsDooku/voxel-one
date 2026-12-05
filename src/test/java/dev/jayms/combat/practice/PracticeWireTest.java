@@ -4,6 +4,8 @@ import dev.jayms.combat.CombatEngine.Item;
 import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.AttackView;
 import dev.jayms.combat.CombatEngine.PoseView;
+import dev.jayms.combat.CombatEngine.PotionImpact;
+import dev.jayms.combat.CombatEngine.Effect;
 import dev.jayms.combat.CombatEngine.ProjectileState;
 import dev.jayms.combat.CombatEngine.Stack;
 import dev.jayms.combat.CombatEngine.Vec3;
@@ -177,7 +179,19 @@ class PracticeWireTest {
         assertTrue(roundTrip(view, PracticeWire.VERSION).missiles().get(1).blast());
     }
 
-    @Test void onlyCurrentClientsReceivePersonalSoundCues() throws Exception {
+    @Test void simultaneousPotionLandingsAndEffectDurationsSurviveTheWire() throws Exception {
+        var impacts = List.of(new PotionImpact(8, 45, Item.POISON, 1, 2, 3),
+                new PotionImpact(6, 45, Item.HEALING, 4, 2, 3));
+        var view = new View(Phase.FIGHT, Kit.DEBUFF, Result.NONE, 0, 140, 0, 46,
+                List.of(), List.of(), 20, 0, Map.of(Effect.POISON, 73), List.of(), List.of(),
+                -1, 45, List.of(), null, SoundCues.NONE, impacts);
+        assertEquals(view, roundTrip(view, PracticeWire.VERSION));
+        var legacy = roundTrip(view, PracticeWire.SOUND_VERSION);
+        assertTrue(legacy.potionImpacts().isEmpty());
+        assertEquals(view.effects(), legacy.effects());
+    }
+
+    @Test void soundCapableClientsReceivePersonalSoundCues() throws Exception {
         var sounds = new PracticeMatch.SoundCues(42, 43);
         var view = new View(Phase.FIGHT, Kit.VAULT_BATTLES, Result.NONE, 0, 140, 0, 44,
                 List.of(), List.of(), 20, 0, Map.of(), List.of(), List.of(), 42, -1, List.of(),

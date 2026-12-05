@@ -720,6 +720,11 @@ class CombatEngineTest {
         var splash = engine.drainEvents().stream().filter(event -> event.type() == EventType.SPLASH)
                 .findFirst().orElseThrow();
         assertVector(beforeContact, splash.position());
+        var impact = engine.recentPotionImpacts(2).get(0);
+        assertEquals(Item.HEALING, impact.item());
+        assertEquals(1f, impact.x(), 0.0001f);
+        assertEquals(2, impact.tick());
+        assertTrue(engine.recentPotionImpacts(2 + CombatEngine.IMPACT_TICKS).isEmpty());
         assertEquals(4, splash.amount());
         assertEquals(10 + Math.round(8 * (1 - behindWall.minus(beforeContact).length() / 4)),
                 engine.snapshot(2).health());

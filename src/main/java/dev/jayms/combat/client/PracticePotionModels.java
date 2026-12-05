@@ -16,10 +16,6 @@ final class PracticePotionModels implements AutoCloseable {
     private static final int[] RADIUS = {3, 4, 5, 6, 6, 6, 6, 5, 4, 3, 2, 2, 3, 3, 2, 2};
     private final EnumMap<Item, Mesh> meshes = new EnumMap<>(Item.class);
 
-    boolean contains(Item item) {
-        return item == Item.HEALING || item == Item.POISON || item == Item.SLOWNESS;
-    }
-
     void render(PracticeProjectileTimeline.Projectile shot, long now, ShaderProgram shader) {
         float revolution = (now % 800_000_000L) / 800_000_000f * (float) (2 * Math.PI);
         var pose = new Matrix4f().translation(shot.x(), shot.y(), shot.z())
@@ -30,13 +26,17 @@ final class PracticePotionModels implements AutoCloseable {
         meshes.computeIfAbsent(shot.item(), PracticePotionModels::makeMesh).render();
     }
 
-    private static Mesh makeMesh(Item item) {
-        int liquid = switch (item) {
+    static int liquidColor(Item item) {
+        return switch (item) {
             case HEALING -> 0xf05262;
             case POISON -> 0x71ad47;
             case SLOWNESS -> 0x927bc2;
             default -> throw new IllegalArgumentException("No thrown potion model for " + item);
         };
+    }
+
+    private static Mesh makeMesh(Item item) {
+        int liquid = liquidColor(item);
         try {
             var geometry = ModelMesher.mesh(16, (x, y, z) -> voxel(x, y, z, liquid));
             return new Mesh(new MeshData(geometry.vertices(), geometry.indices()));
