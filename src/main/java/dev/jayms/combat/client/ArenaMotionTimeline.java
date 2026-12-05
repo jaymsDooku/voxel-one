@@ -5,7 +5,7 @@ import dev.jayms.combat.CombatEngine.PoseView;
 import dev.jayms.combat.CombatEngine.Vec3;
 import dev.jayms.combat.CombatGeometry;
 import dev.jayms.combat.CombatGeometry.PosePath;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 import dev.jayms.combat.practice.PracticeMatch.Fighter;
 
 import java.util.ArrayDeque;
@@ -30,8 +30,8 @@ final class ArenaMotionTimeline {
     }
 
     private static final Arena TERRAIN = new Arena() {
-        @Override public boolean solid(int x, int y, int z) { return BasaltCourtyard.solid(x, y, z); }
-        @Override public boolean contains(Vec3 feet) { return BasaltCourtyard.contains(feet.x(), feet.y(), feet.z()); }
+        @Override public boolean solid(int x, int y, int z) { return PotPvpCourtyard.solid(x, y, z); }
+        @Override public boolean contains(Vec3 feet) { return PotPvpCourtyard.contains(feet.x(), feet.y(), feet.z()); }
     };
 
     private record Sample(long tick, Fighter fighter, Vec3 point, long hurtTick, double stride, PosePath fromPrevious) {}
