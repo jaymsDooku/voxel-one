@@ -77,7 +77,7 @@ public final class PracticeGame {
     private final int id;
     private final Camera camera = new Camera();
     private final PracticeHandAnimation hand = new PracticeHandAnimation();
-    private final PracticeArrowTimeline arrows = new PracticeArrowTimeline();
+    private final PracticeProjectileTimeline projectiles = new PracticeProjectileTimeline();
     private final ArenaSprintToggle sprintToggle = new ArenaSprintToggle();
     private final ArenaAutoClicker autoClicker = new ArenaAutoClicker();
     private final PracticeTerrain terrain;
@@ -225,6 +225,7 @@ public final class PracticeGame {
                      .with(GraphicsProfile.Key.SHADOWS, "OFF").with(GraphicsProfile.Key.AA, "OFF"), shader);
              var overlay = new Overlay();
              var avatars = new PlayerModel();
+             var potions = new PracticePotionModels();
              var hitboxes = new PracticeHitboxes();
              var models = new VoxelModelRenderer(world.models())) {
             switch (terrain) {
@@ -267,7 +268,7 @@ public final class PracticeGame {
                 audio.observe(view);
                 updatePresentation(now, observer);
                 if (width == 0 || height == 0) { glfwWaitEventsTimeout(.1); continue; }
-                render(world, shader, rendering, models, avatars, hitboxes, now);
+                render(world, shader, rendering, models, avatars, potions, hitboxes, now);
                 drawHud(overlay, recorder);
                 if (observer != null) {
                     observer.hitFeedback(view.tick(), hitFeedback.received(), hitFeedback.dealt(), hitFeedback.rollRadians());
@@ -692,7 +693,7 @@ public final class PracticeGame {
 
     private void updatePresentation(long now, FrameObserver observer) {
         motion.observe(view.tick(), view.fighters(), now, id, view.lastHit());
-        arrows.observe(view.tick(), view.missiles(), now);
+        projectiles.observe(view.tick(), view.missiles(), now);
         var frame = motion.frame(now);
         remoteActors.clear();
         for (Fighter fighter : view.fighters()) {
@@ -724,7 +725,7 @@ public final class PracticeGame {
     }
 
     private void render(World world, ShaderProgram shader, RenderPipeline pipeline, VoxelModelRenderer models,
-                        PlayerModel avatars, PracticeHitboxes hitboxes, long now) {
+                        PlayerModel avatars, PracticePotionModels potions, PracticeHitboxes hitboxes, long now) {
         Vector3f eye = camera.position();
         projection.identity().perspective((float) Math.toRadians(73), (float) width / height, .06f, 180);
         Matrix4f matrix = practiceViewMatrix(camera, hitFeedback.rollRadians());
@@ -753,19 +754,19 @@ public final class PracticeGame {
                     fighter.side() < 0 ? -1 : TEAM_JERSEYS[fighter.side()], actor.hurt(),
                     fighter.held() == Item.BOW, actor.bowDrawTicks());
         }
-        for (var missile : view.missiles()) {
-            if (missile.item().isArrow()) continue;
-            var drop = new ItemDrop((int) missile.id(), renderItem(missile.item()), 1, missile.x(), missile.y(), missile.z());
-            avatars.renderDrop(drop, view.tick() / 20f, shader);
-        }
-        for (var arrow : arrows.sample(now)) {
-            if (!frustum.testAab(arrow.x() - 1, arrow.y() - 1, arrow.z() - 1,
-                    arrow.x() + 1, arrow.y() + 1, arrow.z() + 1)) continue;
-            if (arrow.blastProgress() >= 0) {
-                avatars.renderPracticeArrowBlast(arrow.x(), arrow.y(), arrow.z(), arrow.blastProgress(), shader);
+        for (var shot : projectiles.sample(now)) {
+            if (!frustum.testAab(shot.x() - 1, shot.y() - 1, shot.z() - 1,
+                    shot.x() + 1, shot.y() + 1, shot.z() + 1)) continue;
+            if (potions.contains(shot.item())) {
+                potions.render(shot, now, shader);
+            } else if (shot.blastProgress() >= 0) {
+                avatars.renderPracticeArrowBlast(shot.x(), shot.y(), shot.z(), shot.blastProgress(), shader);
+            } else if (shot.item().isArrow()) {
+                avatars.renderPracticeArrow(shot.x(), shot.y(), shot.z(), shot.vx(), shot.vy(), shot.vz(),
+                        shot.critical(), shot.embedded(), shot.item() == Item.EXPLOSIVE_ARROW, shader);
             } else {
-                avatars.renderPracticeArrow(arrow.x(), arrow.y(), arrow.z(), arrow.vx(), arrow.vy(), arrow.vz(),
-                        arrow.critical(), arrow.embedded(), arrow.explosive(), shader);
+                var drop = new ItemDrop((int) shot.id(), renderItem(shot.item()), 1, shot.x(), shot.y(), shot.z());
+                avatars.renderDrop(drop, view.tick() / 20f, shader);
             }
         }
         if (showHitboxes && !remoteActors.isEmpty()) hitboxes.render(clipFromWorld, remoteActors);
@@ -1156,9 +1157,11 @@ public final class PracticeGame {
 
     private static void drawSlot(Overlay ui, Stack stack, String key, float x, float y, boolean selected, boolean hovered) {
         ui.rectangle(x + 1, y + 1, 58, 43, selected ? .27f : hovered ? .15f : .07f,
-                selected ? .48f : hovered ? .23f : .12f, hovered ? .29f : .17f, .95f);
+                selected ? .48f : hovered ? .23f : .12f, hovered ? .29f : .17f,
+                selected ? .70f : hovered ? .52f : .34f);
         if (key != null) {
             float scale = Math.min(.9f, 48f / Math.max(1, ui.textWidth(key, 1)));
+            ui.text(key, x + 5, y + 4, scale, .05f, .07f, .09f, .9f);
             ui.text(key, x + 4, y + 3, scale, .70f, .79f, .87f, 1);
         }
         if (stack.count() == 0) return;
