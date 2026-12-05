@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-05T15:05:50+00:00",
+  "updatedAt": "2026-12-05T15:09:15+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -4603,11 +4603,21 @@
           "kind": "link",
           "label": "Merge commit",
           "url": "https://github.com/jaymsDooku/voxel-one/commit/f9f157153a7c1c61ae0fdcbd1bdd59b2c18d167b"
+        },
+        {
+          "kind": "link",
+          "label": "GitHub Actions",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/47534180689"
+        },
+        {
+          "kind": "report",
+          "label": "pr 83 merge tests.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/pr-83-merge-tests.txt"
         }
       ],
       "status": "in_progress",
-      "note": "Pushed the conflict resolutions. Both arena networking suites passed and the Windows regression suite is still running.",
-      "updatedAt": "2026-12-05T15:05:50+00:00"
+      "note": "Published exact head f9f15715. GitHub confirms zero commits behind master and no merge conflicts. Windows Maven ran 927 tests with no failures or errors and one skip. Awaiting independent PR review.",
+      "updatedAt": "2026-12-05T15:09:15+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
