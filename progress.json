@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-05T15:35:37+00:00",
+  "updatedAt": "2026-12-05T15:38:24+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -4638,6 +4638,24 @@
       "status": "in_progress",
       "note": "PR updated and ready for independent review. All 78 selected Windows tests passed.",
       "updatedAt": "2026-12-05T15:35:37+00:00"
+    },
+    {
+      "id": "pr-95-base-sync",
+      "title": "Update hitbox overlay PR #95",
+      "description": "Integrated the updated knockback branch and verified the overlay patch is identical.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Integrated the updated knockback branch and verified the overlay patch is identical.",
+      "updatedAt": "2026-12-05T15:38:24+00:00"
+    },
+    {
+      "id": "pr-93-base-sync",
+      "title": "Update knockback PR #93",
+      "description": "Resolved the combat rule rename and started regression tests.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Resolved the combat rule rename and started regression tests.",
+      "updatedAt": "2026-12-05T15:38:24+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
