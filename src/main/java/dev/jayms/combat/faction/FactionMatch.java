@@ -2,8 +2,8 @@ package dev.jayms.combat.faction;
 
 import dev.jayms.combat.CombatEngine;
 import dev.jayms.combat.CombatEngine.*;
-import dev.jayms.combat.CombatRules;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.ArenaCombatRules;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 import dev.jayms.combat.practice.ArenaMatch;
 import dev.jayms.combat.practice.PracticeMatch.*;
 
@@ -121,16 +121,16 @@ public final class FactionMatch implements ArenaMatch {
         seasonPhase = state.phase();
         teams = state.teams().toArray(Team[]::new);
         accounts = new LinkedHashMap<>(state.members());
-        engine = new CombatEngine(CombatRules.DEBUFF, new CombatEngine.Arena() {
-            @Override public boolean solid(int x, int y, int z) { return BasaltCourtyard.solid(x, y, z); }
+        engine = new CombatEngine(ArenaCombatRules.DEBUFF, new CombatEngine.Arena() {
+            @Override public boolean solid(int x, int y, int z) { return PotPvpCourtyard.solid(x, y, z); }
             @Override public boolean contains(Vec3 feet) {
-                return BasaltCourtyard.contains(feet.x(), feet.y(), feet.z());
+                return PotPvpCourtyard.contains(feet.x(), feet.y(), feet.z());
             }
             @Override public boolean throwableSolid(int x, int y, int z) {
-                return BasaltCourtyard.throwableSolid(x, y, z);
+                return PotPvpCourtyard.throwableSolid(x, y, z);
             }
             @Override public boolean containsThrowable(Vec3 position) {
-                return BasaltCourtyard.containsThrowable(position.x(), position.y(), position.z());
+                return PotPvpCourtyard.containsThrowable(position.x(), position.y(), position.z());
             }
             @Override public boolean canHarm(int attacker, int target) { return mayHarm(attacker, target); }
             @Override public boolean canEnter(int id, Vec3 position) { return mayEnter(id, position); }
@@ -416,7 +416,7 @@ public final class FactionMatch implements ArenaMatch {
             Seat seat = entry.getValue();
             if (!eligible(seat) || !seat.online) continue;
             Vec3 feet = engine.snapshot(entry.getKey()).feet();
-            if (Math.abs(feet.x()) < 2 && Math.abs(feet.z()) < 2 && feet.y() <= BasaltCourtyard.FLOOR_Y + 2.1) {
+            if (Math.abs(feet.x()) < 2 && Math.abs(feet.z()) < 2 && feet.y() <= PotPvpCourtyard.FLOOR_Y + 2.1) {
                 onPoint[seat.side] = true;
             }
         }
@@ -646,14 +646,14 @@ public final class FactionMatch implements ArenaMatch {
     }
 
     private void spawn(int id, Seat seat, boolean loadRoleKit) {
-        var start = BasaltCourtyard.teamSpawn(seat.side, seat.position);
+        var start = PotPvpCourtyard.teamSpawn(seat.side, seat.position);
         var feet = new Vec3(start.x(), start.y(), start.z());
         if (engine.snapshot(id) == null) {
             if (!engine.join(id, feet, start.yaw())) throw new IllegalStateException("Faction spawn is obstructed");
             loadRoleKit = true;
         }
         if (loadRoleKit) {
-            var kit = new ArrayList<>(CombatRules.DEBUFF.openingKit());
+            var kit = new ArrayList<>(ArenaCombatRules.DEBUFF.openingKit());
             if (seat.role == Role.ARCHER) {
                 kit.set(5, new Stack(Item.BOW, 1));
                 kit.set(6, new Stack(Item.ARROW, 32));
