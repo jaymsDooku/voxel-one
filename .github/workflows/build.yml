@@ -15,15 +15,17 @@ jobs:
   build:
     strategy:
       matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux
-          - os: windows-latest
-            platform: windows
-          - os: macos-15-intel
-            platform: mac-intel
-          - os: macos-latest
-            platform: mac-arm
+        # The release publisher on master needs packages for both Mac architectures.
+        include: >-
+          ${{ fromJSON(
+            github.ref == 'refs/heads/master' && github.event_name != 'pull_request' &&
+            '[{"os":"ubuntu-latest","platform":"linux"},
+              {"os":"windows-latest","platform":"windows"},
+              {"os":"macos-15-intel","platform":"mac-intel"},
+              {"os":"macos-latest","platform":"mac-arm"}]' ||
+            '[{"os":"ubuntu-latest","platform":"linux"},
+              {"os":"windows-latest","platform":"windows"}]'
+          ) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
