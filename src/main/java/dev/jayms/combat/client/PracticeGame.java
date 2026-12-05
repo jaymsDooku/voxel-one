@@ -219,6 +219,7 @@ public final class PracticeGame {
     private void runScene(FrameObserver observer) throws Exception {
         World world = new World();
         try (var recorder = new ScreenRecorder(recordings);
+             var audio = new PracticeAudio();
              var shader = new ShaderProgram("shaders/voxel.vert", "shaders/voxel.frag");
              var rendering = new RenderPipeline(GraphicsProfile.preset(GraphicsProfile.Preset.LOW)
                      .with(GraphicsProfile.Key.SHADOWS, "OFF").with(GraphicsProfile.Key.AA, "OFF"), shader);
@@ -238,6 +239,7 @@ public final class PracticeGame {
                 if (entry.getKey().chunkY() >= 2) entry.getValue().checkMesh();
             bind(recorder);
             view = snapshot();
+            audio.observe(view);
             updatePresentation(System.nanoTime(), observer);
             window.show();
             glViewport(0, 0, width, height);
@@ -262,6 +264,7 @@ public final class PracticeGame {
                     }
                 }
                 view = snapshot();
+                audio.observe(view);
                 updatePresentation(now, observer);
                 if (width == 0 || height == 0) { glfwWaitEventsTimeout(.1); continue; }
                 render(world, shader, rendering, models, avatars, hitboxes, now);

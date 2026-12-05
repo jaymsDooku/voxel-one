@@ -298,14 +298,14 @@ public final class FactionMatch implements ArenaMatch {
                     seat.ready, seat.side, seat.role.title, engine.currentTick(), lastSimulationStep, seat.lastSwing));
         }
         Seat seat = seats.get(id);
-        PlayerState self = seat == null || !seat.online || seat.side < 0 || seat.eliminated
-                ? null : engine.snapshot(id);
+        PlayerState player = seat == null || !seat.online || seat.side < 0 ? null : engine.snapshot(id);
+        PlayerState self = player != null && !seat.eliminated ? player : null;
         List<Missile> missiles = phase == Phase.FIGHT ? Missile.visible(engine.projectiles()) : List.of();
         return new View(phase, Kit.DEBUFF, result, winner, ticksLeft, self == null ? id : 0, tick,
                 List.copyOf(fighters), self == null ? List.of() : self.inventory(), self == null ? 0 : self.food(),
                 self == null ? 0 : self.pearlCooldownTicks(), self == null ? Map.of() : self.effects(),
                 self == null ? List.of() : self.durability(), missiles, seat == null ? -1 : seat.lastHit,
-                lastSplash, status(id, seat));
+                lastSplash, status(id, seat), null, PracticeMatch.SoundCues.fromCombat(player));
     }
 
     /** Owner-only lifecycle hook. A fresh season clears deaths, raid progress and old account assignments. */

@@ -124,7 +124,8 @@ public final class CombatEngine {
                               boolean sprinting, double health, int food, int slot, List<Stack> inventory,
                               List<Integer> durability, Map<Effect, Integer> effects, int pearlCooldownTicks,
                               Stats stats, int killerId, long sequence, long hurtTick, long motionEpoch,
-                              long lastHorizontalWallTick, long impulseTick, Vec3 hitImpulse, int bowDrawTicks) {
+                              long lastHorizontalWallTick, long impulseTick, Vec3 hitImpulse, int bowDrawTicks,
+                              long damageSoundTick, long bowSoundTick) {
         public int bowDurability() { return inventory.get(slot).durability(); }
     }
 
@@ -472,6 +473,7 @@ public final class CombatEngine {
     private void applyNonlethalDamage(Actor actor) {
         if (actor.health <= 1) return;
         actor.health = Math.max(1, actor.health - 1);
+        actor.damageSoundTick = arenaTick;
         actor.hurtTick = currentTick;
     }
 
@@ -696,6 +698,7 @@ public final class CombatEngine {
         double health = Math.max(0, target.health - amount);
         if (health == target.health) return;
         target.health = health;
+        target.damageSoundTick = arenaTick;
         if (showHurt) target.hurtTick = currentTick;
         if (sourceId > 0 && sourceId != target.id) {
             target.recentAttacker = sourceId;
@@ -790,6 +793,7 @@ public final class CombatEngine {
         }
         if (arrowCount >= MAX_ARROWS) shots.remove(firstEmbedded < 0 ? firstArrow : firstEmbedded);
         shots.add(shot);
+        actor.bowSoundTick = arenaTick;
         emit(EventType.THROW, actor.id, 0, ammunition, position, force);
         actor.consume(ammo);
         int durability = actor.inventory.get(actor.slot).durability();
@@ -1033,6 +1037,7 @@ public final class CombatEngine {
         Item useItem = Item.EMPTY;
         long sequence = -1, lastInputTick, lastHit, lastDamageTick, hurtTick = -1, motionEpoch;
         long impulseTick = -1;
+        long damageSoundTick = -1, bowSoundTick = -1;
         long lastSprintReleaseSequence = -1, lastSprintAttackSequence = -1, lastHorizontalWallTick = -1;
         float yaw, pitch;
         boolean grounded, sprinting, hitHorizontalWall;
@@ -1068,7 +1073,8 @@ public final class CombatEngine {
                     List.copyOf(inventory), List.of(armor[0], armor[1], armor[2], armor[3]), Map.copyOf(effects),
                     pearlCooldown, new Stats(hits, longestCombo, potsUsed, potsRemaining), killerId, sequence,
                     hurtTick, motionEpoch, lastHorizontalWallTick, alive() ? impulseTick : -1,
-                    alive() ? hitImpulse : ZERO, useItem == Item.BOW ? Math.min(useTicks, BOW_FULL_DRAW_TICKS) : 0);
+                    alive() ? hitImpulse : ZERO, useItem == Item.BOW ? Math.min(useTicks, BOW_FULL_DRAW_TICKS) : 0,
+                    damageSoundTick, bowSoundTick);
         }
     }
 

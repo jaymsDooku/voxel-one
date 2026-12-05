@@ -142,6 +142,7 @@ class FactionNetworkTest {
             await(() -> self(archer).role().equals("Archer"), "archer loadout");
             assertEquals(Item.BOW, archer.view().inventory().get(5).item());
             assertEquals(32, archer.view().inventory().get(6).count());
+            assertEquals(-1, archer.view().sounds().bowTick());
             assertTrue(archer.ready());
             assertTrue(opponent.ready());
             await(() -> phase(List.of(archer, opponent), Phase.FIGHT), "bow round");
@@ -165,6 +166,8 @@ class FactionNetworkTest {
             assertTrue(arrow.vz() > 0);
             assertEquals(BOW_DURABILITY - 1, self(archer).bowDurability());
             assertEquals(BOW_DURABILITY - 1, archer.view().inventory().get(5).durability());
+            assertTrue(archer.view().sounds().bowTick() >= 0);
+            assertEquals(-1, opponent.view().sounds().bowTick());
 
             long deadline = deadline();
             while (archer.view().inventory().get(6).count() < 32) {
