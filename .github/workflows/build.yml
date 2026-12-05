@@ -12,6 +12,16 @@ concurrency:
   group: voxel-one-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  browser-games:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+        working-directory: voxel-space-invaders
+      - run: node --test voxel-city/voxel-street/market.test.mjs
   build:
     strategy:
       matrix:

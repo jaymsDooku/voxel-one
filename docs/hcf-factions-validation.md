@@ -13,13 +13,13 @@ Maven uses the system Java 17 compiler module and a worktree-local dependency ca
 ```sh
 env JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH mvn -B -q -Dmaven.repo.local=.tmp/m2 -DargLine="-Djava.io.tmpdir=$PWD/.tmp/hcf" -Dtest=HcfSessionTest,HcfStoreTest,HcfTransportTest,CombatSimulationTest,CombatBoundaryTest test
 
-/usr/lib/jvm/java-17-openjdk-amd64/bin/java -m jdk.compiler/com.sun.tools.javac.Main --release 17 -cp "target/classes:target/test-classes:$(cat .tmp/hcf/classpath)" -d .tmp/hcf/final-classes src/main/java/dev/jayms/combat/hcf/*.java src/main/java/dev/jayms/combat/CombatSimulation.java src/main/java/dev/jayms/combat/duel/PracticeView.java src/main/java/dev/jayms/GameIdentity.java src/main/java/dev/jayms/Main.java src/main/java/dev/jayms/ui/LoginDialog.java src/test/java/dev/jayms/combat/hcf/*.java
+/usr/lib/jvm/java-17-openjdk-amd64/bin/java -m jdk.compiler/com.sun.tools.javac.Main --release 17 -cp "target/classes:target/test-classes:$(cat .tmp/hcf/classpath)" -d .tmp/hcf/final-classes voxel-sandbox/src/main/java/dev/jayms/combat/hcf/*.java voxel-sandbox/src/main/java/dev/jayms/combat/CombatSimulation.java voxel-sandbox/src/main/java/dev/jayms/combat/duel/PracticeView.java voxel-core/src/main/java/dev/jayms/GameIdentity.java distribution/src/main/java/dev/jayms/Main.java distribution/src/main/java/dev/jayms/ui/LoginDialog.java voxel-sandbox/src/test/java/dev/jayms/combat/hcf/*.java
 
 # The harness-only exit/restock adjustment was recompiled with:
-/usr/lib/jvm/java-17-openjdk-amd64/bin/java -m jdk.compiler/com.sun.tools.javac.Main --release 17 -cp ".tmp/hcf/final-classes:target/classes:target/test-classes:$(cat .tmp/hcf/classpath)" -d .tmp/hcf/final-classes src/test/java/dev/jayms/combat/hcf/HcfPlaytest.java
+/usr/lib/jvm/java-17-openjdk-amd64/bin/java -m jdk.compiler/com.sun.tools.javac.Main --release 17 -cp ".tmp/hcf/final-classes:target/classes:target/test-classes:$(cat .tmp/hcf/classpath)" -d .tmp/hcf/final-classes distribution/src/test/java/dev/jayms/combat/hcf/HcfPlaytest.java
 
 # After the tick-batching change:
-/usr/lib/jvm/java-17-openjdk-amd64/bin/java -m jdk.compiler/com.sun.tools.javac.Main --release 17 -cp ".tmp/hcf/final-classes:target/classes:target/test-classes:$(cat .tmp/hcf/classpath)" -d .tmp/hcf/final-classes src/main/java/dev/jayms/combat/hcf/*.java src/test/java/dev/jayms/combat/hcf/*.java .tmp/hcf/HcfCapacityProbe.java
+/usr/lib/jvm/java-17-openjdk-amd64/bin/java -m jdk.compiler/com.sun.tools.javac.Main --release 17 -cp ".tmp/hcf/final-classes:target/classes:target/test-classes:$(cat .tmp/hcf/classpath)" -d .tmp/hcf/final-classes voxel-sandbox/src/main/java/dev/jayms/combat/hcf/*.java voxel-sandbox/src/test/java/dev/jayms/combat/hcf/*.java .tmp/hcf/HcfCapacityProbe.java
 cp target/voxel-one-1.0-SNAPSHOT-client.jar .tmp/hcf/native-base-client.jar
 timeout --kill-after=5s 240s .tmp/hcf/jdk17/bin/java -Xmx2g -Duser.home="$PWD/.tmp/hcf/native7/profile" -Djava.io.tmpdir="$PWD/.tmp/hcf/native7/tmp" -Dorg.lwjgl.system.SharedLibraryExtractPath="$PWD/.tmp/hcf/natives" -cp ".tmp/hcf/final-classes:.tmp/hcf/native-base-client.jar:$(cat .tmp/hcf/classpath)" dev.jayms.combat.hcf.HcfPlaytest --display "$DISPLAY" dashboard/evidence .tmp/hcf/native7
 

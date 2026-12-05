@@ -16,7 +16,7 @@ class StreetSiteTest(unittest.TestCase):
                          {'index.html', 'app.mjs', 'market.mjs', 'style.css'})
         for name in ('index.html', 'app.mjs', 'market.mjs', 'style.css'):
             self.assertEqual((game / name).read_bytes(),
-                             (ROOT / 'games/voxel-street' / name).read_bytes())
+                             (ROOT / 'voxel-city/voxel-street' / name).read_bytes())
         for ref in re.findall(r'(?:src|href)="([^\"]+)"', (game / 'index.html').read_text()):
             if not ref.startswith(('http', '#', 'data:')):
                 self.assertTrue((game / ref).is_file(), ref)

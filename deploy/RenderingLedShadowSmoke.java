@@ -26,7 +26,7 @@ public final class RenderingLedShadowSmoke {
         glfwInitHint(GLFW_PLATFORM,GLFW_PLATFORM_X11);if(!glfwInit())throw new AssertionError("GLFW init");
         glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
         long window=glfwCreateWindow(64,64,"LED segment GPU checks",0,0);if(window==0)throw new AssertionError("Window");glfwMakeContextCurrent(window);GL.createCapabilities();
-        String source=Files.readString(Path.of("src/main/resources/shaders/voxel.frag"));String helper=source.substring(source.indexOf("bool volumeInside"),source.indexOf("vec3 cone"));
+        String source=Files.readString(Path.of("voxel-core/src/main/resources/shaders/voxel.frag"));String helper=source.substring(source.indexOf("bool volumeInside"),source.indexOf("vec3 cone"));
         int vs=shader(GL_VERTEX_SHADER,"#version 330 core\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}");
         int fs=shader(GL_FRAGMENT_SHADER,"#version 330 core\nuniform vec3 uVolumeOrigin,uVolumeSize,uOrigin,uTarget;uniform sampler3D uVoxelRadiance,uDistanceField;out vec4 color;\n"+helper+"\nvoid main(){color=vec4(pointShadow(uOrigin,uTarget));}");
         program=glCreateProgram();glAttachShader(program,vs);glAttachShader(program,fs);glLinkProgram(program);if(glGetProgrami(program,GL_LINK_STATUS)==0)throw new AssertionError(glGetProgramInfoLog(program));glUseProgram(program);

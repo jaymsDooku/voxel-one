@@ -8,13 +8,16 @@ import re
 import xml.etree.ElementTree as ET
 
 parser=argparse.ArgumentParser()
-parser.add_argument('--reports', default='target/surefire-reports')
+parser.add_argument('--reports', help='Read a single report directory instead of the whole reactor.')
 parser.add_argument('--output', default='target/maven-test-summary.json')
 args=parser.parse_args()
 head=os.environ.get('GITHUB_SHA','')
 summary={'schema':1,'sourceHead':head if re.fullmatch('[0-9a-f]{40}',head) else None,'suites':[],'failures':[]}
 identifier=re.compile(r'^[A-Za-z_$][A-Za-z0-9_.$]{0,180}$')
-for path in sorted(Path(args.reports).glob('TEST-*.xml'))[:512]:
+directories = [Path(args.reports)] if args.reports else [
+    Path('target/surefire-reports'), *Path('.').glob('voxel-*/target/surefire-reports')
+]
+for path in sorted(p for directory in directories for p in directory.glob('TEST-*.xml'))[:512]:
     if path.is_symlink() or path.stat().st_size>8_000_000:continue
     try:root=ET.parse(path).getroot()
     except (ET.ParseError,OSError):continue

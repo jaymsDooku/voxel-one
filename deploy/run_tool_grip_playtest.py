@@ -16,7 +16,7 @@ if a.phase=='before':
     sources=[]
     for name in ('PlayerModel','HeldToolPose','PlayerAnimation'):
         source=baseline/(name+'.java')
-        source.write_bytes(subprocess.check_output(['git','show','HEAD:src/main/java/dev/jayms/player/'+name+'.java']))
+        source.write_bytes(subprocess.check_output(['git','show','HEAD:voxel-sandbox/src/main/java/dev/jayms/player/'+name+'.java']))
         sources.append(str(source))
     (root/'target/tool-baseline').mkdir(exist_ok=True)
     subprocess.run(['javac','--release','17','-cp',cp,'-d','target/tool-baseline',*sources],check=True)

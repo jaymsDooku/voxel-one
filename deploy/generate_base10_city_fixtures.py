@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BASE = '2b50f4c4be6d47a865906ec0af04585a6db203b0'
 TMP = ROOT / 'target/base10-fixture-builder'
-OUTPUT = ROOT / 'src/test/resources/city'
+OUTPUT = ROOT / 'voxel-city/src/test/resources/city'
 WRITERS = ['src/main/java/dev/jayms/net/city/CityFrame.java',
            'src/main/java/dev/jayms/net/city/RoadTypes.java']
 DEPENDENCIES = ['GameConfig', 'CityEconomy', 'CityAddresses', 'Agriculture', 'Polygon']
@@ -33,7 +33,7 @@ def main():
     for name in DEPENDENCIES:
         path = 'src/main/java/dev/jayms/net/city/' + name + '.java'
         original = git_source(path)
-        if original != (ROOT / path).read_bytes():
+        if original != (ROOT / 'voxel-city' / path).read_bytes():
             raise SystemExit('Fixture dependency differs from base: ' + path)
         hashes[path] = hashlib.sha256(original).hexdigest()
     java_files = []
