@@ -12,6 +12,16 @@ concurrency:
   group: voxel-one-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  browser-games:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+        working-directory: voxel-space-invaders
+      - run: node --test voxel-city/voxel-street/market.test.mjs
   build:
     strategy:
       matrix:
@@ -33,6 +43,7 @@ jobs:
           java-version: '17'
           cache: maven
       - run: mvn --batch-mode verify
+      - run: python3 deploy/check_distribution.py
       - name: Check bundled MP3 decoder in shipped client
         run: java -cp target/voxel-one-1.0-SNAPSHOT-client.jar deploy/MusicMp3DecodeSmoke.java
       - name: Summarize Maven tests without runtime data

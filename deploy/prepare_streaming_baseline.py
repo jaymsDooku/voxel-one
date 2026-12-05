@@ -32,7 +32,7 @@ r=r.replace('    public void renderShadows(World world, VoxelModelRenderer model
     }
     private void captureProbesImpl(World world,VoxelModelRenderer models,Vector3f position){''')
 (src/'render/RenderPipeline.java').write_text(r)
-recorder=original('render/PerformanceRecorder.java');current=(root/'src/main/java/dev/jayms/render/PerformanceRecorder.java').read_text();start=current.index('    public enum Metric {');end=current.index('    public enum Route',start)
+recorder=original('render/PerformanceRecorder.java');current=(root/'voxel-core/src/main/java/dev/jayms/render/PerformanceRecorder.java').read_text();start=current.index('    public enum Metric {');end=current.index('    public enum Route',start)
 a=recorder.index('    public enum Metric {');b=recorder.index('    public enum Route',a);recorder=recorder[:a]+current[start:end]+recorder[b:];(src/'render/PerformanceRecorder.java').write_text(recorder)
 main=original('Main.java');metrics=''
 for key,field in [('SKY_BUILD_CPU_MS','skyBuildNanos'),('LIGHTING_CPU_MS','lightingNanos'),('LIGHTING_UPLOAD_CPU_MS','lightingUploadNanos'),('SCENE_CPU_MS','sceneNanos'),('SHADOW_CPU_MS','shadowCpuNanos'),('PROBE_CPU_MS','probeCpuNanos')]:metrics+=f'        metric(PerformanceRecorder.Metric.{key},rendering.{field}/1e6);\n'
