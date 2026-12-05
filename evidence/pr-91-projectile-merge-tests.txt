@@ -1,0 +1,12 @@
+Windows Maven regression at 4f17cdde300578f46988251bf6ef7790450a774f
+78 passed, 0 failed, 0 errors, 0 skipped
+Practice clients agreed on pearl, potion and hit snapshots at 0, 80 and 150 ms added RTT.
+
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.006 s -- in dev.jayms.combat.ThrowablePhysicsTest
+Tests run: 30, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.208 s -- in dev.jayms.combat.CombatEngineTest
+Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.252 s -- in dev.jayms.combat.arena.PotPvpCourtyardTest
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.667 s -- in dev.jayms.combat.arena.BasaltCourtyardTest
+Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.456 s -- in dev.jayms.combat.faction.FactionMatchTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 37.36 s -- in dev.jayms.combat.practice.PracticeNetworkTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 9.403 s -- in dev.jayms.combat.faction.FactionNetworkTest
+Tests run: 19, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.093 s -- in dev.jayms.combat.CombatSimulationTest
