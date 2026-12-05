@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-05T15:34:43+00:00",
+  "updatedAt": "2026-12-05T15:35:37+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -4623,10 +4623,21 @@
       "id": "pr-91-base-sync",
       "title": "Update projectile physics PR #91",
       "description": "Resolved conflicts with the renamed PotPvP arena and combat rules. Running the projectile and network regression suites.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Tested merge commit",
+          "url": "https://github.com/jaymsDooku/voxel-one/commit/4f17cdde300578f46988251bf6ef7790450a774f"
+        },
+        {
+          "kind": "report",
+          "label": "pr 91 projectile merge tests.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/pr-91-projectile-merge-tests.txt"
+        }
+      ],
       "status": "in_progress",
-      "note": "Resolved conflicts with the renamed PotPvP arena and combat rules. Running the projectile and network regression suites.",
-      "updatedAt": "2026-12-05T15:34:43+00:00"
+      "note": "PR updated and ready for independent review. All 78 selected Windows tests passed.",
+      "updatedAt": "2026-12-05T15:35:37+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
