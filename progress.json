@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-05T15:09:15+00:00",
+  "updatedAt": "2026-12-05T15:34:43+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -4618,6 +4618,15 @@
       "status": "in_progress",
       "note": "Published exact head f9f15715. GitHub confirms zero commits behind master and no merge conflicts. Windows Maven ran 927 tests with no failures or errors and one skip. Awaiting independent PR review.",
       "updatedAt": "2026-12-05T15:09:15+00:00"
+    },
+    {
+      "id": "pr-91-base-sync",
+      "title": "Update projectile physics PR #91",
+      "description": "Resolved conflicts with the renamed PotPvP arena and combat rules. Running the projectile and network regression suites.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Resolved conflicts with the renamed PotPvP arena and combat rules. Running the projectile and network regression suites.",
+      "updatedAt": "2026-12-05T15:34:43+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
