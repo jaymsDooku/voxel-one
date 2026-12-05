@@ -2,6 +2,8 @@ package dev.jayms;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jayms.net.Blocks;
+import dev.jayms.net.Terrain;
 import dev.jayms.player.Player;
 
 import org.joml.Vector3f;
@@ -116,5 +118,97 @@ class PlayerTest {
         w.addChunk(new ChunkPos(-1, 0, -1), c);
         w.setBlock(-1, 1, -1, 3);
         assertEquals(3, w.getBlock(-1, 1, -1));
+    }
+
+    @Test
+    void mountedPlayerMovesDismountsAndKeepsCollision() {
+        World world = new World();
+        Chunk chunk = new Chunk();
+        for (int x = 0; x < 16; x++)
+            for (int z = 0; z < 16; z++) chunk.setBlock(x, 0, z, Blocks.STONE);
+        world.addChunk(new ChunkPos(0, 0, 0), chunk);
+        var player = new Player(new Vector3f(3.5f, 1.01f, 3.5f), 0, 0, new Camera());
+        player.mount(true, new Vector3f(3.5f, 1.01f, 3.5f));
+        player.toggleFlight();
+        assertFalse(player.flying());
+        for (int n = 0; n < 30; n++) player.step(world, .02f, 1, 0, false, false);
+        assertTrue(player.position().x > 6);
+        assertTrue(player.position().y > 1.7f);
+        player.mount(false, null);
+        player.step(world, .1f, 0, 0, false, false);
+        assertFalse(player.mounted());
+        assertEquals(1, player.position().y, .02);
+        assertFalse(player.collides(world));
+    }
+
+    @Test
+    void modelsUseActualVoxelsForCollisionAndRayHits() throws Exception {
+        World world = new World();
+        Chunk chunk = new Chunk();
+        for (int x = 0; x < 16; x++)
+            for (int z = 0; z < 16; z++) chunk.setBlock(x, 0, z, Blocks.STONE);
+        world.addChunk(new ChunkPos(0, 0, 0), chunk);
+        world.setBlock(8, 1, 8, Blocks.FLOWER_POT);
+        Player beside = new Player(new Vector3f(9.15f, 1.001f, 8.5f), 0, 0, new Camera());
+        assertFalse(beside.collides(world));
+        Player inside = new Player(new Vector3f(8.5f, 1.001f, 8.5f), 0, 0, new Camera());
+        assertTrue(inside.collides(world));
+        assertNull(
+                BlockRaycaster.cast(
+                        world, new Vector3f(8.95f, 1.35f, 12), new Vector3f(0, 0, -1), 6));
+        assertNotNull(
+                BlockRaycaster.cast(
+                        world, new Vector3f(8.5f, 1.35f, 12), new Vector3f(0, 0, -1), 6));
+        assertEquals(1, chunk.models().size());
+        world.setBlock(8, 1, 8, 0);
+        assertTrue(chunk.models().isEmpty());
+    }
+
+    @Test
+    void playerCanStandAtSettlementAndWadeOutOfRiver() {
+        Terrain terrain = new Terrain(Terrain.DEFAULT_SEED);
+        int riverX = -1;
+        for (int x = 40; x < 100; x++) {
+            var f = terrain.fields(x, 24);
+            if (f.waterLevel() > f.height() + 2) {
+                riverX = x;
+                break;
+            }
+        }
+        assertTrue(riverX > 0);
+        World world = new World(Terrain.DEFAULT_SEED);
+        for (int cx = -1; cx <= 7; cx++)
+            for (int cz = 0; cz <= 2; cz++)
+                for (int cy = 0; cy <= 3; cy++) {
+                    ChunkPos pos = new ChunkPos(cx, cy, cz);
+                    world.addChunk(pos, ChunkGenerator.generate(pos, terrain));
+                }
+        var player =
+                new Player(
+                        new Vector3f(8.5f, 27.01f, 24.5f), 0, 0, new Camera());
+        for (int i = 0; i < 120; i++) player.step(world, 1f / 60, 0, 0, false, false);
+        assertTrue(player.grounded());
+        assertEquals(27, player.position().y, .02);
+        var f = terrain.fields(riverX, 24);
+        player =
+                new Player(
+                        new Vector3f(riverX + .5f, f.waterLevel() + 1.01f, 24.5f),
+                        180,
+                        0,
+                        new Camera());
+        for (int i = 0; i < 120; i++) player.step(world, 1f / 60, 0, 0, false, false);
+        assertTrue(player.grounded());
+        assertEquals(
+                f.height() + 1,
+                player.position().y,
+                .02,
+                "Water should not behave like solid terrain");
+        for (int i = 0; i < 360; i++) player.step(world, 1f / 60, 1, 0, i % 45 == 0, false);
+        assertTrue(
+                player.position().x < riverX - 8,
+                "Shaped banks should allow exit on foot with jumps: "
+                        + player.position()
+                        + ", riverX="
+                        + riverX);
     }
 }

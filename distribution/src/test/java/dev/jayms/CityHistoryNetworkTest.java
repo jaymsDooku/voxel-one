@@ -16,7 +16,7 @@ class CityHistoryNetworkTest {
     @TempDir Path temp;
     void until(BooleanSupplier test)throws Exception {long deadline=System.nanoTime()+10_000_000_000L;while(!test.getAsBoolean()){if(System.nanoTime()>deadline)fail("History network timeout");Thread.sleep(15);}}
     @Test void twoAuthenticatedClientsFixedRangeStaleReplyAndReconnect()throws Exception {
-        var ground=new CityTest.Ground();var clock=new GameConfig(true,true,60,0);
+        var ground=new CityTestFixtures.Ground();var clock=new GameConfig(true,true,60,0);
         var simulation=new CitySimulation(clock,ground,ground.terrain,null);simulation.collectHistory();
         for(int i=0;i<60;i++)simulation.advance(1);
         Path save=temp.resolve("world.dat");simulation.save(save.resolveSibling("world.dat.city"));

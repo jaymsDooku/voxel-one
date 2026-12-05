@@ -1,6 +1,9 @@
 package dev.jayms;
 
 import dev.jayms.net.*;
+import dev.jayms.net.city.CityFrame;
+import dev.jayms.net.city.GameConfig;
+import dev.jayms.render.Daylight;
 import dev.jayms.net.mobile.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -204,6 +207,21 @@ class MobileGatewayTest {
             var request=HttpRequest.newBuilder(URI.create(host.url()+"/mobile/v1/login")).header("Origin","https://example.com").POST(HttpRequest.BodyPublishers.ofString("{}")).build();
             assertEquals(403,HTTP.send(request,HttpResponse.BodyHandlers.ofString()).statusCode());
             assertEquals(413,HTTP.send(HttpRequest.newBuilder(request.uri()).POST(HttpRequest.BodyPublishers.ofString("x".repeat(8193))).build(),HttpResponse.BodyHandlers.ofString()).statusCode());
+        }
+    }
+
+    @Test void mobileSnapshotUsesSameFixedSolarClock() {
+        var terrain=new Terrain(42);
+        var world=new WorldVoxels(terrain);
+        var pose=new Protocol.Pose(1,0,26,0,0,0,0,0,false,0,0,false);
+        for(double hour:new double[]{0,6,12,18}) {
+            var config=new GameConfig(false,false,1200,hour);
+            var city=new CityFrame(config,700,List.of(),List.of(),List.of(),List.of(),List.of());
+            var snapshot=MobileSnapshot.capture(world,terrain,pose,new Inventory(),20,city,"",8);
+            var sun=(List<?>)snapshot.get("sun");var desktop=Daylight.at(config,700).sun();
+            assertEquals(desktop.x,((Number)sun.get(0)).doubleValue(),1e-6);
+            assertEquals(desktop.y,((Number)sun.get(1)).doubleValue(),1e-6);
+            assertEquals(desktop.z,((Number)sun.get(2)).doubleValue(),1e-6);
         }
     }
 }

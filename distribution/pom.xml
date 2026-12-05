@@ -25,6 +25,13 @@
         </dependency>
         <dependency>
             <groupId>dev.jayms</groupId>
+            <artifactId>voxel-city</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>dev.jayms</groupId>
             <artifactId>voxel-physics</artifactId>
             <version>${project.version}</version>
         </dependency>

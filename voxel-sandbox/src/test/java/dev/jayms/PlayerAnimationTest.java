@@ -9,6 +9,7 @@ import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import java.io.*;
+import java.util.List;
 
 class PlayerAnimationTest {
     @Test
@@ -160,5 +161,26 @@ class PlayerAnimationTest {
                 PlayerSkin.OUTER_INFLATION,
                 PlayerSkin.HAIR_BOTTOM + PlayerSkin.HAIR_HEIGHT - PlayerAnimation.HEAD,
                 .0001);
+    }
+
+    @Test
+    void lifeGesturesAnimateWorkAndMealsWhileSleepKeepsLimbsStill() {
+        var idle = PlayerAnimation.pose(0, 0, 1, false);
+        for (String activity :
+                List.of(
+                        "Working in mine",
+                        "Building for developer",
+                        "Working in shop",
+                        "Eating at shop")) {
+            var a = CitizenAnimation.pose(idle, activity, 0, 1);
+            var b = CitizenAnimation.pose(idle, activity, .5, 1);
+            assertNotEquals(a.rightArm(), b.rightArm());
+            assertEquals(0, a.leftLeg());
+            assertEquals(0, a.rightLeg());
+        }
+        assertEquals(
+                CitizenAnimation.pose(idle, "Sleeping at home", 0, 1),
+                CitizenAnimation.pose(idle, "Sleeping at home", 20, 1));
+        assertEquals(idle, CitizenAnimation.pose(idle, "Relaxing at home", 0, 1));
     }
 }

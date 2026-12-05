@@ -15,8 +15,8 @@ class RoadCitySavesTest {
     @Test void copiedRoadOwnershipCanBeEditedWithoutChangingOriginal() throws Exception {
         Path original = folder.resolve("offline-city.dat");
         new LocalGame(original, 42).save();
-        var ground = new CityTest.Ground();
-        var city = new CityTest().simulation(ground);
+        var ground = new CityTestFixtures.Ground();
+        var city = CityTestFixtures.simulation(ground);
         assertTrue(city.command(new CityCommand(CityCommand.ROAD, 3,
                 List.of(new Polygon.Point(90, 90), new Polygon.Point(110, 90))), 1, null).contains(" built:"));
         assertTrue(city.command(new CityCommand(CityCommand.ROAD, 1,

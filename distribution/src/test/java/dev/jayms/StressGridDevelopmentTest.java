@@ -15,7 +15,7 @@ class StressGridDevelopmentTest {
         var store = new CitySaves(dir.resolve("original.dat"));
         var path = store.createStressGrid(42);
         var frame = CitySimulation.load(CitySaves.sidecar(path,".city"));
-        var ground = new CityTest.Ground(); ground.terrain.stressGrid(frame.stressGrid());
+        var ground = new CityTestFixtures.Ground(); ground.terrain.stressGrid(frame.stressGrid());
         var sim = new CitySimulation(frame.config(),ground,ground.terrain,frame);
         // A player-placed block on the first candidate must survive expansion.
         var v = frame.stressGrid().zone(StressGrid.indexForRank(0)).polygon().vertices().get(0);
@@ -55,7 +55,7 @@ class StressGridDevelopmentTest {
             loaded.write(out,16);
         }
         assertEquals(loaded,CitySimulation.load(version16),"Version 16 preserves the full populated stress city");
-        var ordinaryGround=new CityTest.Ground();
+        var ordinaryGround=new CityTestFixtures.Ground();
         var ordinary=new CitySimulation(GameConfig.cityGame(),ordinaryGround,ordinaryGround.terrain,null);
         var before=ordinary.frame();
         assertThrows(IllegalArgumentException.class,ordinary::developStressGrid);
@@ -65,7 +65,7 @@ class StressGridDevelopmentTest {
         var store=new CitySaves(dir.resolve("original.dat"));
         var path=store.createStressGrid(42);
         var frame=CitySimulation.load(CitySaves.sidecar(path,".city"));
-        var ground=new CityTest.Ground(); ground.terrain.stressGrid(frame.stressGrid());
+        var ground=new CityTestFixtures.Ground(); ground.terrain.stressGrid(frame.stressGrid());
         var sim=new CitySimulation(frame.config(),ground,ground.terrain,frame);
         assertEquals(12,sim.frame().citizens().size());
         for(int n=0;n<240;n++) sim.advance(1);

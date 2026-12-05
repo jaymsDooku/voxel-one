@@ -24,7 +24,7 @@ class RegionalMultiplayerTest {
         var accounts=new AccountStore(temp.resolve("synthetic-accounts"));
         char[] secret=UUID.randomUUID().toString().toCharArray();
         accounts.register("ScaleOne",secret);accounts.register("ScaleLate",secret);
-        var ground=new CityTest.Ground();var config=GameConfig.cityGame();
+        var ground=new CityTestFixtures.Ground();var config=GameConfig.cityGame();
         var simulation=new CitySimulation(config,ground,ground.terrain,null,ProductionCatalog.toolEra());
         simulation.command(new CityCommand(CityCommand.SETTLE_DISTRICT,1_000_000,List.of()),1,null);
         simulation.command(new CityCommand(CityCommand.SETTLE_DISTRICT,1_000_000,List.of()),1,null);
