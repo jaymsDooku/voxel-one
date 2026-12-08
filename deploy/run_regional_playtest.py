@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run the native city-scale workflow on the assigned inherited display. Never starts an X server."""
-import argparse, json, os, shutil, subprocess
+import argparse, os, shutil, subprocess
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--display',required=True);args=p.parse_args()
 if args.display!=os.environ.get('DISPLAY') or not args.display:

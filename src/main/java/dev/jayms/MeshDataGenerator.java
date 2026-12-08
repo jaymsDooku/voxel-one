@@ -105,18 +105,6 @@ public final class MeshDataGenerator {
             float blockY,
             float blockZ,
             int vertexOffset,
-            int type) {
-        addFace(vertices, indices, face, blockX, blockY, blockZ, vertexOffset, type, 1);
-    }
-
-    private static void addFace(
-            FloatBuilder vertices,
-            IntBuilder indices,
-            Face face,
-            float blockX,
-            float blockY,
-            float blockZ,
-            int vertexOffset,
             int type,
             float scale) {
         float[] faceVertices = face.vertices();

@@ -45,7 +45,6 @@ color=color*exp(-depth)+air;
 if(dist>1e19){float stars=pow(max(0.,sin(dot(floor(xy*800.),vec2(12.9898,78.233)))*43758.5453-floor(sin(dot(floor(xy*800.),vec2(12.9898,78.233)))*43758.5453)),120.);float visibility=1.-smoothstep(.001,.05,dot(air,vec3(.2126,.7152,.0722)));color+=vec3(stars)*exp(-depth)*.4*visibility;}
 color=vec3(1)-exp(-max(color,vec3(0))*exposure);outColor=vec4(pow(color,vec3(1./2.2)),1);}`;
 const norm=v=>{const n=Math.hypot(...v);return v.map(x=>x/n);};
-const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 function shader(gl,type,source){const s=gl.createShader(type);gl.shaderSource(s,source);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){const error=gl.getShaderInfoLog(s);gl.deleteShader(s);throw Error('Entry shader compilation failed: '+error);}return s;}
 export class EntryRenderer {
  constructor(){this.canvas=null;this.backend='Canvas fallback';this.gl=null;this.profile=null;this.quality='Low';this.air='alien';this.forceFallback=true;this.attempted=false;

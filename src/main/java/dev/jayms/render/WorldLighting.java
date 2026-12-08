@@ -31,7 +31,6 @@ public final class WorldLighting implements AutoCloseable {
     private int submittedX, submittedZ;
     private float ambient = -1, submittedAmbient;
     private boolean separateSky,submittedSeparateSky;
-    private WorldSkyVisibility sky,submittedSky;
     private Object skyKey,submittedSkyKey;
     private World acceptedWorld,submittedWorld;
 
@@ -131,7 +130,7 @@ public final class WorldLighting implements AutoCloseable {
                     completed++;result = baked;
                     revision = submittedRevision;acceptedModels=submittedModels;acceptedCapture=submittedCapture;
                     ambient = submittedAmbient;
-                    separateSky=submittedSeparateSky;sky=submittedSky;skyKey=submittedSkyKey;acceptedWorld=world;
+                    separateSky=submittedSeparateSky;skyKey=submittedSkyKey;acceptedWorld=world;
                     centerX = submittedX;
                     centerZ = submittedZ;
                 }else rejected++;
@@ -151,7 +150,7 @@ public final class WorldLighting implements AutoCloseable {
             if(!capture.pump(deadline))return result;
             if(!capture.valid(world,cx,cz)){capture=null;return result;}
             var prepared=capture;capture=null;submittedCapture=prepared;submitted++;
-            submittedSky=globalSky;submittedSkyKey=globalSkyKey;submittedWorld=world;
+            submittedSkyKey=globalSkyKey;submittedWorld=world;
             submittedAmbient = skyStrength;
             submittedSeparateSky=dynamicSky;
             submittedX = cx;
@@ -249,7 +248,7 @@ public final class WorldLighting implements AutoCloseable {
     @Override
     public void close() {
         if(pending!=null){pending.cancel(true);pending=null;}
-        capture=submittedCapture=acceptedCapture=null;sky=null;submittedSky=null;skyKey=null;submittedSkyKey=null;acceptedWorld=null;submittedWorld=null;
+        capture=submittedCapture=acceptedCapture=null;skyKey=null;submittedSkyKey=null;acceptedWorld=null;submittedWorld=null;
         worker.shutdownNow();
         try{if(!worker.awaitTermination(3,TimeUnit.SECONDS))throw new IllegalStateException("Lighting worker did not stop");}
         catch(InterruptedException e){Thread.currentThread().interrupt();}

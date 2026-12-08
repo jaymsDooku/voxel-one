@@ -32,14 +32,14 @@ public final class DistantTerrainPlan {
     private final List<Node> roots = new ArrayList<>();
     private final List<Tile> tiles = new ArrayList<>();
     private final WorldBounds bounds, coverageBounds;
-    private int radius=RADIUS;private float errorPixels=12;
+    private float errorPixels=12;
     private float projectionY; private int viewportHeight; private boolean orthographic; private float elevation;
 
     public DistantTerrainPlan(int px, int pz) { this(px,pz,0,0,false,0); }
     public DistantTerrainPlan(int px,int pz,float projectionY,int viewportHeight,boolean orthographic,float elevation){this(px,pz,projectionY,viewportHeight,orthographic,elevation,RADIUS,12);}
     public DistantTerrainPlan(int px,int pz,float projectionY,int viewportHeight,boolean orthographic,float elevation,int radius,float errorPixels) {
         if(radius<512||radius>RADIUS||!Float.isFinite(errorPixels)||errorPixels<6||errorPixels>24)throw new IllegalArgumentException("Invalid visual LOD settings");
-        this.radius=radius;this.errorPixels=errorPixels;
+        this.errorPixels=errorPixels;
         this.projectionY=projectionY;this.viewportHeight=viewportHeight;this.orthographic=orthographic;this.elevation=elevation;
         int minX = Math.floorDiv(px - radius, ROOT_SIZE) * ROOT_SIZE;
         int minZ = Math.floorDiv(pz - radius, ROOT_SIZE) * ROOT_SIZE;

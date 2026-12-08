@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A reversed-event fixture guards JFR chunk ordering and avoids false GC attribution."""
-import csv,json,subprocess,tempfile,unittest
+import json,subprocess,tempfile,unittest
 from pathlib import Path
 class AttributionTest(unittest.TestCase):
  def test_out_of_order_safepoints_and_counter_only_gc(self):

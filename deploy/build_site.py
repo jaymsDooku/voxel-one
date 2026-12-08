@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the static website and navigation from the game's checked-in documentation."""
 from pathlib import Path
-import html, json, re, shutil
+import html, re, shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'website/dist'
