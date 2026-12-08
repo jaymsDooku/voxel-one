@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-05T16:47:21+00:00",
+  "updatedAt": "2026-12-08T11:59:01+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5359,6 +5359,15 @@
       "status": "in_progress",
       "note": "Implementation and local validation complete: 86 tests, four desktop package checks, offline and two-client native software-rendered playtests, ordinary/small screenshots and 20-second F10 highlights. Awaiting controller master synchronization and independent exact-head review.",
       "updatedAt": "2026-10-12T18:51:38+00:00"
+    },
+    {
+      "id": "unused-code-cleanup",
+      "title": "Remove unused code",
+      "description": "Scanning production, test and tooling sources on current master and checking candidate deletions against native and reflective callers.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Scanning production, test and tooling sources on current master and checking candidate deletions against native and reflective callers.",
+      "updatedAt": "2026-12-08T11:59:01+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
