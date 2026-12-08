@@ -64,7 +64,6 @@ public final class DuelServer implements AutoCloseable {
         final ArrayBlockingQueue<DuelSession.Command> inbox=new ArrayBlockingQueue<>(32);
         final ArrayBlockingQueue<byte[]> output=new ArrayBlockingQueue<>(4);
         volatile boolean dead;
-        Room room;int side=-1;
         Peer(SSLSocket socket){this.socket=socket;}
         void start() {
             Thread writer=new Thread(()->{
@@ -113,7 +112,6 @@ public final class DuelServer implements AutoCloseable {
                 room=new Room(hello.profile());rooms.add(room);side=0;
             }
         }
-        peer.room=room;peer.side=side;
         if(side>=0) {room.players[side]=peer;room.session.connected(side,true);}
         peer.offer(DuelWire.welcome(new DuelWire.Welcome(room.id,side,side<0?"":room.tokens[side],side<0?1:room.nextSequence[side])));
     }

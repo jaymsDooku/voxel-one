@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Publishable numeric summaries only; never copies logs, profiles or account stores."""
-import csv,math,json,shutil,hashlib
+import csv,math,json,shutil
 from pathlib import Path
 root=Path(__file__).resolve().parents[1];evidence=root/'dashboard/evidence'
 def values(rows,key):

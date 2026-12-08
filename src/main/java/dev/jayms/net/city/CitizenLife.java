@@ -22,9 +22,6 @@ public final class CitizenLife {
     }
 
     public boolean adult() { return age >= 18; }
-    public String career() {
-        return career(education);
-    }
     public static String career(Education education) {
         return switch (education) {
             case NONE, PRIMARY -> "Manual work";

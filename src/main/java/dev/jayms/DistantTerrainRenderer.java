@@ -36,7 +36,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private final List<DistantTerrainPlan.Tile> transitionDraws=new ArrayList<>();
     private final Matrix4f modelScratch=new Matrix4f();
     public void settings(int radius,float errorPixels){if(this.radius!=radius||this.errorPixels!=errorPixels){this.radius=radius;this.errorPixels=errorPixels;centerX=Integer.MIN_VALUE;}}
-    public long estimatedMeshBytes(){return meshBytes;}public int queuedTiles(){return pending.size();}
+
     private int projectionPixels;
     private float screenProjection,elevation; private int screenHeight; private boolean orthographic;
     private final Map<DistantTerrainPlan.Tile,Float> transitionStart=new HashMap<>();
@@ -58,14 +58,6 @@ public final class DistantTerrainRenderer implements AutoCloseable {
 
     public WorldBounds bounds() {
         return plan.bounds();
-    }
-
-    public int readyTiles() {
-        return meshes.size();
-    }
-
-    public int totalTiles() {
-        return wanted.size();
     }
 
     public int renderedTiles() {

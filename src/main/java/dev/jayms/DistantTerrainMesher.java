@@ -43,7 +43,7 @@ public final class DistantTerrainMesher {
 
     public MeshData build(DistantTerrainPlan.Tile tile) {
         Builder mesh = new Builder();
-        int step = tile.step(), size = tile.size();
+        int step = tile.step();
         boolean fine = step == 1;
         int[][] heights = new int[18][18];
         for (int a = -1; a <= 16; a++)

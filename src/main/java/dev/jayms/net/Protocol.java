@@ -359,10 +359,6 @@ public final class Protocol {
         }
     }
 
-    public static int terrain(int x, int y, int z) {
-        return DEFAULT_TERRAIN.block(x, y, z);
-    }
-
     private static final Terrain DEFAULT_TERRAIN = new Terrain(Terrain.DEFAULT_SEED);
 
     public static float spawnY() {
