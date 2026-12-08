@@ -170,6 +170,12 @@
                             <includes>
                                 <include>dev/jayms/net/**</include>
                                 <include>dev/jayms/GameIdentity*</include>
+                                <include>dev/jayms/combat/*.class</include>
+                                <include>dev/jayms/combat/arena/BasaltCourtyard.class</include>
+                                <include>dev/jayms/combat/arena/BasaltCourtyard$*.class</include>
+                                <include>dev/jayms/combat/arena/PotPvpCourtyard*.class</include>
+                                <include>dev/jayms/combat/practice/**</include>
+                                <include>dev/jayms/combat/faction/**</include>
                             </includes>
                             <archive>
                                 <manifest>

@@ -25,15 +25,17 @@ jobs:
   build:
     strategy:
       matrix:
-        include:
-          - os: ubuntu-latest
-            platform: linux
-          - os: windows-latest
-            platform: windows
-          - os: macos-15-intel
-            platform: mac-intel
-          - os: macos-latest
-            platform: mac-arm
+        # The release publisher on master needs packages for both Mac architectures.
+        include: >-
+          ${{ fromJSON(
+            github.ref == 'refs/heads/master' && github.event_name != 'pull_request' &&
+            '[{"os":"ubuntu-latest","platform":"linux"},
+              {"os":"windows-latest","platform":"windows"},
+              {"os":"macos-15-intel","platform":"mac-intel"},
+              {"os":"macos-latest","platform":"mac-arm"}]' ||
+            '[{"os":"ubuntu-latest","platform":"linux"},
+              {"os":"windows-latest","platform":"windows"}]'
+          ) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -54,17 +56,12 @@ jobs:
         with:
           name: maven-test-summary-${{ matrix.platform }}
           path: target/maven-test-summary.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: voxel-one-${{ matrix.os }}
-          path: |
-            target/*-client.jar
-            target/*-server.jar
-            target/*-launcher.jar
       - name: Package desktop update
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         shell: bash
         run: python3 deploy/package_release.py build --platform '${{ matrix.platform }}' --revision "$GITHUB_SHA" --tag 'playtest-${{ github.run_number }}'
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
         with:
           name: voxel-one-release-${{ matrix.platform }}
           path: target/release/*

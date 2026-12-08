@@ -18,6 +18,7 @@ import javax.swing.*;
 public final class LoginDialog {
     public static volatile boolean citySelected = false;
     public static volatile boolean musicSelected = false;
+    public static volatile boolean potPvpSelected = false;
     public static volatile boolean practiceSelected = false;
     public static volatile boolean hcfSelected = false;
     public static volatile boolean battleSelected = false;
@@ -30,6 +31,7 @@ public final class LoginDialog {
     public static MultiplayerClient open(String initialHost, int initialPort, String explicitPin,
             boolean gameExplicit, boolean portExplicit) throws Exception {
         musicSelected = false;
+        potPvpSelected = false;
         practiceSelected = false;
         hcfSelected = false;
         battleSelected = false;
@@ -128,6 +130,16 @@ public final class LoginDialog {
         buttons.add(login);
         buttons.add(register);
         buttons.add(offline);
+        if (!gameExplicit) {
+            JButton practice = new JButton("PotPvP Practice");
+            practice.addActionListener(e -> {
+                potPvpSelected = true;
+                musicSelected = false;
+                result.complete(null);
+                frame.dispose();
+            });
+            buttons.add(practice);
+        }
         c.gridx = 0;
         c.gridy = 6;
         c.gridwidth = 2;
