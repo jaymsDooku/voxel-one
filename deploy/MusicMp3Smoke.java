@@ -42,7 +42,7 @@ public final class MusicMp3Smoke {
     public static void main(String[] args) throws Exception {
         MusicSmoke.out = Path.of(args[0]); Files.createDirectories(MusicSmoke.out);
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> { try { while(e.getCause()!=null)e=e.getCause(); Files.writeString(MusicSmoke.out.resolve("failure.txt"), e.getClass().getSimpleName()+": "+e.getMessage()); } catch(Exception ignored) {} System.exit(1); });
-        Path fixtures = Path.of("src/test/resources/music").toAbsolutePath();
+        Path fixtures = Path.of("voxel-core/src/test/resources/music").toAbsolutePath();
         Thread input = new Thread(() -> { try {
             while (MusicSmoke.active == null) Thread.sleep(25);
             Path invalid = MusicSmoke.out.resolve("invalid.mp3"); Files.writeString(invalid, "ID3 corrupt, no audio frames");

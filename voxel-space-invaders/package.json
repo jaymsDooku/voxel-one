@@ -1,0 +1,7 @@
+{
+  "name": "voxel-space-invaders",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}

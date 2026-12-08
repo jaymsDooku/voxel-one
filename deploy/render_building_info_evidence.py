@@ -19,7 +19,7 @@ for module in ('lwjgl', 'lwjgl-glfw', 'lwjgl-opengl', 'lwjgl-stb'):
 jars.extend((repository / 'org/joml/joml').rglob('*.jar'))
 classpath = os.pathsep.join(str(p) for p in [root / 'target/classes', root / 'target/test-classes', *jars])
 subprocess.run(['javac', '-cp', classpath, '-d', str(root / 'target/test-classes'),
-                str(root / 'src/test/java/dev/jayms/BuildingInfoRenderEvidence.java')], check=True, cwd=root)
+                str(root / 'voxel-city/src/test/java/dev/jayms/BuildingInfoRenderEvidence.java')], check=True, cwd=root)
 env = os.environ.copy()
 env['EGL_PLATFORM'] = 'surfaceless'
 env['LIBGL_ALWAYS_SOFTWARE'] = '1'

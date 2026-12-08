@@ -82,7 +82,7 @@ public final class RegionalMainPlaytest implements Main.FrameObserver {
             var state=new RegionalPopulation.State(0,0,List.of(poor),List.of());
             var saved=new CityFrame(frame.config(),frame.elapsed(),frame.roads(),frame.zones(),frame.buildings(),frame.citizens(),frame.horses(),
                     frame.economy(),frame.addresses(),frame.agriculture(),state);
-            var ground=new CityTest.Ground();city=new CitySimulation(saved.config(),ground,ground.terrain,saved,ProductionCatalog.toolEra());
+            var ground=new CityTestFixtures.Ground();city=new CitySimulation(saved.config(),ground,ground.terrain,saved,ProductionCatalog.toolEra());
             ((LocalGame)get(game,"local")).city=city;
             for(int i=0;i<120;i++) city.advance(.1);
             var result=city.population.state().groups().get(0);
@@ -94,7 +94,7 @@ public final class RegionalMainPlaytest implements Main.FrameObserver {
         if(frames==50) {
             var frame=city.frame();
             var empty=new CityFrame(frame.config(),frame.elapsed(),frame.roads(),frame.zones(),frame.buildings(),frame.citizens(),frame.horses(),frame.economy(),frame.addresses(),frame.agriculture());
-            var ground=new CityTest.Ground();city=new CitySimulation(empty.config(),ground,ground.terrain,empty,ProductionCatalog.toolEra());
+            var ground=new CityTestFixtures.Ground();city=new CitySimulation(empty.config(),ground,ground.terrain,empty,ProductionCatalog.toolEra());
             ((LocalGame)get(game,"local")).city=city;
             if(CityMetrics.from(city.frame()).population()!=localCount || city.frame().visibleCitizens().size()!=localCount)
                 throw new AssertionError("Local-only regression changed population");
