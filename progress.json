@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-08T11:59:01+00:00",
+  "updatedAt": "2026-12-08T12:10:48+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5364,10 +5364,16 @@
       "id": "unused-code-cleanup",
       "title": "Remove unused code",
       "description": "Scanning production, test and tooling sources on current master and checking candidate deletions against native and reflective callers.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Unused code cleanup PR",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/125"
+        }
+      ],
       "status": "in_progress",
-      "note": "Scanning production, test and tooling sources on current master and checking candidate deletions against native and reflective callers.",
-      "updatedAt": "2026-12-08T11:59:01+00:00"
+      "note": "Pull request open. The Linux client JAR is 61% smaller. The HCF desktop playtest, opt-in asset browser test, Linux package check, and all browser and Python tests passed. Java verification and hosted checks are running.",
+      "updatedAt": "2026-12-08T12:10:48+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
