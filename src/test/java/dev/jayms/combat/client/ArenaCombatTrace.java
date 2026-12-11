@@ -3,8 +3,8 @@ package dev.jayms.combat.client;
 import dev.jayms.combat.CombatEngine;
 import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.Vec3;
-import dev.jayms.combat.CombatRules;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.ArenaCombatRules;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 import dev.jayms.combat.practice.PracticeMatch.Fighter;
 
 import java.util.ArrayList;
@@ -15,7 +15,7 @@ import java.util.Locale;
 public final class ArenaCombatTrace {
     private static final int HIT = 8, END = 32;
     private static final long TICK = 50_000_000;
-    private static final double FLOOR = BasaltCourtyard.FLOOR_Y + 1;
+    private static final double FLOOR = PotPvpCourtyard.FLOOR_Y + 1;
     private static final Vec3 START = new Vec3(.5, FLOOR, .5);
     private static final int[] JITTER_MS = {0, 6, 28, 3, 17, 34, 1, 12};
 
@@ -27,7 +27,7 @@ public final class ArenaCombatTrace {
     record Replay(int fps, int phase, Metrics local, Metrics remote) {}
 
     static Run run(boolean samples, boolean report) {
-        var engine = new CombatEngine(CombatRules.NO_DEBUFF, ArenaMotionTimeline.TERRAIN);
+        var engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, ArenaMotionTimeline.TERRAIN);
         if (!engine.join(1, START.add(-2, 0, 0), 0) || !engine.join(2, START, 180))
             throw new IllegalStateException("Cannot spawn duel");
         var packets = new ArrayList<List<Fighter>>();
@@ -82,7 +82,7 @@ public final class ArenaCombatTrace {
     // Both fighters step forward on the hit tick. The victim releases forward on the next
     // tick, so knockback retains half of its already-dragged walking velocity.
     private static double sprintTrajectory(boolean samples) {
-        var engine = new CombatEngine(CombatRules.NO_DEBUFF, ArenaMotionTimeline.TERRAIN);
+        var engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, ArenaMotionTimeline.TERRAIN);
         engine.join(1, START.add(-2, 0, 0), 0);
         engine.join(2, START, 0);
         var paper = new PaperTravel();

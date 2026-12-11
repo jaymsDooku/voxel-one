@@ -5,7 +5,7 @@ import dev.jayms.combat.CombatEngine.PoseView;
 import dev.jayms.combat.CombatEngine.Vec3;
 import dev.jayms.combat.CombatGeometry;
 import dev.jayms.combat.CombatGeometry.PosePath;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 import dev.jayms.combat.practice.PracticeMatch.Fighter;
 
 import static dev.jayms.combat.practice.PracticeMatch.SWING_TICKS;
@@ -36,8 +36,8 @@ final class ArenaMotionTimeline {
     }
 
     static final Arena TERRAIN = new Arena() {
-        @Override public boolean solid(int x, int y, int z) { return BasaltCourtyard.solid(x, y, z); }
-        @Override public boolean contains(Vec3 feet) { return BasaltCourtyard.contains(feet.x(), feet.y(), feet.z()); }
+        @Override public boolean solid(int x, int y, int z) { return PotPvpCourtyard.solid(x, y, z); }
+        @Override public boolean contains(Vec3 feet) { return PotPvpCourtyard.contains(feet.x(), feet.y(), feet.z()); }
     };
 
     private record Cue(long tick, double received, long packetTick) {
@@ -244,8 +244,8 @@ final class ArenaMotionTimeline {
 
     private static boolean allowProjection(Vec3 start, Vec3 end, boolean factions) {
         // Combat-tagged fighters may only retreat from a claim, and claim permissions are server-side.
-        return !factions || BasaltCourtyard.factionTerritory(start.z()) < 0
-                && BasaltCourtyard.factionTerritory(end.z()) < 0;
+        return !factions || PotPvpCourtyard.factionTerritory(start.z()) < 0
+                && PotPvpCourtyard.factionTerritory(end.z()) < 0;
     }
 
     private static Vec3 point(Presented shown) { return new Vec3(shown.x, shown.y, shown.z); }
