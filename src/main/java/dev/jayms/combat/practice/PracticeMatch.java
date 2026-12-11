@@ -2,8 +2,8 @@ package dev.jayms.combat.practice;
 
 import dev.jayms.combat.CombatEngine;
 import dev.jayms.combat.CombatEngine.*;
-import dev.jayms.combat.CombatRules;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.ArenaCombatRules;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -80,7 +80,7 @@ public final class PracticeMatch implements ArenaMatch {
     private static final int MAX_PEERS = 8;
     private final Map<Integer, Member> members = new LinkedHashMap<>();
     private final Kit kit;
-    private final CombatRules rules;
+    private final ArenaCombatRules rules;
     private final CombatEngine engine;
     private final boolean offline;
     private int nextId = 1;
@@ -101,15 +101,15 @@ public final class PracticeMatch implements ArenaMatch {
     public PracticeMatch(Kit kit, boolean offline) {
         this.kit = kit;
         this.offline = offline;
-        rules = kit == Kit.DEBUFF ? CombatRules.DEBUFF : CombatRules.NO_DEBUFF;
+        rules = kit == Kit.DEBUFF ? ArenaCombatRules.DEBUFF : ArenaCombatRules.NO_DEBUFF;
         engine = new CombatEngine(rules, new CombatEngine.Arena() {
-            @Override public boolean solid(int x, int y, int z) { return BasaltCourtyard.solid(x, y, z); }
-            @Override public boolean contains(Vec3 feet) { return BasaltCourtyard.contains(feet.x(), feet.y(), feet.z()); }
+            @Override public boolean solid(int x, int y, int z) { return PotPvpCourtyard.solid(x, y, z); }
+            @Override public boolean contains(Vec3 feet) { return PotPvpCourtyard.contains(feet.x(), feet.y(), feet.z()); }
             @Override public boolean throwableSolid(int x, int y, int z) {
-                return BasaltCourtyard.throwableSolid(x, y, z);
+                return PotPvpCourtyard.throwableSolid(x, y, z);
             }
             @Override public boolean containsThrowable(Vec3 position) {
-                return BasaltCourtyard.containsThrowable(position.x(), position.y(), position.z());
+                return PotPvpCourtyard.containsThrowable(position.x(), position.y(), position.z());
             }
         });
         if (offline) {
@@ -159,7 +159,7 @@ public final class PracticeMatch implements ArenaMatch {
         if (phase == Phase.FIGHT) return engine.swapInventory(id, first, second);
         if (phase == Phase.WAITING && !member.ready) {
             engine.swapKit(id, first, second);
-            engine.reset(id, feet(member.side), BasaltCourtyard.spawn(member.side).yaw());
+            engine.reset(id, feet(member.side), PotPvpCourtyard.spawn(member.side).yaw());
             return true;
         }
         return false;
@@ -170,7 +170,7 @@ public final class PracticeMatch implements ArenaMatch {
         if (member == null || member.side < 0) return false;
         if (phase == Phase.FIGHT) return engine.quickMoveInventory(id, source);
         if (phase != Phase.WAITING || member.ready || !engine.quickMoveKit(id, source)) return false;
-        engine.reset(id, feet(member.side), BasaltCourtyard.spawn(member.side).yaw());
+        engine.reset(id, feet(member.side), PotPvpCourtyard.spawn(member.side).yaw());
         return true;
     }
 
@@ -286,13 +286,13 @@ public final class PracticeMatch implements ArenaMatch {
         Member member = members.get(id);
         member.lastHit = member.lastSwing = -1;
         if (offline && id == BOT) sparringPartner = new SparringPartner(rules.reach(), RandomGenerator.getDefault());
-        float yaw = BasaltCourtyard.spawn(side).yaw();
+        float yaw = PotPvpCourtyard.spawn(side).yaw();
         if (reset) engine.reset(id, feet(side), yaw);
         else engine.join(id, feet(side), yaw);
     }
 
     private static Vec3 feet(int side) {
-        var spawn = BasaltCourtyard.spawn(side);
+        var spawn = PotPvpCourtyard.spawn(side);
         return new Vec3(spawn.x(), spawn.y(), spawn.z());
     }
 }

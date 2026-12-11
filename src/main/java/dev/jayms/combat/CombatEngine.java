@@ -108,7 +108,7 @@ public final class CombatEngine {
 
     private static final Stack EMPTY = new Stack(Item.EMPTY, 0);
     private static final Vec3 ZERO = new Vec3(0, 0, 0);
-    private final CombatRules rules;
+    private final ArenaCombatRules rules;
     private final Arena arena;
     private final RandomGenerator combatRandom;
     private final Map<Integer, Actor> actors = new TreeMap<>();
@@ -117,11 +117,11 @@ public final class CombatEngine {
     private final ArrayDeque<Event> events = new ArrayDeque<>();
     private long currentTick, arenaTick, nextProjectile;
 
-    public CombatEngine(CombatRules rules, Arena arena) {
+    public CombatEngine(ArenaCombatRules rules, Arena arena) {
         this(rules, arena, RandomGenerator.getDefault());
     }
 
-    CombatEngine(CombatRules rules, Arena arena, RandomGenerator combatRandom) {
+    CombatEngine(ArenaCombatRules rules, Arena arena, RandomGenerator combatRandom) {
         this.rules = Objects.requireNonNull(rules);
         this.arena = Objects.requireNonNull(arena);
         this.combatRandom = Objects.requireNonNull(combatRandom);
