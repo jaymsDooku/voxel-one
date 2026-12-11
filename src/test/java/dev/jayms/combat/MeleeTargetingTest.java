@@ -13,8 +13,8 @@ class MeleeTargetingTest {
 
     @Test
     void survivalPickUsesThreeBlocksToTheExpandedFace() {
-        assertEquals(3, CombatRules.NO_DEBUFF.reach());
-        assertEquals(3, CombatRules.DEBUFF.reach());
+        assertEquals(3, ArenaCombatRules.NO_DEBUFF.reach());
+        assertEquals(3, ArenaCombatRules.DEBUFF.reach());
         assertTrue(Double.isFinite(CombatGeometry.firstMeleeBody(EYE, RAY, new Vec3(3.399, 0, .399))));
         assertFalse(Double.isFinite(CombatGeometry.firstMeleeBody(EYE, RAY, new Vec3(3.401, 0, 0))));
         assertFalse(Double.isFinite(CombatGeometry.firstMeleeBody(EYE, RAY, new Vec3(2, 0, .401))));
@@ -41,7 +41,7 @@ class MeleeTargetingTest {
     @Test
     void liveAndDisplayedSwingsEnforceThreeBlocksAlongTheDiagonalAndStopAtCover() {
         for (boolean shown : new boolean[]{false, true}) {
-            for (CombatRules kit : new CombatRules[]{CombatRules.NO_DEBUFF, CombatRules.DEBUFF}) {
+            for (ArenaCombatRules kit : new ArenaCombatRules[]{ArenaCombatRules.NO_DEBUFF, ArenaCombatRules.DEBUFF}) {
                 // Both leading faces intersect a 45-degree ray at the same distance.
                 double edge = 3 / Math.sqrt(2) + .4;
                 assertEquals(1, swingHits(kit, shown, false, 45, new Vec3(edge - .0001, 0, edge - .0001)));
@@ -51,7 +51,7 @@ class MeleeTargetingTest {
         }
     }
 
-    private static int swingHits(CombatRules rules, boolean shown, boolean wall, float yaw, Vec3 target) {
+    private static int swingHits(ArenaCombatRules rules, boolean shown, boolean wall, float yaw, Vec3 target) {
         var engine = new CombatEngine(rules, arena(wall));
         assertTrue(engine.join(1, FEET, yaw));
         assertTrue(engine.join(2, target, 0));
@@ -77,7 +77,7 @@ class MeleeTargetingTest {
 
     @Test
     void historicalEdgePickCanLandAfterTheVisibleTargetSprintsAway() {
-        CombatEngine engine = new CombatEngine(CombatRules.NO_DEBUFF, arena(false));
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, arena(false));
         assertTrue(engine.join(1, FEET, 0));
         assertTrue(engine.join(2, new Vec3(3.39, 0, .39), 0));
         engine.tick();
@@ -93,7 +93,7 @@ class MeleeTargetingTest {
 
     @Test
     void historicalClaimMustIdentifyTheNearestIntersectedFighter() {
-        CombatEngine engine = new CombatEngine(CombatRules.NO_DEBUFF, arena(false));
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, arena(false));
         assertTrue(engine.join(1, FEET, 0));
         assertTrue(engine.join(2, new Vec3(3.35, 0, 0), 0));
         assertTrue(engine.join(3, new Vec3(2, 0, .39), 0));

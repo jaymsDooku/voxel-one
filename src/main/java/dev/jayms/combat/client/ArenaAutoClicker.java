@@ -1,6 +1,6 @@
 package dev.jayms.combat.client;
 
-import static dev.jayms.combat.CombatRules.AUTO_CLICK_CPS;
+import static dev.jayms.combat.ArenaCombatRules.AUTO_CLICK_CPS;
 
 /** Drives ordinary attack edges on a nine-click-per-second clock. */
 final class ArenaAutoClicker {

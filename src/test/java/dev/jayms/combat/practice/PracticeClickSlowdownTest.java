@@ -5,8 +5,8 @@ import dev.jayms.combat.CombatEngine.AttackView;
 import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.PlayerState;
 import dev.jayms.combat.CombatEngine.Vec3;
-import dev.jayms.combat.CombatRules;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.ArenaCombatRules;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 import org.junit.jupiter.api.TestReporter;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,11 +20,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Matched counterhits in the central lane of Basalt Courtyard. */
 class PracticeClickSlowdownTest {
-    private static final CombatRules RULES = CombatRules.NO_DEBUFF;
+    private static final ArenaCombatRules RULES = ArenaCombatRules.NO_DEBUFF;
     private static final double EPSILON = .00001;
     private static final CombatEngine.Arena COURTYARD = new CombatEngine.Arena() {
-        @Override public boolean solid(int x, int y, int z) { return BasaltCourtyard.solid(x, y, z); }
-        @Override public boolean contains(Vec3 feet) { return BasaltCourtyard.contains(feet.x(), feet.y(), feet.z()); }
+        @Override public boolean solid(int x, int y, int z) { return PotPvpCourtyard.solid(x, y, z); }
+        @Override public boolean contains(Vec3 feet) { return PotPvpCourtyard.contains(feet.x(), feet.y(), feet.z()); }
     };
 
     private enum Click { TARGET, AIR, NONE }
@@ -83,7 +83,7 @@ class PracticeClickSlowdownTest {
                                  boolean counter, boolean counterFirst, boolean sprintCounter) {
         var engine = new CombatEngine(RULES, COURTYARD);
         int defenderId = 3 - attackerId;
-        double floor = BasaltCourtyard.spawn(0).y();
+        double floor = PotPvpCourtyard.spawn(0).y();
         assertTrue(engine.join(1, new Vec3(0, floor, 1), -90));
         assertTrue(engine.join(2, new Vec3(0, floor, -1), 90));
         for (int tick = 1; tick < exchange; tick++) {

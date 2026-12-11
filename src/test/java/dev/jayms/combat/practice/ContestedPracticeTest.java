@@ -5,8 +5,8 @@ import dev.jayms.combat.CombatEngine.AttackView;
 import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.Vec3;
 import dev.jayms.combat.CombatGeometry;
-import dev.jayms.combat.CombatRules;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.ArenaCombatRules;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 import dev.jayms.combat.practice.PracticeMatch.Fighter;
 import dev.jayms.combat.practice.PracticeMatch.Phase;
 import dev.jayms.player.PlayerDimensions;
@@ -21,11 +21,11 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ContestedPracticeTest {
-    private static final CombatRules RULES = CombatRules.NO_DEBUFF;
+    private static final ArenaCombatRules RULES = ArenaCombatRules.NO_DEBUFF;
 
     private static final Arena COURTYARD = new Arena() {
-        @Override public boolean solid(int x, int y, int z) { return BasaltCourtyard.solid(x, y, z); }
-        @Override public boolean contains(Vec3 p) { return BasaltCourtyard.contains(p.x(), p.y(), p.z()); }
+        @Override public boolean solid(int x, int y, int z) { return PotPvpCourtyard.solid(x, y, z); }
+        @Override public boolean contains(Vec3 p) { return PotPvpCourtyard.contains(p.x(), p.y(), p.z()); }
     };
 
     @ParameterizedTest
@@ -126,7 +126,7 @@ class ContestedPracticeTest {
             boolean hit = nextSelf.hits() > self.hits();
             boolean fullHit = hit && nextOther.hurtTick() == outcome.tick();
             // The defender never jumps. Account for downward momentum on an airborne catch.
-            double carriedY = other.y() == BasaltCourtyard.FLOOR_Y + 1 ? -.0784 : (other.vy() - .08) * .98;
+            double carriedY = other.y() == PotPvpCourtyard.FLOOR_Y + 1 ? -.0784 : (other.vy() - .08) * .98;
             double sprintLift = Math.min(RULES.lift(), RULES.lift() + carriedY / 2) + .10;
             trace.add(new Tick(number, attack, counter, exchanged, hit, fullHit, nextOther.hits() > other.hits(),
                     self.hurtTick() < 0 || outcome.tick() - self.hurtTick() >= RULES.hurtTicks(),

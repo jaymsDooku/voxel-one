@@ -5,8 +5,8 @@ import dev.jayms.combat.CombatEngine.EventType;
 import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.Vec3;
 import dev.jayms.combat.CombatGeometry;
-import dev.jayms.combat.CombatRules;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.ArenaCombatRules;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 import dev.jayms.player.PlayerDimensions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
@@ -18,17 +18,17 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class SparringPartnerTest {
-    private static final CombatRules RULES = CombatRules.NO_DEBUFF;
+    private static final ArenaCombatRules RULES = ArenaCombatRules.NO_DEBUFF;
     private static final CombatEngine.Arena ARENA = new CombatEngine.Arena() {
-        @Override public boolean solid(int x, int y, int z) { return BasaltCourtyard.solid(x, y, z); }
-        @Override public boolean contains(Vec3 point) { return BasaltCourtyard.contains(point.x(), point.y(), point.z()); }
-        @Override public boolean throwableSolid(int x, int y, int z) { return BasaltCourtyard.throwableSolid(x, y, z); }
+        @Override public boolean solid(int x, int y, int z) { return PotPvpCourtyard.solid(x, y, z); }
+        @Override public boolean contains(Vec3 point) { return PotPvpCourtyard.contains(point.x(), point.y(), point.z()); }
+        @Override public boolean throwableSolid(int x, int y, int z) { return PotPvpCourtyard.throwableSolid(x, y, z); }
     };
 
     @Test void rejectsAnOverlapBehindTheBotEvenIfTheExpandedHitboxContainsItsEyes() {
         var eye = new Vec3(0, 73 + PlayerDimensions.EYE_HEIGHT, 0);
         var target = new Vec3(-.15, 73, 0);
-        double reach = CombatRules.NO_DEBUFF.reach();
+        double reach = ArenaCombatRules.NO_DEBUFF.reach();
         var wrongWay = CombatGeometry.direction(0, 0).scale(reach);
         assertEquals(0, CombatGeometry.firstMeleeBody(eye, wrongWay, target));
         assertFalse(SparringPartner.aimedAt(eye, 0, 0, target, reach));
@@ -85,7 +85,7 @@ class SparringPartnerTest {
     @Test void partnerRearmsSprintAfterItsTargetedClickIsHurtProtected() {
         var engine = trainingPair();
         var partner = new SparringPartner(RULES, ARENA, new Random(41));
-        double floor = BasaltCourtyard.spawn(0).y();
+        double floor = PotPvpCourtyard.spawn(0).y();
         assertTrue(engine.join(3, new Vec3(-1, floor, 1), 0));
         assertTrue(engine.submit(3, new Intent(1, 0, 0, 0, 0, false, false, true, false, 0)));
         engine.tick();
@@ -166,7 +166,7 @@ class SparringPartnerTest {
 
             var eye = feet(bot).add(0, PlayerDimensions.EYE_HEIGHT, 0);
             boolean previouslyAimed = intersectsForward(eye, bot, player);
-            if (Math.hypot(offset.x(), offset.z()) > CombatRules.NO_DEBUFF.reach() + 1) {
+            if (Math.hypot(offset.x(), offset.z()) > ArenaCombatRules.NO_DEBUFF.reach() + 1) {
                 assertEquals(bot.swingTick(), turned.swingTick(), "The bot should approach before swinging");
                 approachTicks++;
             }
@@ -174,7 +174,7 @@ class SparringPartnerTest {
                 assertTrue(previouslyAimed, "The player should already see the bot looking at them before a hit");
                 assertTrue(intersectsForward(eye, turned, player), "The attack ray must still face the player");
                 hits++;
-                if (after.fighters().get(0).vy() > CombatRules.NO_DEBUFF.lift()) sprintHits++;
+                if (after.fighters().get(0).vy() > ArenaCombatRules.NO_DEBUFF.lift()) sprintHits++;
             }
         }
         assertTrue(approachTicks >= 2, "The route must start outside sword range");
@@ -185,7 +185,7 @@ class SparringPartnerTest {
 
     private static CombatEngine trainingPair() {
         var engine = new CombatEngine(RULES, ARENA);
-        double floor = BasaltCourtyard.spawn(0).y();
+        double floor = PotPvpCourtyard.spawn(0).y();
         assertTrue(engine.join(1, new Vec3(0, floor, 1), -90));
         assertTrue(engine.join(2, new Vec3(0, floor, -1), 90));
         return engine;
@@ -193,7 +193,7 @@ class SparringPartnerTest {
 
     private static boolean intersectsForward(Vec3 eye, PracticeMatch.Fighter aim, PracticeMatch.Fighter target) {
         Vec3 delta = feet(target).minus(eye);
-        Vec3 ray = CombatGeometry.direction(aim.yaw(), aim.pitch()).scale(CombatRules.NO_DEBUFF.reach());
+        Vec3 ray = CombatGeometry.direction(aim.yaw(), aim.pitch()).scale(ArenaCombatRules.NO_DEBUFF.reach());
         return ray.x() * delta.x() + ray.z() * delta.z() > 0
                 && Double.isFinite(CombatGeometry.firstMeleeBody(eye, ray, feet(target)));
     }
