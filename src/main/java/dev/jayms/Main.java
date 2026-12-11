@@ -1426,7 +1426,7 @@ public class Main {
             for (var remote : network.remotePlayers.values()) {
                 var p = remote.sample(System.nanoTime());
                 if (p != null) {
-                    if (city().horses().stream().anyMatch(h -> h.rider() == p.id()))
+                    if (remoteMounted(p))
                         playerModel.renderRider(p, shader, modelRenderer);
                     else playerModel.render(p, shader, modelRenderer);
                 }
@@ -1510,12 +1510,18 @@ public class Main {
         if (network != null)
             for (var remote : network.remotePlayers.values()) {
                 var p = remote.sample(System.nanoTime());
-                if (p != null) nameplate(remote.name, new Vector3f(p.x(), p.y() + 2.15f, p.z()));
+                if (p != null) {
+                    float labelHeight = remoteMounted(p) ? 2.15f : PlayerDimensions.NAMEPLATE_HEIGHT;
+                    nameplate(remote.name, new Vector3f(p.x(), p.y() + labelHeight, p.z()));
+                }
             }
-        if (isometric || player.thirdPerson())
+        if (isometric || player.thirdPerson()) {
+            float labelHeight = player.mounted() || (jeep != null && jeep.driving())
+                    ? 2.15f : PlayerDimensions.NAMEPLATE_HEIGHT;
             nameplate(
                     network == null ? "Offline player" : network.username,
-                    player.position().add(0, 2.15f, 0));
+                    player.position().add(0, labelHeight, 0));
+        }
         if (captured) {
             overlay.rectangle(
                     framebufferWidth / 2f - 7, framebufferHeight / 2f - 1, 14, 2, 1, 1, 1, .9f);
@@ -1701,6 +1707,10 @@ public class Main {
         }
     }
 
+    private boolean remoteMounted(Protocol.Pose pose) {
+        return city().horses().stream().anyMatch(horse -> horse.rider() == pose.id());
+    }
+
     private void nameplate(String name, Vector3f position) {
         float distance = player.position().distance(position);
         if (!isometric && distance > 70) return;
@@ -1843,11 +1853,32 @@ public class Main {
     }
 
     public static void main(String[] args) throws Exception {
-        for(int i=0;i+1<args.length;i++) if(args[i].equals("--game") && args[i+1].equals("practice")) {
-            dev.jayms.combat.duel.PracticeApp.main(args);return;
+        if (args.length > 0 && args[0].equals("--practice-server")) {
+            dev.jayms.combat.practice.PracticeServer.main(Arrays.copyOfRange(args, 1, args.length));
+            return;
         }
-        for(int i=0;i+1<args.length;i++) if(args[i].equals("--game") && args[i+1].equals("hcf")) {
-            dev.jayms.combat.hcf.HcfApp.main(args);return;
+        int gameOption = Arrays.asList(args).indexOf("--game");
+        if (gameOption >= 0 && gameOption + 1 < args.length) {
+            switch (args[gameOption + 1]) {
+                case "potpvp" -> {
+                    var practiceArgs = new ArrayList<>(Arrays.asList(args));
+                    practiceArgs.subList(gameOption, gameOption + 2).clear();
+                    dev.jayms.combat.client.PracticeGame.launch(practiceArgs.toArray(String[]::new));
+                    return;
+                }
+                case "practice" -> {
+                    dev.jayms.combat.duel.PracticeApp.main(args);
+                    return;
+                }
+                case "hcf" -> {
+                    dev.jayms.combat.hcf.HcfApp.main(args);
+                    return;
+                }
+                case "battle" -> {
+                    dev.jayms.battle.BattleApp.main(args);
+                    return;
+                }
+            }
         }
         if (java.util.Arrays.asList(args).contains("--asset-manager")) {
             dev.jayms.assets.AssetManagerServer.open(Controls.directory());
@@ -1922,9 +1953,15 @@ public class Main {
                     do {
                         game.network = LoginDialog.open(host, port, pin, gameExplicit || engineWorkspace, explicitPort != null);
                         if (LoginDialog.musicSelected) new dev.jayms.music.MusicVisualizer().run(null);
+                        if (LoginDialog.potPvpSelected) {
+                            dev.jayms.combat.client.PracticeGame.launch(new String[]{"--offline"});
+                            return;
+                        }
                         if (LoginDialog.practiceSelected) dev.jayms.combat.duel.PracticeApp.main(new String[0]);
                         if (LoginDialog.hcfSelected) dev.jayms.combat.hcf.HcfApp.main(new String[0]);
-                    } while (LoginDialog.musicSelected || LoginDialog.practiceSelected || LoginDialog.hcfSelected);
+                        if (LoginDialog.battleSelected) dev.jayms.battle.BattleApp.main(new String[]{"--game", "battle"});
+                    } while (LoginDialog.musicSelected || LoginDialog.practiceSelected
+                            || LoginDialog.hcfSelected || LoginDialog.battleSelected);
                 } catch (java.util.concurrent.CancellationException e) {
                     return;
                 } catch (java.util.concurrent.ExecutionException e) {
