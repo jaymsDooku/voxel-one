@@ -39,17 +39,45 @@ final class SceneLightingUpload implements AutoCloseable {
         this.volumeFence=volumeFence;
         this.stores=stores;this.owner=world;this.volume=volume;this.sky=sky;this.replaceVolume=replaceVolume;
         edits=world.editsVersion();models=world.models().revision();skyData=sky==null?new int[0]:sky.data.data;
-        int w=volume==null?64:volume.width,h=volume==null?64:volume.height,l=volume==null?0:volume.length;
-        int limit=glGetInteger(GL_MAX_3D_TEXTURE_SIZE),d=l+(skyData.length+w*h-1)/(w*h);
-        if(stores!=null){w=96;h=128;if(96+(WorldSkyVisibility.MAX_INTS+w*h-1)/(w*h)>limit){w=h=256;}d=l+(skyData.length+w*h-1)/(w*h);}
-        if(d>limit){w=Math.max(w,256);h=Math.max(h,256);d=l+(skyData.length+w*h-1)/(w*h);}
-        if(w>limit||h>limit||d>limit)throw new IllegalStateException("Sky visibility exceeds GL integer atlas capacity");
-        width=w;height=h;depth=Math.max(1,d);offset=w*h*l;phase=replaceVolume?1:0;
+        updateAtlasLayout();
+        phase=replaceVolume?1:0;
         try {
             atlas=separateRoots&&replaceVolume?0:stores==null?glGenTextures():stores.texture("sky");integers=stores==null?MemoryUtil.memAllocInt(512*1024):stores.integers;
             if(replaceVolume){irradiance=stores==null?glGenTextures():stores.texture("irradiance");fineTexture=stores==null?glGenTextures():stores.texture("fine");fineBuffer=stores==null?glGenBuffers():stores.buffer();if(volume!=null)pixels=stores==null?MemoryUtil.memAlloc(2*1024*1024):stores.pixels;}
         }catch(RuntimeException e){close();throw e;}
     }
+    private void updateAtlasLayout() {
+        int atlasWidth = volume == null ? 64 : volume.width;
+        int atlasHeight = volume == null ? 64 : volume.height;
+        int volumeDepth = volume == null ? 0 : volume.length;
+        int limit = glGetInteger(GL_MAX_3D_TEXTURE_SIZE);
+        if (stores != null) {
+            atlasWidth = 96;
+            atlasHeight = 128;
+            if (96 + skyLayers(WorldSkyVisibility.MAX_INTS, atlasWidth, atlasHeight) > limit) {
+                atlasWidth = atlasHeight = 256;
+            }
+        }
+        int atlasDepth = volumeDepth + skyLayers(skyData.length, atlasWidth, atlasHeight);
+        if (atlasDepth > limit) {
+            atlasWidth = Math.max(atlasWidth, 256);
+            atlasHeight = Math.max(atlasHeight, 256);
+            atlasDepth = volumeDepth + skyLayers(skyData.length, atlasWidth, atlasHeight);
+        }
+        if (atlasWidth > limit || atlasHeight > limit || atlasDepth > limit) {
+            throw new IllegalStateException("Sky visibility exceeds GL integer atlas capacity");
+        }
+        width = atlasWidth;
+        height = atlasHeight;
+        depth = Math.max(1, atlasDepth);
+        offset = width * height * volumeDepth;
+    }
+
+    private static int skyLayers(int entries, int width, int height) {
+        int layerSize = width * height;
+        return (entries + layerSize - 1) / layerSize;
+    }
+
     boolean valid(World world){
         if(world!=owner||world.isClosed()||world.models().revision()!=models)return false;
         if(volumeFence!=null)return volumeFence.valid(world,volumeFence.x,volumeFence.z);
@@ -64,12 +92,7 @@ final class SceneLightingUpload implements AutoCloseable {
         // tens of MB of already valid irradiance/transport data.
         if((phase==0||phase==4)&&skyCurrent(world)&&(!coverageUpgrade||replaceVolume))return;
         sky=latest;skyData=latest.data.data;
-        int w=volume==null?64:volume.width,h=volume==null?64:volume.height,l=volume==null?0:volume.length;
-        int limit=glGetInteger(GL_MAX_3D_TEXTURE_SIZE),d=l+(skyData.length+w*h-1)/(w*h);
-        if(stores!=null){w=96;h=128;if(96+(WorldSkyVisibility.MAX_INTS+w*h-1)/(w*h)>limit){w=h=256;}d=l+(skyData.length+w*h-1)/(w*h);}
-        if(d>limit){w=Math.max(w,256);h=Math.max(h,256);d=l+(skyData.length+w*h-1)/(w*h);}
-        if(w>limit||h>limit||d>limit)throw new IllegalStateException("Sky visibility exceeds GL integer atlas capacity");
-        width=w;height=h;depth=Math.max(1,d);offset=w*h*l;
+        updateAtlasLayout();
         if(phase==0||phase==4){if(stores==null){glDeleteTextures(atlas);atlas=glGenTextures();}y=z=0;allocated=false;phase=0;}
     }
     private static void configure(){glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_WRAP_R,GL_CLAMP_TO_EDGE);}
