@@ -3,7 +3,7 @@ package dev.jayms.combat.faction;
 import dev.jayms.combat.CombatEngine.Effect;
 import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.Item;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 import dev.jayms.combat.practice.PracticeClient;
 import dev.jayms.combat.practice.PracticeMatch.Fighter;
 import dev.jayms.combat.practice.PracticeMatch.Kit;
@@ -52,10 +52,10 @@ class FactionNetworkTest {
             var clients = List.of(bard, slate, ally, rogue);
             await(() -> clients.stream().allMatch(client -> client.view().fighters().size() == 4),
                     "four authenticated faction seats");
-            assertEquals(BasaltCourtyard.spawn(0).z(), self(bard).z());
-            assertEquals(BasaltCourtyard.spawn(1).z(), self(slate).z());
-            assertEquals(BasaltCourtyard.teamSpawn(0, 1).x(), self(ally).x());
-            assertEquals(BasaltCourtyard.teamSpawn(1, 1).x(), self(rogue).x());
+            assertEquals(PotPvpCourtyard.spawn(0).z(), self(bard).z());
+            assertEquals(PotPvpCourtyard.spawn(1).z(), self(slate).z());
+            assertEquals(PotPvpCourtyard.teamSpawn(0, 1).x(), self(ally).x());
+            assertEquals(PotPvpCourtyard.teamSpawn(1, 1).x(), self(rogue).x());
             assertEquals(Kit.DEBUFF, bard.view().kit());
             assertEquals(Item.POISON, bard.view().inventory().get(5).item());
             assertEquals(Kit.NO_DEBUFF, guest.view().kit());

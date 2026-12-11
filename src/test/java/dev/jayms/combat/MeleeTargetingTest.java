@@ -13,8 +13,8 @@ class MeleeTargetingTest {
 
     @Test
     void survivalPickUsesThreeBlocksToTheExpandedFace() {
-        assertEquals(3, CombatRules.NO_DEBUFF.reach());
-        assertEquals(3, CombatRules.DEBUFF.reach());
+        assertEquals(3, ArenaCombatRules.NO_DEBUFF.reach());
+        assertEquals(3, ArenaCombatRules.DEBUFF.reach());
         assertTrue(Double.isFinite(CombatGeometry.firstMeleeBody(EYE, RAY, new Vec3(3.399, 0, .399))));
         assertFalse(Double.isFinite(CombatGeometry.firstMeleeBody(EYE, RAY, new Vec3(3.401, 0, 0))));
         assertFalse(Double.isFinite(CombatGeometry.firstMeleeBody(EYE, RAY, new Vec3(2, 0, .401))));
@@ -44,7 +44,7 @@ class MeleeTargetingTest {
 
     @Test
     void historicalEdgePickCanLandAfterTheVisibleTargetSprintsAway() {
-        CombatEngine engine = new CombatEngine(CombatRules.NO_DEBUFF, arena(false));
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, arena(false));
         assertTrue(engine.join(1, FEET, 0));
         assertTrue(engine.join(2, new Vec3(3.39, 0, .39), 0));
         engine.tick();
@@ -60,7 +60,7 @@ class MeleeTargetingTest {
 
     @Test
     void historicalClaimMustIdentifyTheNearestIntersectedFighter() {
-        CombatEngine engine = new CombatEngine(CombatRules.NO_DEBUFF, arena(false));
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, arena(false));
         assertTrue(engine.join(1, FEET, 0));
         assertTrue(engine.join(2, new Vec3(3.35, 0, 0), 0));
         assertTrue(engine.join(3, new Vec3(2, 0, .39), 0));
