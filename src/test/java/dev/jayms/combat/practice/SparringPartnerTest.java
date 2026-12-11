@@ -3,7 +3,7 @@ package dev.jayms.combat.practice;
 import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.Vec3;
 import dev.jayms.combat.CombatGeometry;
-import dev.jayms.combat.CombatRules;
+import dev.jayms.combat.ArenaCombatRules;
 import dev.jayms.player.PlayerDimensions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
@@ -14,7 +14,7 @@ class SparringPartnerTest {
     @Test void rejectsAnOverlapBehindTheBotEvenIfTheExpandedHitboxContainsItsEyes() {
         var eye = new Vec3(0, 73 + PlayerDimensions.EYE_HEIGHT, 0);
         var target = new Vec3(-.15, 73, 0);
-        double reach = CombatRules.NO_DEBUFF.reach();
+        double reach = ArenaCombatRules.NO_DEBUFF.reach();
         var wrongWay = CombatGeometry.direction(0, 0).scale(reach);
         assertEquals(0, CombatGeometry.firstMeleeBody(eye, wrongWay, target));
         assertFalse(PracticeMatch.aimedAt(eye, 0, 0, target, reach));
@@ -42,9 +42,9 @@ class SparringPartnerTest {
 
             var eye = feet(bot).add(0, PlayerDimensions.EYE_HEIGHT, 0);
             boolean previouslyAimed = intersectsForward(eye, bot, player);
-            boolean clickDue = after.tick() * CombatRules.AUTO_CLICK_CPS / PracticeMatch.TICKS_PER_SECOND
-                    > before.tick() * CombatRules.AUTO_CLICK_CPS / PracticeMatch.TICKS_PER_SECOND;
-            if (clickDue && Math.hypot(offset.x(), offset.z()) > CombatRules.NO_DEBUFF.reach() + 1) {
+            boolean clickDue = after.tick() * ArenaCombatRules.AUTO_CLICK_CPS / PracticeMatch.TICKS_PER_SECOND
+                    > before.tick() * ArenaCombatRules.AUTO_CLICK_CPS / PracticeMatch.TICKS_PER_SECOND;
+            if (clickDue && Math.hypot(offset.x(), offset.z()) > ArenaCombatRules.NO_DEBUFF.reach() + 1) {
                 assertEquals(bot.swingTick(), turned.swingTick(), "The bot should approach before swinging");
                 outOfReachClicks++;
             }
@@ -62,7 +62,7 @@ class SparringPartnerTest {
 
     private static boolean intersectsForward(Vec3 eye, PracticeMatch.Fighter aim, PracticeMatch.Fighter target) {
         Vec3 delta = feet(target).minus(eye);
-        Vec3 ray = CombatGeometry.direction(aim.yaw(), aim.pitch()).scale(CombatRules.NO_DEBUFF.reach());
+        Vec3 ray = CombatGeometry.direction(aim.yaw(), aim.pitch()).scale(ArenaCombatRules.NO_DEBUFF.reach());
         return ray.x() * delta.x() + ray.z() * delta.z() > 0
                 && Double.isFinite(CombatGeometry.firstMeleeBody(eye, ray, feet(target)));
     }
