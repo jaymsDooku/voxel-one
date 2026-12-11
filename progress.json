@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-11T11:58:14+00:00",
+  "updatedAt": "2026-12-11T12:06:33+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5397,8 +5397,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "Published PR 126 for independent review. Verified 103 JavaScript tests, 1,080 comparison frames, Mesa texture readback, and all 40 road launch configurations. Native road and parcel tests reproduce the same Roads menu failure on master.",
-      "updatedAt": "2026-12-11T11:58:14+00:00"
+      "note": "PR 126 is ready for independent review. Local Maven build passed with 926 passing and one skipped. All 103 JavaScript tests, 1,080 ground mission and 560 city travel comparisons, GPU readback, and 40 road launcher comparisons passed. Two native UI playtests reproduced the same Roads menu failure on master.",
+      "updatedAt": "2026-12-11T12:06:33+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
