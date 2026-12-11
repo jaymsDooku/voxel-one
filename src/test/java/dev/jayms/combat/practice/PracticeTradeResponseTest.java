@@ -4,7 +4,7 @@ import dev.jayms.combat.CombatEngine.AttackView;
 import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.Vec3;
 import dev.jayms.combat.CombatGeometry;
-import dev.jayms.combat.CombatRules;
+import dev.jayms.combat.ArenaCombatRules;
 import dev.jayms.combat.practice.PracticeMatch.Fighter;
 import dev.jayms.combat.practice.PracticeMatch.Kit;
 import dev.jayms.player.PlayerDimensions;
@@ -20,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** A head-on trade from the real Basalt spawns, with ordinary independent player inputs. */
 class PracticeTradeResponseTest {
-    private static final CombatRules RULES = CombatRules.NO_DEBUFF;
+    private static final ArenaCombatRules RULES = ArenaCombatRules.NO_DEBUFF;
 
     @ParameterizedTest
     @ValueSource(ints = {8, 9, 10})

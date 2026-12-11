@@ -13,8 +13,8 @@ import dev.jayms.combat.CombatEngine.PoseView;
 import dev.jayms.combat.CombatEngine.Stack;
 import dev.jayms.combat.CombatEngine.Vec3;
 import dev.jayms.combat.CombatGeometry;
-import dev.jayms.combat.CombatRules;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.ArenaCombatRules;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 import dev.jayms.combat.arena.BasaltCourtyardWorld;
 import dev.jayms.combat.practice.PracticeClient;
 import dev.jayms.combat.practice.PracticeMatch;
@@ -426,7 +426,7 @@ public final class PracticeGame {
         return displayedTarget(camera, view.kit().rules(), localPose, remoteActors);
     }
 
-    static AttackView displayedTarget(Camera camera, CombatRules rules, PoseView localPose,
+    static AttackView displayedTarget(Camera camera, ArenaCombatRules rules, PoseView localPose,
                                       List<ArenaMotionTimeline.Presented> remoteActors) {
         // The camera can already have moved in response to a hit. Select what its crosshair sees.
         Vector3f position = camera.position();
@@ -623,7 +623,7 @@ public final class PracticeGame {
         Fighter actor = self();
         boolean spectator = actor == null || view.spectatorId() == id;
         hitFeedback = spectator ? ArenaMotionTimeline.HitFeedback.NONE : motion.hitFeedback(id, frame.local());
-        var gallery = BasaltCourtyard.spectator();
+        var gallery = PotPvpCourtyard.spectator();
         boolean respawn = !positioned || spectator != wasSpectator || view.phase() == Phase.COUNTDOWN && lastPhase != Phase.COUNTDOWN;
         if (respawn) {
             camera.setYaw(spectator ? gallery.yaw() : actor.yaw());
@@ -823,7 +823,7 @@ public final class PracticeGame {
         if (count < 1 || count > 220) return false;
         for (int i = 1; i < count; i++) {
             float t = i / (float) count;
-            if (BasaltCourtyard.block((int) Math.floor(eye.x + offset.x * t),
+            if (PotPvpCourtyard.block((int) Math.floor(eye.x + offset.x * t),
                     (int) Math.floor(eye.y + offset.y * t),
                     (int) Math.floor(eye.z + offset.z * t)) != Blocks.AIR) return false;
         }

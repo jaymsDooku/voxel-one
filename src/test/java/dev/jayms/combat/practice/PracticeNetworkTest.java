@@ -4,7 +4,7 @@ import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.AttackView;
 import dev.jayms.combat.CombatEngine.Item;
 import dev.jayms.combat.CombatEngine.Effect;
-import dev.jayms.combat.arena.BasaltCourtyard;
+import dev.jayms.combat.arena.PotPvpCourtyard;
 import dev.jayms.combat.practice.PracticeMatch.Fighter;
 import dev.jayms.combat.practice.PracticeMatch.Kit;
 import dev.jayms.combat.practice.PracticeMatch.Phase;
@@ -50,8 +50,8 @@ class PracticeNetworkTest {
             assertEquals(Kit.NO_DEBUFF, alice.view().kit());
             assertEquals(Phase.WAITING, alice.view().phase());
             assertEquals(Phase.WAITING, bob.view().phase());
-            assertEquals(BasaltCourtyard.spawn(0).z(), self(alice).z());
-            assertEquals(BasaltCourtyard.spawn(1).z(), self(bob).z());
+            assertEquals(PotPvpCourtyard.spawn(0).z(), self(alice).z());
+            assertEquals(PotPvpCourtyard.spawn(1).z(), self(bob).z());
             assertTrue(alice.swap(0, 8));
             await(() -> alice.view().inventory().get(8).item() == Item.SWORD, "opening kit edit");
             assertEquals(Item.SWORD, bob.view().inventory().get(0).item());
@@ -67,12 +67,12 @@ class PracticeNetworkTest {
             assertTrue(input(bob, 0, 90, -89, 1, true, true, true, 5));
             await(() -> bothPhase(alice, bob, Phase.FIGHT), "fight");
             assertEquals(Item.HEALING, alice.view().inventory().get(5).item());
-            assertEquals(BasaltCourtyard.spawn(0).z(), self(alice).z());
-            assertEquals(BasaltCourtyard.spawn(1).z(), self(bob).z());
+            assertEquals(PotPvpCourtyard.spawn(0).z(), self(alice).z());
+            assertEquals(PotPvpCourtyard.spawn(1).z(), self(bob).z());
 
             long sequence = approach(alice, bob);
-            assertTrue(self(alice).z() < BasaltCourtyard.spawn(0).z() - 8);
-            assertTrue(self(bob).z() > BasaltCourtyard.spawn(1).z() + 8);
+            assertTrue(self(alice).z() < PotPvpCourtyard.spawn(0).z() - 8);
+            assertTrue(self(bob).z() > PotPvpCourtyard.spawn(1).z() + 8);
             Fighter aliceBefore = self(alice), bobBefore = self(bob);
             assertTrue(aliceBefore.z() - bobBefore.z() > .3 && aliceBefore.z() - bobBefore.z() < 3.2,
                     "Fighters reached the central trading lane");
@@ -231,8 +231,8 @@ class PracticeNetworkTest {
             assertTrue(spectator.ready());
             await(() -> bothPhase(alice, spectator, Phase.COUNTDOWN), "rematch countdown");
             await(() -> bothPhase(alice, spectator, Phase.FIGHT), "rematch start");
-            assertEquals(BasaltCourtyard.spawn(0).z(), self(alice).z());
-            assertEquals(BasaltCourtyard.spawn(1).z(), self(spectator).z());
+            assertEquals(PotPvpCourtyard.spawn(0).z(), self(alice).z());
+            assertEquals(PotPvpCourtyard.spawn(1).z(), self(spectator).z());
         }
     }
 

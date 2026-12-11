@@ -1,100 +1,72 @@
 package dev.jayms.combat;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Objects;
 
-import dev.jayms.combat.CombatEngine.Item;
-import dev.jayms.combat.CombatEngine.Stack;
-
-/** Tunable values for legacy-feeling combat at 20 ticks per second. */
-public record CombatRules(
-        boolean debuffs, double reach, int hurtTicks, double swordDamage, double armorReduction,
-        double knockback, double sprintKnockback, double projectileKnockback, double lift, double healing, double splashRadius,
-        int pearlCooldown, double pearlDamage, int speedDuration, int fireResistanceDuration,
-        int poisonDuration, int slownessDuration, boolean knockbackOnly) {
-
-    // Lower Paper's base vertical lift and cap slightly for arena combos before the sprint bonus.
-    private static final double ARENA_BASE_LIFT = 0.36;
-    public static final int AUTO_CLICK_CPS = 9;
-    // Launch speeds in blocks/tick. With this lift and Paper ground/air drag a settled
-    // opponent coasts one block after a normal hit and three after an aligned sprint hit.
-    private static final double NORMAL_PUSH = .211457;
-    private static final double SPRINT_BONUS = .562670 - NORMAL_PUSH;
-    private static final double PROJECTILE_PUSH = .40;
-    private static final double ARENA_ARMOR_REDUCTION = .68;
-    // A full practice kit absorbs 68%. One heart is two health points.
-    private static final double PRACTICE_SWORD_DAMAGE = 1.5 / (1 - ARENA_ARMOR_REDUCTION);
-
-    public static final CombatRules NO_DEBUFF = arena(false, PRACTICE_SWORD_DAMAGE);
-    public static final CombatRules DEBUFF = arena(true, PRACTICE_SWORD_DAMAGE);
-    public static final CombatRules FACTION = arena(true, 8.0);
-    public static final CombatRules KNOCKBACK_LAB = arena(false, PRACTICE_SWORD_DAMAGE, true);
-
-    private static CombatRules arena(boolean debuffs, double swordDamage) {
-        return arena(debuffs, swordDamage, false);
-    }
-
-    private static CombatRules arena(boolean debuffs, double swordDamage, boolean knockbackOnly) {
-        return new CombatRules(debuffs, 3.0, 10, swordDamage, ARENA_ARMOR_REDUCTION, NORMAL_PUSH,
-                SPRINT_BONUS, PROJECTILE_PUSH, ARENA_BASE_LIFT, 8.0, 4.0, 320, 5.0,
-                90 * 20, 180 * 20, 8 * 20, 14 * 20, knockbackOnly);
-    }
-
-    public CombatRules(boolean debuffs, double reach, int hurtTicks, double swordDamage, double armorReduction,
-                       double knockback, double sprintKnockback, double projectileKnockback, double lift,
-                       double healing, double splashRadius, int pearlCooldown, double pearlDamage,
-                       int speedDuration, int fireResistanceDuration, int poisonDuration, int slownessDuration) {
-        this(debuffs, reach, hurtTicks, swordDamage, armorReduction, knockback, sprintKnockback, projectileKnockback,
-                lift, healing, splashRadius, pearlCooldown, pearlDamage, speedDuration, fireResistanceDuration,
-                poisonDuration, slownessDuration, false);
-    }
-
-    /** Existing custom rules use the same base push for melee and projectile hits. */
-    public CombatRules(boolean debuffs, double reach, int hurtTicks, double swordDamage, double armorReduction,
-                       double knockback, double sprintKnockback, double lift, double healing, double splashRadius,
-                       int pearlCooldown, double pearlDamage, int speedDuration, int fireResistanceDuration,
-                       int poisonDuration, int slownessDuration) {
-        this(debuffs, reach, hurtTicks, swordDamage, armorReduction, knockback, sprintKnockback, knockback,
-                lift, healing, splashRadius, pearlCooldown, pearlDamage, speedDuration, fireResistanceDuration,
-                poisonDuration, slownessDuration);
-    }
-
+/** Immutable tunable profile. All durations are whole 20 Hz ticks. No engine dependencies. */
+public record CombatRules(String id, boolean harmfulEffects, Damage damage, Physics physics,
+                          Supplies supplies, Limits limits) {
+    public static final int TICKS_PER_SECOND = 20;
     public CombatRules {
-        if (!valid(reach, 1, 6) || hurtTicks < 1 || hurtTicks > 60
-                || !valid(swordDamage, 1, 20) || !valid(armorReduction, 0, .9)
-                || !valid(knockback, 0, 1) || !valid(sprintKnockback, 0, 1) || !valid(projectileKnockback, 0, 1)
-                || !valid(lift, 0, 1) || !valid(healing, 0, 20) || !valid(splashRadius, .5, 6)
-                || !valid(pearlDamage, 0, 20) || !validDuration(pearlCooldown)
-                || !validDuration(speedDuration) || !validDuration(fireResistanceDuration)
-                || !validDuration(poisonDuration) || !validDuration(slownessDuration)) {
-            throw new IllegalArgumentException("Combat rule out of range");
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("Profile id");
+        Objects.requireNonNull(damage); Objects.requireNonNull(physics);
+        Objects.requireNonNull(supplies); Objects.requireNonNull(limits);
+    }
+    public record Damage(double health, double melee, double reach, int hurtTicks,
+                         double criticalMultiplier, double guardMultiplier, double bowMax,
+                         int bowDrawTicks, int attributionTicks) {
+        public Damage {
+            positive(health, melee, reach, criticalMultiplier, bowMax);
+            fraction(guardMultiplier); ticks(hurtTicks, bowDrawTicks, attributionTicks);
         }
     }
-
-    public List<Stack> openingKit() {
-        var kit = new ArrayList<Stack>(CombatEngine.INVENTORY_SIZE);
-        kit.add(new Stack(Item.SWORD, 1));
-        if (knockbackOnly) {
-            while (kit.size() < CombatEngine.INVENTORY_SIZE) kit.add(new Stack(Item.EMPTY, 0));
-            return List.copyOf(kit);
+    public record Physics(double horizontalKnockback, double verticalKnockback,
+                          double sprintBonus, double groundFriction, double airFriction,
+                          double gravity, double verticalDrag, double projectileGravity,
+                          double arrowSpeed, double potionSpeed, double pearlSpeed) {
+        public Physics {
+            positive(horizontalKnockback, verticalKnockback, sprintBonus, gravity,
+                    projectileGravity, arrowSpeed, potionSpeed, pearlSpeed);
+            fraction(groundFriction); fraction(airFriction); fraction(verticalDrag);
         }
-        kit.add(new Stack(Item.PEARL, 16));
-        kit.add(new Stack(Item.FOOD, 32));
-        kit.add(new Stack(Item.SPEED, 1));
-        kit.add(new Stack(Item.FIRE_RESISTANCE, 1));
-        if (debuffs) {
-            kit.add(new Stack(Item.POISON, 1));
-            kit.add(new Stack(Item.SLOWNESS, 1));
+    }
+    public record Supplies(double splashHeal, double splashRadius, int useTicks,
+                           int effectTicks, int poisonInterval, double poisonDamage,
+                           int pearlCooldown, double pearlCost, int regenerationTicks,
+                           double foodGain, double saturationGain, double exhaustionPerFood) {
+        public Supplies {
+            positive(splashHeal, splashRadius, poisonDamage, pearlCost, foodGain,
+                    saturationGain, exhaustionPerFood);
+            ticks(useTicks, effectTicks, poisonInterval, pearlCooldown, regenerationTicks);
+            if (exhaustionPerFood < .25) throw new IllegalArgumentException("Exhaustion threshold too small");
         }
-        while (kit.size() < CombatEngine.INVENTORY_SIZE) kit.add(new Stack(Item.HEALING, 1));
-        return List.copyOf(kit);
     }
-
-    private static boolean valid(double value, double min, double max) {
-        return Double.isFinite(value) && value >= min && value <= max;
+    public record Limits(int maxParticipants, int maxProjectiles, int maxIntentsPerTick,
+                         int maxStepTicks, int projectileLifeTicks) {
+        public Limits {
+            ticks(maxParticipants, maxProjectiles, maxIntentsPerTick, maxStepTicks, projectileLifeTicks);
+            if (maxParticipants > 256 || maxProjectiles > 4096 || maxIntentsPerTick > 64
+                    || maxStepTicks > 1200 || projectileLifeTicks > 12000)
+                throw new IllegalArgumentException("Resource cap too large");
+        }
     }
-
-    private static boolean validDuration(int ticks) {
-        return ticks >= 1 && ticks <= 20 * 60 * 20;
+    public static CombatRules practice() { return initial("practice-p2s2", false); }
+    public static CombatRules debuff() { return initial("practice-debuff-p2s2", true); }
+    public static CombatRules hcf() { return initial("hcf-initial-p2s2", true); }
+    private static CombatRules initial(String id, boolean harmful) {
+        return new CombatRules(id, harmful,
+                new Damage(20, 6, 3, 10, 1.5, .5, 10, 20, 200),
+                new Physics(.35, .4, .15, .6, .91, .08, .98, .03, 2.5, .65, 1.2),
+                new Supplies(8, 4, 32, 600, 20, 1, 300, 2, 80, 6, 7.2, 4),
+                new Limits(64, 512, 8, 200, 200));
+    }
+    private static void positive(double... values) {
+        for (double v : values) if (!Double.isFinite(v) || v <= 0 || v > 1e6)
+            throw new IllegalArgumentException("Expected bounded positive value");
+    }
+    private static void fraction(double v) {
+        if (!Double.isFinite(v) || v < 0 || v > 1) throw new IllegalArgumentException("Expected fraction");
+    }
+    private static void ticks(int... values) {
+        for (int v : values) if (v < 1 || v > 1000000) throw new IllegalArgumentException("Expected bounded ticks");
     }
 }
