@@ -6,7 +6,7 @@ import dev.jayms.combat.CombatEngine.Item;
 import dev.jayms.combat.CombatEngine.PlayerState;
 import dev.jayms.combat.CombatEngine.Vec3;
 import dev.jayms.combat.CombatGeometry;
-import dev.jayms.combat.CombatRules;
+import dev.jayms.combat.ArenaCombatRules;
 import dev.jayms.player.PlayerDimensions;
 
 import java.util.random.RandomGenerator;
@@ -22,7 +22,7 @@ final class SparringPartner {
     private static final int MAX_HEAL_SETUP_TICKS = 16, HEAL_FOLLOW_THROUGH_TICKS = 4;
     private static final int[] RETREAT_TURNS = {0, 65, -65, 110, -110};
 
-    private final CombatRules rules;
+    private final ArenaCombatRules rules;
     private final Arena arena;
     private final RandomGenerator random;
     private int lastHits;
@@ -32,7 +32,7 @@ final class SparringPartner {
     private int strafeTicks;
     private float strafe;
 
-    SparringPartner(CombatRules rules, Arena arena, RandomGenerator random) {
+    SparringPartner(ArenaCombatRules rules, Arena arena, RandomGenerator random) {
         this.rules = rules;
         this.arena = arena;
         this.random = random;
