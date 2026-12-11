@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-08T12:25:03+00:00",
+  "updatedAt": "2026-12-11T11:47:31+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5379,6 +5379,15 @@
       "status": "in_progress",
       "note": "Implementation and verification finished; pending independent review. Local, hosted Linux and hosted Windows each ran 927 Java cases with zero failures and one opt-in skip. The optional Chromium test passed separately. The earlier spectator input failure also reproduced on the base revision.",
       "updatedAt": "2026-12-08T12:25:03+00:00"
+    },
+    {
+      "id": "consolidate-duplicate-code",
+      "title": "Consolidate duplicated code",
+      "description": "Scanned repository source and identified shared movement rules, lighting atlas calculations and road playtest workflows.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Scanned repository source and identified shared movement rules, lighting atlas calculations and road playtest workflows.",
+      "updatedAt": "2026-12-11T11:47:31+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
