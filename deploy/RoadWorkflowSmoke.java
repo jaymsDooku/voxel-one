@@ -1,5 +1,6 @@
 import dev.jayms.*;
 import dev.jayms.net.*;
+import dev.jayms.net.mobile.Json;
 import dev.jayms.net.city.*;
 import dev.jayms.ui.*;
 import java.lang.reflect.*;
@@ -55,7 +56,74 @@ public class RoadWorkflowSmoke {
         click(80,154+28*type);
         require(!tools.roadMenu && tools.roadType==type && tools.tool==4,"Choice starts road guide");
     }
+    private static void checkLongStreet(IsometricCamera camera) throws Exception {
+        ((LocalGame) get("local")).city.economy.budget = 100000;
+        // Eight valid placements merge into a street larger than the placement cap.
+        menu(3);
+        focusRoadPoint(camera, 40, 160);
+        for (int end = 60; end <= 200; end += 20) {
+            focusRoadPoint(camera, end, 160);
+        }
+        x("key", "Escape");
+        focusRoadPoint(camera, 120, 160);
+        int street = ((CityTools) get("cityTools")).selectedStreet;
+        require(street != 0 && RoadGeometry.section(city(), street).size() == 1127,
+                "Eight chained four-lane sections own 1127 cells");
+        capture = "road-long-selected.png";
+        Thread.sleep(1000);
+
+        click(80, 218);
+        click(80, 154 + 28 * 2);
+        var narrowed = RoadGeometry.section(city(), street);
+        require(narrowed.size() == 805 && narrowed.stream().allMatch(road -> road.type() == 2),
+                "Long chain edited to three lanes, 805 cells");
+        capture = "road-long-edited.png";
+        Thread.sleep(1000);
+        click(80, 218);
+        click(80, 154 + 28 * 3);
+        require(RoadGeometry.section(city(), street).size() == 1127, "Long chain widened again");
+        click(80, 246);
+        require(RoadGeometry.section(city(), street).isEmpty(), "Long chain deleted");
+    }
+
+    private static void focusRoadPoint(IsometricCamera camera, int x, int z) throws Exception {
+        camera.focus(x, z, city().roads().get(0).y() + 1);
+        x("getwindowfocus");
+        point(x, z);
+    }
+
+    private static void writeResults(boolean includeLongStreet) throws Exception {
+        var checks = new ArrayList<>(List.of(
+                "road menu",
+                "dirt and paved 2/3/4 lane placement",
+                "direction guide",
+                "chained sections",
+                "road selection highlight",
+                "widen and narrow edit",
+                "delete preserves neighbor",
+                "zone-edge snap and overlap rejection",
+                "distinct world widths",
+                "dirt upgrade",
+                "cancel endpoint leaves world and road spending unchanged",
+                "menu escape returns to inspect"));
+        if (includeLongStreet) {
+            checks.add("eight chained sections: 1127 to 805 cells and back");
+            checks.add("long chain deletion");
+        }
+        var report = new LinkedHashMap<String, Object>();
+        report.put("status", "passed");
+        report.put("platform", "Linux X11 inherited role display; Mesa");
+        report.put("profile", "isolated synthetic offline city");
+        report.put("checks", checks);
+        report.put("recording", "production F10 recorder");
+        Files.writeString(out.resolve("results.json"), Json.write(report) + "\n");
+    }
+
     public static void main(String[] args) throws Exception {
+        run(args, false);
+    }
+
+    static void run(String[] args, boolean includeLongStreet) throws Exception {
         out=Path.of(args[0]); Files.createDirectories(out);
         set("offlineSave",out.resolve("synthetic-world.dat"));
         set("gameConfig",new GameConfig(true,false,1200,10));
@@ -160,8 +228,9 @@ public class RoadWorkflowSmoke {
                 Thread.sleep(800); x("key","Escape");
                 require(!((CityTools)get("cityTools")).roadMenu,"Menu escape");
                 camera.focus(70,80,city().roads().get(0).y()+1); x("getwindowfocus");
+                if (includeLongStreet) checkLongStreet(camera);
                 capture="road-workflow-surfaces.png"; Thread.sleep(1200); x("key","F10"); Thread.sleep(2000);
-                Files.writeString(out.resolve("results.json"),"{\"status\":\"passed\",\"platform\":\"Linux X11 inherited role display; Mesa\",\"profile\":\"isolated synthetic offline city\",\"checks\":[\"road menu\",\"dirt and paved 2/3/4 lane placement\",\"direction guide\",\"chained sections\",\"road selection highlight\",\"widen and narrow edit\",\"delete preserves neighbor\",\"zone-edge snap and overlap rejection\",\"distinct world widths\",\"dirt upgrade\",\"cancel endpoint leaves world and road spending unchanged\",\"menu escape returns to inspect\"],\"recording\":\"production F10 recorder\"}\n");
+                writeResults(includeLongStreet);
             } catch(Throwable e) {
                 failure=e;
                 try { Files.writeString(out.resolve("failure.txt"),e.getClass().getSimpleName()+": "+e.getMessage()); } catch(Exception ignored) {}

@@ -1704,31 +1704,13 @@ public final class CitySimulation {
             p.x += dx / dist * speed * dt;
             p.z += dz / dist * speed * dt;
         }
-        p.y =
-                roads.getOrDefault(new Cell((int) Math.floor(p.x), (int) Math.floor(p.z)), grade)
-                        + 1.01f;
-        for (var b : buildings)
-            if (p.x > b.x() && p.x < b.x() + 6 && p.z > b.z() && p.z < b.z() + 7) {
-                p.y = b.y() + 1.01f;
-                break;
-            }
-        p.yaw = (float) Math.toDegrees(Math.atan2(dz, dx));
-        p.phase += speed * dt * 2.66f;
-        if (h.horse != 0) {
-            var hp = ecs.get(h.horse, Position.class);
-            hp.x = p.x;
-            hp.y = p.y;
-            hp.z = p.z;
-            hp.yaw = p.yaw;
-            hp.phase = p.phase;
-            p.y += .75f;
-            if (t.lanes.isEmpty()) {
-                int horse = h.horse;
-                ecs.get(horse, Mount.class).rider = 0;
-                h.horse = 0;
-                parkHorse(horse,p);
-                p.y -= .75f;
-            }
+        updateTravelPose(p, h, dx, dz, speed * dt);
+        if (h.horse != 0 && t.lanes.isEmpty()) {
+            int horse = h.horse;
+            ecs.get(horse, Mount.class).rider = 0;
+            h.horse = 0;
+            parkHorse(horse,p);
+            p.y -= .75f;
         }
     }
 
@@ -1868,6 +1850,17 @@ public final class CitySimulation {
             if (Math.hypot(p.x - target.x() - .5f, p.z - target.z() - .5f) < .0001)
                 consumeWaypoint(t);
         }
+        updateTravelPose(p, h, dx, dz, travelled);
+        if (h.horse != 0 && t.route.isEmpty()) {
+            int horse = h.horse;
+            ecs.get(horse, Mount.class).rider = 0;
+            h.horse = 0;
+            p.y -= .75f;
+            parkHorse(horse, p);
+        }
+    }
+
+    private void updateTravelPose(Position p, Household h, float dx, float dz, float distance) {
         p.y =
                 roads.getOrDefault(new Cell((int) Math.floor(p.x), (int) Math.floor(p.z)), grade)
                         + 1.01f;
@@ -1877,22 +1870,15 @@ public final class CitySimulation {
                 break;
             }
         p.yaw = (float) Math.toDegrees(Math.atan2(dz, dx));
-        p.phase += travelled * 2.66f;
+        p.phase += distance * 2.66f;
         if (h.horse != 0) {
-            var hp = ecs.get(h.horse, Position.class);
-            hp.x = p.x;
-            hp.y = p.y;
-            hp.z = p.z;
-            hp.yaw = p.yaw;
-            hp.phase = p.phase;
+            var horse = ecs.get(h.horse, Position.class);
+            horse.x = p.x;
+            horse.y = p.y;
+            horse.z = p.z;
+            horse.yaw = p.yaw;
+            horse.phase = p.phase;
             p.y += .75f;
-            if (t.route.isEmpty()) {
-                int horse = h.horse;
-                ecs.get(horse, Mount.class).rider = 0;
-                h.horse = 0;
-                p.y -= .75f;
-                parkHorse(horse, p);
-            }
         }
     }
 
