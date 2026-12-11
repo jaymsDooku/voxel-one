@@ -4,7 +4,7 @@ import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.Camera;
 import dev.jayms.combat.CombatEngine.Item;
 import dev.jayms.combat.CombatEngine.Vec3;
-import dev.jayms.combat.CombatRules;
+import dev.jayms.combat.ArenaCombatRules;
 import dev.jayms.combat.practice.PracticeClient;
 import dev.jayms.combat.practice.PracticeMatch.*;
 import dev.jayms.combat.practice.PracticeServer;
@@ -97,7 +97,7 @@ public final class PracticeNativePlaytest {
             camera.setPitch(pitch);
             sequence++;
             client.input(new Intent(sequence, yaw, pitch, 1, 0, false, true, swing, false, 0,
-                    swing ? PracticeGame.displayedTarget(camera, CombatRules.NO_DEBUFF, local.pose(), List.of(target)) : null));
+                    swing ? PracticeGame.displayedTarget(camera, ArenaCombatRules.NO_DEBUFF, local.pose(), List.of(target)) : null));
         }
     }
 
@@ -270,7 +270,7 @@ public final class PracticeNativePlaytest {
             }
         }
         boolean advance = self.hits() == 0 || other.hits() == 0 || range >= 3.55
-                || swing && range - PlayerDimensions.RADIUS - .1 <= CombatRules.NO_DEBUFF.reach();
+                || swing && range - PlayerDimensions.RADIUS - .1 <= ArenaCombatRules.NO_DEBUFF.reach();
         float forward = heal ? -.2f : wTap ? 0 : advance ? 1 : -1;
         return new Intent(sequence, yaw, heal ? -85 : pitch, forward, 0, false, forward > 0,
                 swing && !heal, heal, slot);
@@ -289,7 +289,7 @@ public final class PracticeNativePlaytest {
 
     private static boolean sprintImpulse(Fighter fighter) {
         // A stronger hit during hurt protection can apply the sprint bonus on its own.
-        return fighter.impulseTick() > fighter.hurtTick() || fighter.vy() > (float) CombatRules.NO_DEBUFF.lift();
+        return fighter.impulseTick() > fighter.hurtTick() || fighter.vy() > (float) ArenaCombatRules.NO_DEBUFF.lift();
     }
 
     static void screenshot(Path destination, int width, int height) throws Exception {

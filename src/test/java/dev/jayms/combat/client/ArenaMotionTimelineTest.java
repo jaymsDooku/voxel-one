@@ -2,7 +2,7 @@ package dev.jayms.combat.client;
 
 import dev.jayms.Camera;
 import dev.jayms.combat.CombatEngine.Item;
-import dev.jayms.combat.CombatRules;
+import dev.jayms.combat.ArenaCombatRules;
 import dev.jayms.combat.practice.PracticeMatch.Fighter;
 import dev.jayms.player.PlayerDimensions;
 import org.junit.jupiter.api.Test;
@@ -225,10 +225,10 @@ class ArenaMotionTimelineTest {
         camera.setPitch(0);
 
         camera.setYaw(180);
-        assertEquals(0, PracticeGame.displayedTarget(camera, CombatRules.NO_DEBUFF, local.pose(),
+        assertEquals(0, PracticeGame.displayedTarget(camera, ArenaCombatRules.NO_DEBUFF, local.pose(),
                 List.of(opponentAt(-3.35f))).targetId());
         camera.setYaw(0);
-        var approaching = PracticeGame.displayedTarget(camera, CombatRules.NO_DEBUFF, local.pose(),
+        var approaching = PracticeGame.displayedTarget(camera, ArenaCombatRules.NO_DEBUFF, local.pose(),
                 List.of(opponentAt(3.45f)));
         assertEquals(2, approaching.targetId());
         assertEquals(local.pose(), approaching.attacker());

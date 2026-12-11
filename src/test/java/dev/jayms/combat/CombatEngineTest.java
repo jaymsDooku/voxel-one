@@ -23,12 +23,12 @@ import static dev.jayms.combat.ThrowablePhysicsTest.noSpread;
 class CombatEngineTest {
     private static final Vec3 ORIGIN = new Vec3(.5, 1, .5);
 
-    private static final double NORMAL_PUSH = CombatRules.NO_DEBUFF.knockback();
-    private static final double SPRINT_BONUS = CombatRules.NO_DEBUFF.sprintKnockback();
+    private static final double NORMAL_PUSH = ArenaCombatRules.NO_DEBUFF.knockback();
+    private static final double SPRINT_BONUS = ArenaCombatRules.NO_DEBUFF.sprintKnockback();
     private static final double SPRINT_PUSH = NORMAL_PUSH + SPRINT_BONUS;
 
     @Test void inventoryQuickMoveMergesAcrossSectionsWithoutDroppingOverflow() {
-        CombatEngine engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        CombatEngine engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         var kit = new ArrayList<>(engine.kit(1));
         kit.set(1, new Stack(Item.PEARL, 62));
         kit.set(18, new Stack(Item.PEARL, 20));
@@ -53,7 +53,7 @@ class CombatEngineTest {
     }
 
     @Test void meleeUsesAimReachOcclusionAndHurtImmunity() {
-        CombatEngine engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2.5);
+        CombatEngine engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.5);
         assertTrue(input(engine, 1, 0, 0, 0, 0, false, true, false, 0));
         assertFalse(input(engine, 1, 0, 0, 0, 0, false, true, false, 0));
         assertFalse(input(engine, 1, 1, Float.NaN, 0, 0, false, true, false, 0));
@@ -69,17 +69,17 @@ class CombatEngineTest {
         assertEquals(1, engine.snapshot(1).stats().hits());
         assertTrue(engine.drainEvents().stream().anyMatch(event -> event.type() == EventType.SWING));
 
-        CombatEngine wall = duel(CombatRules.NO_DEBUFF, field(true, true), 2.5);
+        CombatEngine wall = duel(ArenaCombatRules.NO_DEBUFF, field(true, true), 2.5);
         input(wall, 1, 0, 0, 0, 0, false, true, false, 0);
         wall.tick();
         assertEquals(20, wall.snapshot(2).health());
 
-        CombatEngine distant = duel(CombatRules.NO_DEBUFF, field(false, true), 4.5);
+        CombatEngine distant = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 4.5);
         input(distant, 1, 0, 0, 0, 0, false, true, false, 0);
         distant.tick();
         assertEquals(20, distant.snapshot(2).health());
 
-        CombatEngine unaimed = duel(CombatRules.NO_DEBUFF, field(false, true), 2.5);
+        CombatEngine unaimed = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.5);
         input(unaimed, 1, 0, 18, 0, 0, false, true, false, 0);
         unaimed.tick();
         assertEquals(20, unaimed.snapshot(2).health());
@@ -88,7 +88,7 @@ class CombatEngineTest {
     @ParameterizedTest
     @ValueSource(ints = {0, 1, 2, 3, 4})
     void blockAndHeldSlotAreSampledInClickReceiptOrder(int scenario) {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         boolean initiallyBlocking = scenario != 0;
         assertTrue(input(engine, 2, 0, 180, 0, 0, false, false, initiallyBlocking, 0));
         engine.tick();
@@ -104,7 +104,7 @@ class CombatEngineTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void separateClicksResolveInOrderAndOnlyARearmedSprintAddsAnotherBonus(boolean rearm) {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         assertTrue(engine.join(3, new Vec3(.5, 1, 2.5), 0));
         assertTrue(input(engine, 1, 0, 180, 0, 1, true, true, false, 0)); // Miss.
         assertTrue(input(engine, 1, 1, 0, 0, 1, true, true, false, 0));
@@ -117,7 +117,7 @@ class CombatEngineTest {
     }
 
     @Test void pendingClicksAreBoundedAndClearedAcrossControlAndActorLifetimes() {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         for (int i = 0; i < 24; i++) assertTrue(input(engine, 1, i, 180, 0, 0, false, true, false, 0));
         engine.tick();
         assertEquals(16, engine.drainEvents().stream().filter(event -> event.type() == EventType.SWING).count());
@@ -134,7 +134,7 @@ class CombatEngineTest {
     }
 
     @Test void laterMovementPacketDoesNotReplaceTheClickAimOrSlot() {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         assertTrue(input(engine, 1, 0, 0, 0, 0, false, true, false, 0));
         assertTrue(input(engine, 1, 1, 90, 0, 0, false, false, false, 5));
         engine.tick();
@@ -145,7 +145,7 @@ class CombatEngineTest {
 
     @Test void aimedSwingHitsTheServerPoseThatWasShownDuringAStrafe() {
         for (boolean useHistory : List.of(false, true)) {
-            var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+            var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
             assertTrue(engine.reset(2, new Vec3(2.5, 1, -.85), 0));
             assertTrue(engine.submit(2, new Intent(0, 0, 0, 0, 1, false, false, false, false, 0)));
             tick(engine, 7);
@@ -160,9 +160,9 @@ class CombatEngineTest {
     }
 
     @Test void historyStillRejectsOccludedDisallowedOrExpiredTargets() {
-        var blocked = duel(CombatRules.NO_DEBUFF, field(true, true), 2.5);
-        var friendly = duel(CombatRules.NO_DEBUFF, field(false, false), 2.5);
-        var invalid = duel(CombatRules.NO_DEBUFF, field(false, true), 2.5);
+        var blocked = duel(ArenaCombatRules.NO_DEBUFF, field(true, true), 2.5);
+        var friendly = duel(ArenaCombatRules.NO_DEBUFF, field(false, false), 2.5);
+        var invalid = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.5);
         for (var engine : List.of(blocked, friendly, invalid)) tick(engine, 10);
         for (var engine : List.of(blocked, friendly)) {
             assertTrue(engine.submit(1, new Intent(0, 0, 0, 0, 0, false, false, true, false, 0,
@@ -184,7 +184,7 @@ class CombatEngineTest {
 
     @Test void historyReconstructsTheSamePoseWhenTheClientMissesSnapshotsDuringATurn() {
         for (boolean useGap : List.of(false, true)) {
-            var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+            var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
             assertTrue(engine.reset(2, new Vec3(2.5, 1, -.85), 0));
             engine.submit(2, new Intent(0, 0, 0, 0, 1, false, false, false, false, 0));
             tick(engine, 7);
@@ -204,7 +204,7 @@ class CombatEngineTest {
     }
 
     @Test void strongerSprintHitAddsOnlyTheSprintPushInsideTheHurtWindow() {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         input(engine, 1, 0, 0, 0, 0, false, true, false, 5);
         engine.tick();
         assertEquals(19.68, engine.snapshot(2).health(), .00001);
@@ -224,7 +224,7 @@ class CombatEngineTest {
     }
 
     @Test void blockingAndArmorApplyAfterTheRawDamageComparison() {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         assertTrue(engine.reset(2, new Vec3(2.5, 1, .5), 0));
         assertTrue(input(engine, 2, 0, 0, 0, 0, false, false, true, 0));
         assertTrue(input(engine, 1, 0, 0, 0, 0, false, true, false, 0));
@@ -254,7 +254,7 @@ class CombatEngineTest {
     @ParameterizedTest
     @ValueSource(ints = {1, 2})
     void firstReceivedLethalClickWinsRegardlessOfActorId(int first) {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         int second = 3 - first;
         for (int id : List.of(first, second)) {
             assertTrue(engine.damage(0, id, 18));
@@ -268,7 +268,7 @@ class CombatEngineTest {
     }
 
     @Test void chestplateAndResistanceMitigateAfterBlockingAndWearUsesBlockedDamage() {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         assertTrue(engine.equipArmor(2, .80, List.of(0, 0, 1, 0)));
         assertTrue(engine.applyEffect(2, Effect.RESISTANCE, 20));
         assertTrue(input(engine, 2, 0, 180, 0, 0, false, false, true, 0));
@@ -280,7 +280,7 @@ class CombatEngineTest {
     }
 
     @Test void effectsPulseOnRemainingDurationAndPoisonParticipatesInHurtImmunity() {
-        var engine = duel(CombatRules.DEBUFF, field(false, true), 2);
+        var engine = duel(ArenaCombatRules.DEBUFF, field(false, true), 2);
         tick(engine, 7);
         assertTrue(engine.damage(0, 1, 5));
         assertTrue(engine.applyEffect(1, Effect.REGENERATION, 51));
@@ -297,7 +297,7 @@ class CombatEngineTest {
     }
 
     @Test void speedAndSlownessCombineAsLevelOneAttributeMultipliers() {
-        var engine = duel(CombatRules.DEBUFF, field(false, true), 6);
+        var engine = duel(ArenaCombatRules.DEBUFF, field(false, true), 6);
         assertTrue(engine.applyEffect(2, Effect.SPEED, 40));
         assertTrue(engine.applyEffect(2, Effect.SLOWNESS, 40));
         for (int id : List.of(1, 2)) assertTrue(input(engine, id, 0, 0, 0, 1, false, false, false, 0));
@@ -307,7 +307,7 @@ class CombatEngineTest {
     }
 
     @Test void aClickThatStartsUsingAnItemCannotAddSprintKnockback() {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         assertTrue(input(engine, 1, 0, 0, 0, 1, true, true, true, 3));
         engine.tick();
         assertEquals(1, engine.snapshot(1).stats().hits());
@@ -315,7 +315,7 @@ class CombatEngineTest {
     }
 
     @Test void aWallScrapeReportsHorizontalCollisionEvenWhileTheFighterSlides() {
-        var engine = new CombatEngine(CombatRules.NO_DEBUFF, field(true, true));
+        var engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, field(true, true));
         assertTrue(engine.join(1, new Vec3(.68, 1, -.5), 70));
         assertTrue(input(engine, 1, 0, 70, 0, 1, true, false, false, 0));
         tick(engine, 3);
@@ -330,7 +330,7 @@ class CombatEngineTest {
 
     @Test void sprintResetRearmsBoostWhileHoldingSprintAfterAHitDoesNot() {
         for (boolean release : List.of(false, true)) {
-            var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2.2);
+            var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.2);
             input(engine, 1, 0, 0, 0, 1, true, true, false, 0);
             engine.tick();
             assertFalse(engine.snapshot(1).sprinting());
@@ -353,7 +353,7 @@ class CombatEngineTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void wTapsChainThreeSprintHitsWithoutRepositioning(boolean passiveDefender) {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2.0);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.0);
         if (passiveDefender) assertTrue(engine.applyEffect(1, Effect.SPEED, 50));
         long sequence = 0;
         for (int hit = 1; hit <= 3; hit++) {
@@ -382,7 +382,7 @@ class CombatEngineTest {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void fullMeleeHitCoastsToTheConfiguredDistanceOnFlatGround(boolean sprint) {
-        for (CombatRules rules : List.of(CombatRules.NO_DEBUFF, CombatRules.DEBUFF)) {
+        for (ArenaCombatRules rules : List.of(ArenaCombatRules.NO_DEBUFF, ArenaCombatRules.DEBUFF)) {
             for (float yaw : new float[]{0, 25, 45, 90, 180, -45}) {
                 var arena = new CombatEngine(rules, field(false, true));
                 Vec3 heading = CombatGeometry.direction(yaw, 0);
@@ -405,7 +405,7 @@ class CombatEngineTest {
     }
 
     @Test void knockbackMaintainsMomentumAcrossLaunchAndLanding() {
-        CombatEngine engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2.5);
+        CombatEngine engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.5);
         input(engine, 1, 0, 0, 0, 1, true, true, false, 0);
         engine.tick();
         assertEquals(1, engine.snapshot(2).hurtTick());
@@ -443,7 +443,7 @@ class CombatEngineTest {
     }
 
     @Test void hitCombinesRadialPushWithRetainedOpposingAndSidewaysVelocity() {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2.2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.2);
         assertTrue(engine.submit(2, new Intent(0, 0, 0, -.5f, .5f, false, false, false, false, 0)));
         engine.tick();
         var victim = engine.snapshot(2);
@@ -462,7 +462,7 @@ class CombatEngineTest {
     }
 
     @Test void baseLiftCapsBeforeTheIndependentSprintAddition() {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2.2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.2);
         assertTrue(engine.submit(2, new Intent(0, 180, 0, 0, 0, true, false, false, false, 0)));
         engine.tick();
         assertEquals(.42, engine.snapshot(2).velocity().y(), .00001);
@@ -474,7 +474,7 @@ class CombatEngineTest {
     }
 
     @Test void simultaneousSprintHitsComposeSlowdownAndKnockbackInReceiptOrder() {
-        var engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2.2);
+        var engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.2);
         assertTrue(input(engine, 1, 0, 0, 0, 1, true, true, false, 0));
         assertTrue(input(engine, 2, 0, 180, 0, 1, true, true, false, 0));
         engine.tick();
@@ -487,7 +487,7 @@ class CombatEngineTest {
     }
 
     @Test void hitLiftCannotChangeAnotherPlayersFallingCriticalInTheSameTick() {
-        CombatEngine engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2.0);
+        CombatEngine engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.0);
         assertTrue(engine.submit(1, new Intent(0, 0, 0, 0, 0, true, false, false, false, 0)));
         assertTrue(engine.submit(2, new Intent(0, 180, 0, 0, 0, true, false, false, false, 0)));
         tick(engine, 7);
@@ -506,7 +506,7 @@ class CombatEngineTest {
     }
 
     @Test void aFallingSprintAttackCanStillCriticallyHit() {
-        CombatEngine engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2.0);
+        CombatEngine engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.0);
         assertTrue(engine.submit(1, new Intent(0, 0, 0, 0, 0, true, false, false, false, 0)));
         assertTrue(engine.submit(2, new Intent(0, 180, 0, 0, 0, true, false, false, false, 0)));
         tick(engine, 7);
@@ -524,8 +524,8 @@ class CombatEngineTest {
             @Override public boolean solid(int x, int y, int z) { return y <= 0 || x == 4 && y <= 4; }
             @Override public boolean contains(Vec3 feet) { return Math.abs(feet.x()) < 25; }
         };
-        var base = CombatRules.NO_DEBUFF;
-        var heavy = new CombatRules(false, base.reach(), base.hurtTicks(), base.swordDamage(), base.armorReduction(),
+        var base = ArenaCombatRules.NO_DEBUFF;
+        var heavy = new ArenaCombatRules(false, base.reach(), base.hurtTicks(), base.swordDamage(), base.armorReduction(),
                 1, 1, base.lift(), base.healing(), base.splashRadius(), base.pearlCooldown(), base.pearlDamage(),
                 base.speedDuration(), base.fireResistanceDuration(), base.poisonDuration(), base.slownessDuration());
         CombatEngine engine = duel(heavy, wall, 2.5);
@@ -544,7 +544,7 @@ class CombatEngineTest {
     }
 
     @Test void starvationMarksActualDamageWithoutKillingOrCreatingAnAttacker() {
-        var engine = new CombatEngine(CombatRules.NO_DEBUFF, field(false, true));
+        var engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, field(false, true));
         assertTrue(engine.join(1, ORIGIN, 0));
         for (int i = 0; i < 16_000 && engine.snapshot(1).food() > 0; i++) {
             assertTrue(engine.submit(1, new Intent(i, 0, 0, 1, 0, true, true, false, false, 0)));
@@ -566,7 +566,7 @@ class CombatEngineTest {
     }
 
     @Test void healingSplashCanHelpBothPlayersAndUsesSlotOnlyOnce() {
-        CombatEngine engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2);
+        CombatEngine engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2);
         assertTrue(engine.damage(0, 1, 10));
         assertTrue(engine.damage(0, 2, 10));
         assertTrue(input(engine, 1, 0, 0, -89, 0, false, false, true, 5));
@@ -593,7 +593,7 @@ class CombatEngineTest {
             }
             @Override public boolean contains(Vec3 feet) { return true; }
         };
-        CombatEngine engine = new CombatEngine(CombatRules.NO_DEBUFF, cover, noSpread());
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, cover, noSpread());
         var behindWall = new Vec3(2.4, 1, .66);
         var aboveSplash = new Vec3(-1.5, 5, .66);
         assertTrue(engine.join(1, ORIGIN, 0));
@@ -617,7 +617,7 @@ class CombatEngineTest {
     }
 
     @Test void directPotionHitAppliesTheFullEffect() {
-        CombatEngine engine = new CombatEngine(CombatRules.NO_DEBUFF, field(false, true), noSpread());
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, field(false, true), noSpread());
         assertTrue(engine.join(1, ORIGIN, 0));
         assertTrue(engine.join(2, new Vec3(2, 1, .5), 180));
         assertTrue(engine.damage(0, 1, 10));
@@ -629,7 +629,7 @@ class CombatEngineTest {
     }
 
     @Test void splashRoundsDurationsAndDiscardsEffectsOfTwentyTicksOrLess() {
-        CombatEngine engine = new CombatEngine(CombatRules.DEBUFF, field(false, true), noSpread());
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.DEBUFF, field(false, true), noSpread());
         var near = new Vec3(3.8, 1, .66);
         var far = new Vec3(-2.95, 1, .66);
         assertTrue(engine.join(1, ORIGIN, 0));
@@ -639,7 +639,7 @@ class CombatEngineTest {
         tick(engine, 3);
         var splash = engine.drainEvents().stream().filter(event -> event.type() == EventType.SPLASH)
                 .findFirst().orElseThrow().position();
-        int poison = CombatRules.DEBUFF.poisonDuration();
+        int poison = ArenaCombatRules.DEBUFF.poisonDuration();
         assertEquals((int) Math.round(poison * (1 - near.minus(splash).length() / 4)),
                 engine.snapshot(2).effects().get(Effect.POISON));
         assertEquals(20, Math.round(poison * (1 - far.minus(splash).length() / 4)));
@@ -647,15 +647,15 @@ class CombatEngineTest {
     }
 
     @Test void missedSplashDoesNotHealAndPoisonCannotKill() {
-        CombatEngine noDebuff = duel(CombatRules.NO_DEBUFF, field(false, true), 4.5);
+        CombatEngine noDebuff = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 4.5);
         noDebuff.damage(0, 1, 10);
         input(noDebuff, 1, 0, 180, 15, 0, false, false, true, 5);
         tick(noDebuff, 25);
         assertEquals(10, noDebuff.snapshot(1).health());
         assertTrue(noDebuff.drainEvents().stream().anyMatch(event -> event.type() == EventType.SPLASH));
-        assertFalse(noDebuff.setKit(1, CombatRules.DEBUFF.openingKit()));
+        assertFalse(noDebuff.setKit(1, ArenaCombatRules.DEBUFF.openingKit()));
 
-        CombatEngine debuff = duel(CombatRules.DEBUFF, field(false, true), 2);
+        CombatEngine debuff = duel(ArenaCombatRules.DEBUFF, field(false, true), 2);
         debuff.damage(0, 2, 18.5);
         input(debuff, 1, 0, 0, -10, 0, false, false, true, 5);
         tick(debuff, 7);
@@ -669,7 +669,7 @@ class CombatEngineTest {
         assertEquals(poisonHit, debuff.snapshot(2).hurtTick());
         assertEquals(0, debuff.snapshot(2).killerId());
 
-        CombatEngine team = duel(CombatRules.DEBUFF, field(false, false), 2);
+        CombatEngine team = duel(ArenaCombatRules.DEBUFF, field(false, false), 2);
         input(team, 1, 0, 0, -10, 0, false, false, true, 5);
         tick(team, 7);
         assertFalse(team.snapshot(2).effects().containsKey(Effect.POISON));
@@ -677,7 +677,7 @@ class CombatEngineTest {
     }
 
     @Test void drinksRequireContinuousUseAndSpeedExpires() {
-        CombatEngine engine = duel(CombatRules.NO_DEBUFF, field(false, true), 2.5);
+        CombatEngine engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 2.5);
         for (int tick = 0; tick < 12; tick++) {
             input(engine, 1, tick, 0, 0, 0, false, false, true, 3);
             engine.tick();
@@ -689,9 +689,9 @@ class CombatEngineTest {
             input(engine, 1, tick, 0, 0, 0, false, false, true, 3);
             engine.tick();
         }
-        assertEquals(CombatRules.NO_DEBUFF.speedDuration(), engine.snapshot(1).effects().get(Effect.SPEED));
+        assertEquals(ArenaCombatRules.NO_DEBUFF.speedDuration(), engine.snapshot(1).effects().get(Effect.SPEED));
         assertEquals(Item.EMPTY, engine.snapshot(1).inventory().get(3).item());
-        tick(engine, CombatRules.NO_DEBUFF.speedDuration() - 1);
+        tick(engine, ArenaCombatRules.NO_DEBUFF.speedDuration() - 1);
         assertEquals(1, engine.snapshot(1).effects().get(Effect.SPEED));
         engine.tick();
         assertFalse(engine.snapshot(1).effects().containsKey(Effect.SPEED));
@@ -703,7 +703,7 @@ class CombatEngineTest {
     }
 
     @Test void pearlsConsumeOnThrowAndStayOnTheNearSideOfCover() {
-        CombatEngine engine = new CombatEngine(CombatRules.NO_DEBUFF, field(true, true), noSpread());
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, field(true, true), noSpread());
         engine.join(1, ORIGIN, 0);
         input(engine, 1, 0, 0, -10, 0, false, false, true, 1);
         engine.tick();
@@ -729,7 +729,7 @@ class CombatEngineTest {
             @Override public boolean solid(int x, int y, int z) { return y <= 0 || x == 2 && y <= 4; }
             @Override public boolean contains(Vec3 feet) { return true; }
         };
-        CombatEngine engine = new CombatEngine(CombatRules.NO_DEBUFF, wall, noSpread());
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, wall, noSpread());
         assertTrue(engine.join(1, ORIGIN, 0));
         assertTrue(engine.join(2, new Vec3(1.5, 1, .5), 0));
         assertTrue(input(engine, 1, 0, 0, 0, 0, false, true, false, 0));
@@ -746,7 +746,7 @@ class CombatEngineTest {
     }
 
     @Test void fallsRoundUpWithoutSendingACombatImpulse() {
-        var engine = new CombatEngine(CombatRules.NO_DEBUFF, field(false, true));
+        var engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, field(false, true));
         assertTrue(engine.join(1, new Vec3(.5, 4.6, .5), 0));
         for (int i = 0; i < 20 && !engine.snapshot(1).grounded(); i++) engine.tick();
 
@@ -760,7 +760,7 @@ class CombatEngineTest {
     }
 
     @Test void aWeakerFallDoesNotDamageOrRefreshHurtAfterAnAirborneSwordHit() {
-        var engine = new CombatEngine(CombatRules.NO_DEBUFF, field(false, true));
+        var engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, field(false, true));
         assertTrue(engine.join(1, new Vec3(.5, 5.1, .5), 0));
         assertTrue(engine.join(2, new Vec3(2, 5.1, .5), 180));
         tick(engine, 8);
@@ -779,7 +779,7 @@ class CombatEngineTest {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void pearlInterceptedByAPlayerReactsOnlyWhenHarmIsAllowed(boolean hostile) {
-        CombatEngine engine = new CombatEngine(CombatRules.NO_DEBUFF, field(false, hostile), noSpread());
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, field(false, hostile), noSpread());
         assertTrue(engine.join(1, ORIGIN, 0));
         assertTrue(engine.join(2, new Vec3(3, 1, .5), 180));
         assertTrue(input(engine, 1, 0, 0, 0, 0, false, false, true, 1));
@@ -803,7 +803,7 @@ class CombatEngineTest {
             @Override public boolean solid(int x, int y, int z) { return y <= 0; }
             @Override public boolean contains(Vec3 feet) { return feet.x() >= 0 && feet.x() < 1 && feet.y() >= 1; }
         };
-        CombatEngine engine = new CombatEngine(CombatRules.NO_DEBUFF, compact);
+        CombatEngine engine = new CombatEngine(ArenaCombatRules.NO_DEBUFF, compact);
         engine.join(1, ORIGIN, 0);
         input(engine, 1, 0, 0, 0, 0, false, false, true, 1);
         engine.tick();
@@ -825,8 +825,8 @@ class CombatEngineTest {
 
     @Test void bowDrawSpendsArrowAndProjectileCannotPassThroughCover() {
         for (boolean cover : List.of(false, true)) {
-            CombatEngine engine = duel(CombatRules.NO_DEBUFF, field(cover, true), 7.5);
-            List<Stack> kit = new ArrayList<>(CombatRules.NO_DEBUFF.openingKit());
+            CombatEngine engine = duel(ArenaCombatRules.NO_DEBUFF, field(cover, true), 7.5);
+            List<Stack> kit = new ArrayList<>(ArenaCombatRules.NO_DEBUFF.openingKit());
             kit.set(0, new Stack(Item.BOW, 1));
             kit.set(35, new Stack(Item.ARROW, 5));
             assertTrue(engine.setKit(1, kit));
@@ -847,7 +847,7 @@ class CombatEngineTest {
     }
 
     @Test void movingPlayersCanLeadHealingAndTagPoliciesBlockMovementAndPearls() {
-        CombatEngine engine = duel(CombatRules.NO_DEBUFF, field(false, true), 12);
+        CombatEngine engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 12);
         engine.damage(0, 1, 10);
         for (int i = 0; i < 8; i++) {
             input(engine, 1, i, 0, -53, 1, true, false, i == 4, 5);
@@ -862,7 +862,7 @@ class CombatEngineTest {
             @Override public boolean contains(Vec3 feet) { return Math.abs(feet.x()) < 30; }
             @Override public boolean canEnter(int playerId, Vec3 feet) { return feet.x() < 2; }
         };
-        CombatEngine tagged = new CombatEngine(CombatRules.NO_DEBUFF, protection);
+        CombatEngine tagged = new CombatEngine(ArenaCombatRules.NO_DEBUFF, protection);
         tagged.join(1, ORIGIN, 0);
         input(tagged, 1, 0, 0, 0, 1, true, false, true, 1);
         tick(tagged, 16);
@@ -871,7 +871,7 @@ class CombatEngineTest {
     }
 
     @Test void detachingInputCancelsUseAndFiniteGrantsRequireSpace() {
-        CombatEngine engine = duel(CombatRules.NO_DEBUFF, field(false, true), 7);
+        CombatEngine engine = duel(ArenaCombatRules.NO_DEBUFF, field(false, true), 7);
         assertFalse(engine.grant(1, new Stack(Item.HEALING, 1)));
         assertTrue(engine.grant(1, new Stack(Item.PEARL, 3)));
         assertEquals(19, engine.snapshot(1).inventory().get(1).count());
@@ -886,7 +886,7 @@ class CombatEngineTest {
         assertEquals(Item.HEALING, engine.snapshot(1).inventory().get(5).item());
     }
 
-    private static CombatEngine duel(CombatRules rules, Arena field, double farX) {
+    private static CombatEngine duel(ArenaCombatRules rules, Arena field, double farX) {
         CombatEngine engine = new CombatEngine(rules, field);
         assertTrue(engine.join(1, ORIGIN, 0));
         assertTrue(engine.join(2, new Vec3(farX, 1, .5), 180));
