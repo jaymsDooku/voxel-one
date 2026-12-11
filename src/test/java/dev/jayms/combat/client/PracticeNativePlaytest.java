@@ -3,7 +3,7 @@ package dev.jayms.combat.client;
 import dev.jayms.combat.CombatEngine.Intent;
 import dev.jayms.combat.CombatEngine.Item;
 import dev.jayms.combat.CombatEngine.Vec3;
-import dev.jayms.combat.CombatRules;
+import dev.jayms.combat.ArenaCombatRules;
 import dev.jayms.combat.practice.PracticeClient;
 import dev.jayms.combat.practice.PracticeMatch.*;
 import dev.jayms.combat.practice.PracticeServer;
@@ -234,7 +234,7 @@ public final class PracticeNativePlaytest {
 
     private static boolean sprintImpulse(Fighter fighter) {
         // A stronger hit during hurt protection can apply the sprint bonus on its own.
-        return fighter.impulseTick() > fighter.hurtTick() || fighter.impulseY() > (float) CombatRules.NO_DEBUFF.lift();
+        return fighter.impulseTick() > fighter.hurtTick() || fighter.impulseY() > (float) ArenaCombatRules.NO_DEBUFF.lift();
     }
 
     static void screenshot(Path destination, int width, int height) throws Exception {

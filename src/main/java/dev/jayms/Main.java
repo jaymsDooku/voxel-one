@@ -1858,11 +1858,27 @@ public class Main {
             return;
         }
         int gameOption = Arrays.asList(args).indexOf("--game");
-        if (gameOption >= 0 && gameOption + 1 < args.length && args[gameOption + 1].equals("practice")) {
-            var practiceArgs = new ArrayList<>(Arrays.asList(args));
-            practiceArgs.subList(gameOption, gameOption + 2).clear();
-            dev.jayms.combat.client.PracticeGame.launch(practiceArgs.toArray(String[]::new));
-            return;
+        if (gameOption >= 0 && gameOption + 1 < args.length) {
+            switch (args[gameOption + 1]) {
+                case "potpvp" -> {
+                    var practiceArgs = new ArrayList<>(Arrays.asList(args));
+                    practiceArgs.subList(gameOption, gameOption + 2).clear();
+                    dev.jayms.combat.client.PracticeGame.launch(practiceArgs.toArray(String[]::new));
+                    return;
+                }
+                case "practice" -> {
+                    dev.jayms.combat.duel.PracticeApp.main(args);
+                    return;
+                }
+                case "hcf" -> {
+                    dev.jayms.combat.hcf.HcfApp.main(args);
+                    return;
+                }
+                case "battle" -> {
+                    dev.jayms.battle.BattleApp.main(args);
+                    return;
+                }
+            }
         }
         if (java.util.Arrays.asList(args).contains("--asset-manager")) {
             dev.jayms.assets.AssetManagerServer.open(Controls.directory());
@@ -1937,11 +1953,15 @@ public class Main {
                     do {
                         game.network = LoginDialog.open(host, port, pin, gameExplicit || engineWorkspace, explicitPort != null);
                         if (LoginDialog.musicSelected) new dev.jayms.music.MusicVisualizer().run(null);
-                        if (LoginDialog.practiceSelected) {
+                        if (LoginDialog.potPvpSelected) {
                             dev.jayms.combat.client.PracticeGame.launch(new String[]{"--offline"});
                             return;
                         }
-                    } while (LoginDialog.musicSelected);
+                        if (LoginDialog.practiceSelected) dev.jayms.combat.duel.PracticeApp.main(new String[0]);
+                        if (LoginDialog.hcfSelected) dev.jayms.combat.hcf.HcfApp.main(new String[0]);
+                        if (LoginDialog.battleSelected) dev.jayms.battle.BattleApp.main(new String[]{"--game", "battle"});
+                    } while (LoginDialog.musicSelected || LoginDialog.practiceSelected
+                            || LoginDialog.hcfSelected || LoginDialog.battleSelected);
                 } catch (java.util.concurrent.CancellationException e) {
                     return;
                 } catch (java.util.concurrent.ExecutionException e) {
