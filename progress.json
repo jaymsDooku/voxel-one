@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-11T11:47:31+00:00",
+  "updatedAt": "2026-12-11T11:58:14+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5384,10 +5384,21 @@
       "id": "consolidate-duplicate-code",
       "title": "Consolidate duplicated code",
       "description": "Scanned repository source and identified shared movement rules, lighting atlas calculations and road playtest workflows.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Consolidation pull request",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/126"
+        },
+        {
+          "kind": "link",
+          "label": "Linux and Windows CI",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/48777755928"
+        }
+      ],
       "status": "in_progress",
-      "note": "Scanned repository source and identified shared movement rules, lighting atlas calculations and road playtest workflows.",
-      "updatedAt": "2026-12-11T11:47:31+00:00"
+      "note": "Published PR 126 for independent review. Verified 103 JavaScript tests, 1,080 comparison frames, Mesa texture readback, and all 40 road launch configurations. Native road and parcel tests reproduce the same Roads menu failure on master.",
+      "updatedAt": "2026-12-11T11:58:14+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
