@@ -8,31 +8,31 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Interpolates confirmed flights and stops at the confirmed block impact. */
-final class PracticeArrowTimeline {
+/** Interpolates between confirmed projectile positions without predicting past impact. */
+final class PracticeProjectileTimeline {
     private static final long TICK_NANOS = 50_000_000;
 
-    record Arrow(float x, float y, float z, float vx, float vy, float vz, boolean critical, boolean embedded,
-                 boolean explosive, float blastProgress) {}
+    record Projectile(long id, Item item, float x, float y, float z, float vx, float vy, float vz,
+                      boolean critical, boolean embedded, float blastProgress) {}
 
     private record Flight(Missile before, Missile after, long blastTick) {
-        Arrow at(float fraction, long tick) {
+        Projectile at(float fraction, long tick) {
             var to = after;
             var from = before;
             if (to.blast()) {
                 float progress = Math.min(1, (tick - blastTick + fraction) / CombatEngine.ARROW_BLAST_TICKS);
-                return new Arrow(to.x(), to.y(), to.z(), 0, 0, 0, false, true, true, progress);
+                return new Projectile(to.id(), to.item(), to.x(), to.y(), to.z(), 0, 0, 0, false, true, progress);
             }
             float vx = to.vx(), vy = to.vy(), vz = to.vz();
             // Older servers report only positions. They can still show the observed direction of flight.
             if (vx == 0 && vy == 0 && vz == 0) {
                 vx = to.x() - from.x(); vy = to.y() - from.y(); vz = to.z() - from.z();
             }
-            return new Arrow(
+            return new Projectile(to.id(), to.item(),
                     from.x() + (to.x() - from.x()) * fraction,
                     from.y() + (to.y() - from.y()) * fraction,
                     from.z() + (to.z() - from.z()) * fraction,
-                    vx, vy, vz, to.critical(), to.embedded(), to.item() == Item.EXPLOSIVE_ARROW, -1);
+                    vx, vy, vz, to.critical(), to.embedded(), -1);
         }
     }
 
@@ -44,7 +44,6 @@ final class PracticeArrowTimeline {
         boolean adjacent = snapshotTick == tick + 1;
         Map<Long, Flight> next = new HashMap<>();
         for (var missile : missiles) {
-            if (!missile.item().isArrow()) continue;
             Flight previous = active.get(missile.id());
             long blastTick = missile.blast() && previous != null && previous.after().blast()
                     ? previous.blastTick() : snapshotTick;
@@ -56,7 +55,7 @@ final class PracticeArrowTimeline {
         receivedAt = now;
     }
 
-    List<Arrow> sample(long now) {
+    List<Projectile> sample(long now) {
         float fraction = Math.max(0, Math.min(1, (now - receivedAt) / (float) TICK_NANOS));
         return active.isEmpty() ? List.of() : active.values().stream().map(flight -> flight.at(fraction, tick)).toList();
     }
