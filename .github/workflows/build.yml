@@ -15,17 +15,11 @@ jobs:
   build:
     strategy:
       matrix:
-        # The release publisher on master needs packages for both Mac architectures.
-        include: >-
-          ${{ fromJSON(
-            github.ref == 'refs/heads/master' && github.event_name != 'pull_request' &&
-            '[{"os":"ubuntu-latest","platform":"linux"},
-              {"os":"windows-latest","platform":"windows"},
-              {"os":"macos-15-intel","platform":"mac-intel"},
-              {"os":"macos-latest","platform":"mac-arm"}]' ||
-            '[{"os":"ubuntu-latest","platform":"linux"},
-              {"os":"windows-latest","platform":"windows"}]'
-          ) }}
+        include:
+          - os: ubuntu-latest
+            platform: linux
+          - os: windows-latest
+            platform: windows
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -67,7 +61,7 @@ jobs:
           pattern: voxel-one-release-*
           merge-multiple: true
           path: target/release
-      - run: python3 deploy/package_release.py assemble
+      - run: python3 deploy/package_release.py assemble --platforms linux windows
       - name: Publish verified update
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,7 +80,7 @@ jobs:
               exit 0
             fi
           else
-            printf 'Automatically built and tested for Windows, Linux, and both Mac architectures.\n\nCommit: %s\n\nDownload the ZIP for your desktop, extract it, and use the included launcher for automatic updates. Requires Java 17+ and OpenGL 3.3.\n' "$GITHUB_SHA" > target/release-notes.md
+            printf 'Automatically built and tested for Windows and Linux.\n\nCommit: %s\n\nDownload the ZIP for your desktop, extract it, and use the included launcher for automatic updates. Requires Java 17+ and OpenGL 3.3.\n' "$GITHUB_SHA" > target/release-notes.md
             gh release create "$RELEASE_TAG" --draft --target "$GITHUB_SHA" --title "Voxel One playtest ${GITHUB_SHA:0:7}" --notes-file target/release-notes.md
           fi
           gh release upload "$RELEASE_TAG" target/release/*.jar target/release/*.zip target/release/update.properties --clobber
