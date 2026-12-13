@@ -1090,19 +1090,18 @@ public final class PracticeGame {
         float x = (width - 540) / 2f, y = height - 74;
         for (int i = 0; i < 9; i++)
             drawSlot(ui, view.inventory().get(i), hotbarLabels[i], x + i * 60, y, i == slot, false);
+        ui.rectangle(x, y - 30, 540, 29, .031f, .05f, .065f, .40f);
         if (view.kit().rules().knockbackOnly()) {
             String summary = String.format(Locale.ROOT, "HITS %d   BEST COMBO %d   H %.2f   V %+.2f  BLOCKS/TICK",
                     actor.hits(), actor.combo(), Math.hypot(actor.vx(), actor.vz()), actor.vy());
-            ui.rectangle(x, y - 30, 540, 29, .031f, .05f, .065f, .92f);
-            ui.text(summary, x + 9, y - 20, Math.min(1.1f, 522f / ui.textWidth(summary, 1f)));
+            drawHudSummary(ui, summary, x + 9, y - 20, Math.min(1.1f, 522f / ui.textWidth(summary, 1f)));
             return;
         }
         String summary = String.format(Locale.ROOT, "FOOD %d   HITS %d   COMBO %d   POTS %d / %d",
                 view.food(), actor.hits(), actor.combo(), actor.used(), actor.remaining());
-        ui.rectangle(x, y - 30, 540, 29, .031f, .05f, .065f, .92f);
         drawHealthHearts(ui, x + 9, y - 25, actor.health());
         float summaryScale = Math.min(1.15f, 307f / Math.max(1, ui.textWidth(summary, 1f)));
-        ui.text(summary, x + 224, y - 20, summaryScale);
+        drawHudSummary(ui, summary, x + 224, y - 20, summaryScale);
         int armor = view.durability().stream().mapToInt(Integer::intValue).sum();
         Stack selected = view.inventory().get(slot);
         String held = itemDescription(selected);
@@ -1124,6 +1123,11 @@ public final class PracticeGame {
                 ui.text(result, x, y - 54 - view.fighters().indexOf(fighter) * 19, 1.1f);
             }
         }
+    }
+
+    private static void drawHudSummary(Overlay ui, String text, float x, float y, float scale) {
+        ui.text(text, x + 1, y + 1, scale, .05f, .07f, .09f, .9f);
+        ui.text(text, x, y, scale);
     }
 
     private static final String[] HEART = {
