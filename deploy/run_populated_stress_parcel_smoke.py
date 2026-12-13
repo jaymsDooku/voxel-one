@@ -19,7 +19,8 @@ for folder in (runtime, home, classes):
 jars = sorted(Path('/home/debian/.m2/repository').rglob('*.jar'))
 cp = os.pathsep.join([str(root/'target/classes'), str(classes)] +
                     [str(p) for p in jars if 'natives-windows' not in p.name and 'natives-macos' not in p.name])
-subprocess.run(['javac', '-cp', cp, '-d', str(classes), 'deploy/PopulatedStressParcelSmoke.java'], check=True)
+subprocess.run(['javac', '-cp', cp, '-d', str(classes),
+                'deploy/ParcelWorkflowSmoke.java', 'deploy/PopulatedStressParcelSmoke.java'], check=True)
 env = dict(os.environ, LIBGL_ALWAYS_SOFTWARE='1', MESA_SHADER_CACHE_DISABLE='true',
            TMPDIR=str(runtime), XDG_CACHE_HOME=str(home/'cache'))
 env.pop('WAYLAND_DISPLAY', None)
