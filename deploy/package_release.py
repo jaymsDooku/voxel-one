@@ -60,7 +60,7 @@ def assemble(args):
     out = Path(args.output)
     entries = []
     revision = None
-    for platform in PLATFORMS:
+    for platform in args.platforms:
         props = dict(line.split('=', 1) for line in (out / f'{platform}.properties').read_text().splitlines() if line and not line.startswith('#'))
         if props['format'] != '1' or (revision is not None and props['revision'] != revision):
             raise ValueError('Build revisions do not agree')
@@ -82,6 +82,7 @@ if __name__ == '__main__':
     b.add_argument('--tag', required=True)
     b.add_argument('--output', default='target/release')
     a = commands.add_parser('assemble')
+    a.add_argument('--platforms', nargs='+', choices=PLATFORMS, default=PLATFORMS)
     a.add_argument('--output', default='target/release')
     args = parser.parse_args()
     (build if args.command == 'build' else assemble)(args)

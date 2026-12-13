@@ -73,25 +73,41 @@ export class GroundMission{
    if(body!==this.player&&this.enemies.some(e=>e!==body&&e.state!=='defeated'&&Math.abs(e.y-body.y)<2&&Math.hypot(e.x-x,e.z-z)<.9&&Math.hypot(e.x-x,e.z-z)<Math.hypot(e.x-body.x,e.z-body.z)-1e-6))break;
    if(!w.blocked(x,body.y,z,radius,height)){body[axis]=n;}else if(step&&body.grounded&&!w.blocked(x,body.y+this.rules.step,z,radius,height)&&!w.blocked(body.x,body.y+this.rules.step,body.z,radius,height)){body.y+=this.rules.step;body[axis]=n;}else break;}}}
  vertical(body,dt){const radius=body.radius||.32,height=body.height||1.8;body.vy=(body.vy||0)-this.rules.gravity*dt;const dy=body.vy*dt,parts=Math.max(1,Math.ceil(Math.abs(dy)/.1));body.grounded=false;let impact=0;for(let i=0;i<parts;i++){if(this.world.blocked(body.x,body.y+dy/parts,body.z,radius,height)){body.grounded=dy<0;if(body.grounded)impact=-body.vy;body.vy=0;break;}body.y+=dy/parts;}return impact;}
+ applyPlayerInput(dt,input){
+  const p=this.player;
+  if(p.reload){
+   p.reload=Math.max(0,p.reload-dt);
+   if(!p.reload)p.ammo=this.rules.magazine;
+  }
+  if(input.reload)this.reload();
+  if(input.fire)this.fire();
+
+  const forward=input.forward||0, side=input.side||0;
+  const magnitude=Math.max(1,Math.hypot(forward,side));
+  const speed=input.sprint?this.rules.sprint:this.rules.speed;
+  p.yaw+=(input.turn||0)*dt*1.8;
+  p.pitch=clamp(p.pitch+(input.pitchTurn||0)*dt*1.8,-1.45,1.45);
+  this.move(p,
+   (Math.sin(p.yaw)*forward+Math.cos(p.yaw)*side)/magnitude*speed*dt,
+   (Math.cos(p.yaw)*forward-Math.sin(p.yaw)*side)/magnitude*speed*dt);
+  if((input.jump||p.jumpQueued)&&p.grounded){
+   p.jumpQueued=false;
+   p.vy=this.rules.jump;
+   p.grounded=false;
+  }
+  return this.vertical(p,dt);
+ }
  roam(dt,input){
   const t=clamp(dt,0,.1),p=this.player;
   this.previous={...p};this.elapsed+=t;
   for(const e of this.enemies)if(e.state==='defeated')e.fade=Math.max(0,e.fade-t);
   for(const key of ['cooldown','hit','damage'])p[key]=Math.max(0,p[key]-t);
   this.trails=this.trails.filter(trail=>(trail.life-=t)>0);
-  if(p.reload){p.reload=Math.max(0,p.reload-t);if(!p.reload)p.ammo=this.rules.magazine;}
-  if(input.reload)this.reload();if(input.fire)this.fire();
-  const forward=input.forward||0,side=input.side||0,n=Math.max(1,Math.hypot(forward,side)),speed=input.sprint?this.rules.sprint:this.rules.speed;
-  p.yaw+=(input.turn||0)*t*1.8;p.pitch=clamp(p.pitch+(input.pitchTurn||0)*t*1.8,-1.45,1.45);
-  this.move(p,(Math.sin(p.yaw)*forward+Math.cos(p.yaw)*side)/n*speed*t,(Math.cos(p.yaw)*forward-Math.sin(p.yaw)*side)/n*speed*t);
-  if((input.jump||p.jumpQueued)&&p.grounded){p.jumpQueued=false;p.vy=this.rules.jump;p.grounded=false;}
-  this.vertical(p,t);this.accumulator=0;
+  this.applyPlayerInput(t,input);this.accumulator=0;
  }
  update(dt,input={}){if(this.status==='complete'){this.roam(dt,input);return;}if(this.status!=='active')return;this.accumulator+=clamp(dt,0,.1);let count=0;while(this.accumulator>=1/60&&count++<6){this.previous={...this.player};this.step(1/60,input);this.accumulator-=1/60;if(this.status!=='active')break;}return this.accumulator*60;}
- step(dt,input){this.tick++;this.elapsed+=dt;const p=this.player,w=this.world;for(const k of ['cooldown','immune','damage','hit'])p[k]=Math.max(0,p[k]-dt);if(p.reload){p.reload=Math.max(0,p.reload-dt);if(!p.reload)p.ammo=this.rules.magazine;}if(input.reload)this.reload();if(input.fire)this.fire();
-  const forward=input.forward||0,side=input.side||0,n=Math.max(1,Math.hypot(forward,side)),speed=input.sprint?this.rules.sprint:this.rules.speed;p.yaw+=(input.turn||0)*dt*1.8;p.pitch=clamp(p.pitch+(input.pitchTurn||0)*dt*1.8,-1.45,1.45);
-  this.move(p,(Math.sin(p.yaw)*forward+Math.cos(p.yaw)*side)/n*speed*dt,(Math.cos(p.yaw)*forward-Math.sin(p.yaw)*side)/n*speed*dt);
-  if((input.jump||p.jumpQueued)&&p.grounded){p.jumpQueued=false;p.vy=this.rules.jump;p.grounded=false;}const impact=this.vertical(p,dt);if(impact>this.rules.fallSafeSpeed)this.damage((impact-this.rules.fallSafeSpeed)*this.rules.fallDamageScale);
+ step(dt,input){this.tick++;this.elapsed+=dt;const p=this.player,w=this.world;for(const k of ['cooldown','immune','damage','hit'])p[k]=Math.max(0,p[k]-dt);
+  const impact=this.applyPlayerInput(dt,input);if(impact>this.rules.fallSafeSpeed)this.damage((impact-this.rules.fallSafeSpeed)*this.rules.fallDamageScale);
   if(p.y<1||['acid','vent','radiation-crystal'].includes(w.material(p.x,p.y-.08,p.z)))this.damage(100);
   this.trails=this.trails.filter(t=>(t.life-=dt)>0);this.pickups=this.pickups.filter(e=>{if(Math.hypot(e.x-p.x,e.z-p.z)<1.3){if(e.kind==='health')p.health=Math.min(this.rules.health,p.health+30);else p.ammo=Math.min(this.rules.magazine,p.ammo+4);this.events.push('pickup');return false;}return true;});
   if(this.status!=='active')return;

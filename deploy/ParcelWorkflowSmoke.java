@@ -88,6 +88,10 @@ public class ParcelWorkflowSmoke {
         require(!tools.roadMenu && tools.roadType==type && tools.tool==4,"Choice starts road guide");
     }
     public static void main(String[] args) throws Exception {
+        run(args, "F11");
+    }
+
+    static void run(String[] args, String workspaceExitKey) throws Exception {
         out=Path.of(args[0]); Files.createDirectories(out);
         set("offlineSave",out.resolve("synthetic-world.dat"));
         set("gameConfig",new GameConfig(true,false,1200,10));
@@ -156,7 +160,9 @@ public class ParcelWorkflowSmoke {
                 var workspaceSave=CitySimulation.load(CitySaves.sidecar(out.resolve("synthetic-world.dat"),".city"));
                 require(workspaceSave.zones().stream().filter(z->z.id()==zoneId).findFirst().orElseThrow().equals(beforeEditor),"Save while workspace open preserves parcels");
                 capture="parcel-editor-isolation.png";x("getwindowfocus");
-                x("key","F11");require(!workspace.open,"F11 returns to city");x("getwindowfocus");
+                x("key", workspaceExitKey);
+                require(!workspace.open, workspaceExitKey + " returns to city");
+                x("getwindowfocus");
                 require(tools.parcelAlgorithm==beforeAlgorithm&&tools.tool==beforeTool,"Workspace return retains zoning choice");
                 require(city().elapsed()>pausedTime,"City clock resumes after workspace return");
                 capture="parcel-editor-return.png";x("getwindowfocus");

@@ -6,7 +6,6 @@ import java.util.*;
 
 /** One metric per chart so dollars, counts and percentages never share a misleading scale. */
 final class SessionMetricTrends {
-    public boolean open;
     private int domain, entity, metric;
     private static final String[] DOMAINS = {"Population", "Companies", "Government", "Workplaces"};
     private List<String> entities = List.of(), metrics = List.of();

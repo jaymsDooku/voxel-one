@@ -6,7 +6,7 @@ import org.joml.Vector3f;
 public final class VehicleForces {
     public static final class Wheel {
         public float radius=.4f, restLength=.6f, stiffness=18000, damping=1800;
-        public float angularSpeed, rotation, previousCompression;
+        public float angularSpeed, rotation;
         public Vector3f force(float groundDistance,float verticalSpeed,float forwardSpeed,
                 float driveTorque,float brakeTorque,float friction,float normalLoad,float dt) {
             if(dt<=0||radius<=0) return new Vector3f();
@@ -18,7 +18,7 @@ public final class VehicleForces {
             float traction=Math.max(-limit,Math.min(limit,slip*1200));
             float inertia=12*radius*radius;
             angularSpeed+=(driveTorque-traction*radius-Math.signum(angularSpeed)*Math.min(brakeTorque,Math.abs(angularSpeed)*inertia/dt))*dt/inertia;
-            rotation+=angularSpeed*dt;previousCompression=compression;
+            rotation+=angularSpeed*dt;
             return compression>0?new Vector3f(traction,support,0):new Vector3f();
         }
     }

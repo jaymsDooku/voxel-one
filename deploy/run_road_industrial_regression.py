@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run preserved base native harnesses using fresh synthetic profiles and cached dependencies."""
-import argparse,os,subprocess,shutil,json
+import argparse,os,subprocess,shutil
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--display',required=True);p.add_argument('--scenario',choices=('cheat','industrial'),required=True);a=p.parse_args()
 if a.display!=os.environ.get('DISPLAY'):raise SystemExit('Use inherited assigned DISPLAY')

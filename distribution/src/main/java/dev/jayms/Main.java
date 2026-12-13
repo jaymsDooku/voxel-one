@@ -668,7 +668,6 @@ public class Main {
                                 return;
                             }
                             if (button == GLFW_MOUSE_BUTTON_LEFT) {
-                                int[] size = window.getSize();
                                 mayorDashboard.click(
                                         (float)(mouseX/dashboardScale),
                                         (float)(mouseY/dashboardScale),
@@ -1465,7 +1464,6 @@ public class Main {
         }
         if(network!=null&&network.serverProtocol<30&&network.connected()&&city().config().city())mayorDashboard.history.observe(city());
         if(mayorDashboard.open) {
-            int[] size=window.getSize();
             mayorDashboard.trends.hover((float)(mouseX/dashboardScale),(float)(mouseY/dashboardScale));
             mayorDashboard.trends.update(city(),local!=null&&local.city!=null?local.city.history:null,network);
         }

@@ -710,10 +710,6 @@ public final class CityEconomy {
         }
     }
 
-    public void meal(int building, double amount) {
-        meal(building, 1, amount);
-    }
-
     public void meal(int building, int portions, double amount) {
         var p = property(building);
         if (p != null && p.operator != 0) {
@@ -1170,19 +1166,6 @@ public final class CityEconomy {
         if (project.reserved()) return true;
         for (var a : project.materials()) purchase(plot.developer(), a.material(), a.units());
         return resources.reserve(plot);
-    }
-
-    public boolean delivery(int mine, int shop) {
-        var m = property(mine);
-        var s = property(shop);
-        if (m == null || s == null || m.operator == 0 || s.operator == 0) return false;
-        return trade(
-                COMPANY,
-                m.operator,
-                COMPANY,
-                s.operator,
-                resources.catalog.output(company(m.operator).kind),
-                CityMaterials.UNIT);
     }
 
     public State state() {
