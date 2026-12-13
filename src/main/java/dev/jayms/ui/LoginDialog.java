@@ -2,6 +2,7 @@ package dev.jayms.ui;
 
 import dev.jayms.net.MultiplayerClient;
 import dev.jayms.GameIdentity;
+import dev.jayms.combat.practice.PracticeMatch.Kit;
 import dev.jayms.net.SecureTransport;
 
 import java.awt.*;
@@ -18,7 +19,7 @@ import javax.swing.*;
 public final class LoginDialog {
     public static volatile boolean citySelected = false;
     public static volatile boolean musicSelected = false;
-    public static volatile boolean potPvpSelected = false;
+    public static volatile Kit practiceKit;
     public static volatile boolean practiceSelected = false;
     public static volatile boolean hcfSelected = false;
     public static volatile boolean battleSelected = false;
@@ -31,7 +32,7 @@ public final class LoginDialog {
     public static MultiplayerClient open(String initialHost, int initialPort, String explicitPin,
             boolean gameExplicit, boolean portExplicit) throws Exception {
         musicSelected = false;
-        potPvpSelected = false;
+        practiceKit = null;
         practiceSelected = false;
         hcfSelected = false;
         battleSelected = false;
@@ -131,14 +132,16 @@ public final class LoginDialog {
         buttons.add(register);
         buttons.add(offline);
         if (!gameExplicit) {
-            JButton practice = new JButton("PotPvP Practice");
-            practice.addActionListener(e -> {
-                potPvpSelected = true;
-                musicSelected = false;
-                result.complete(null);
-                frame.dispose();
-            });
-            buttons.add(practice);
+            for (Kit kit : new Kit[]{Kit.NO_DEBUFF, Kit.KNOCKBACK_LAB}) {
+                JButton practice = new JButton(kit == Kit.NO_DEBUFF ? "PotPvP Practice" : kit.title());
+                practice.addActionListener(e -> {
+                    practiceKit = kit;
+                    musicSelected = false;
+                    result.complete(null);
+                    frame.dispose();
+                });
+                buttons.add(practice);
+            }
         }
         c.gridx = 0;
         c.gridy = 6;
