@@ -1,6 +1,6 @@
 # HCF / PotPvP combat foundation (1A)
 
-The new `dev.jayms.combat` package is a Java 17 service for an explicitly opted-in session. It does not change Player, Main, City, Sandbox, save formats or public networking. The public contract, all initial values, tick ordering and edge-case semantics are in [`package-info.java`](../src/main/java/dev/jayms/combat/package-info.java).
+The new `dev.jayms.combat` package is a Java 17 service for an explicitly opted-in session. It does not change Player, Main, City, Sandbox, save formats or public networking. The public contract, all initial values, tick ordering and edge-case semantics are in [`package-info.java`](../voxel-sandbox/src/main/java/dev/jayms/combat/package-info.java).
 
 ## Implementation plan and handoff
 
@@ -44,8 +44,8 @@ Commands run in the assigned Linux feature worktree with OpenJDK 17.0.21, Maven 
 ```sh
 JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH mvn --batch-mode -q -Dmaven.repo.local=target/maven-cache -Dtest=CombatSimulationTest,CombatBoundaryTest test
 JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 PATH=/usr/lib/jvm/java-17-openjdk-amd64/bin:$PATH timeout --kill-after=5s 900s mvn --batch-mode -q -Dmaven.repo.local=target/maven-cache -DargLine="-Djava.io.tmpdir=$PWD/target/tmp" -Dsurefire.reportNameSuffix=combat1a-complete verify
-/usr/lib/jvm/java-17-openjdk-amd64/bin/java -m jdk.compiler/com.sun.tools.javac.Main --release 17 -d .tmp/combat/standalone src/main/java/dev/jayms/combat/*.java
-/usr/lib/jvm/java-17-openjdk-amd64/bin/java -m jdk.javadoc/jdk.javadoc.internal.tool.Main -quiet -Xdoclint:all -d .tmp/combat/javadoc src/main/java/dev/jayms/combat/*.java
+/usr/lib/jvm/java-17-openjdk-amd64/bin/java -m jdk.compiler/com.sun.tools.javac.Main --release 17 -d .tmp/combat/standalone voxel-sandbox/src/main/java/dev/jayms/combat/*.java
+/usr/lib/jvm/java-17-openjdk-amd64/bin/java -m jdk.javadoc/jdk.javadoc.internal.tool.Main -quiet -Xdoclint:all -d .tmp/combat/javadoc voxel-sandbox/src/main/java/dev/jayms/combat/*.java
 /usr/lib/jvm/java-17-openjdk-amd64/bin/java -Djava.awt.headless=true -cp target/test-classes:target/classes dev.jayms.combat.CombatFoundationPlaytest dashboard/evidence/hcf-combat-1a-playtest.png
 ```
 

@@ -11,7 +11,11 @@ if head!=a.expected_head:raise SystemExit('Exact-source checkout mismatch')
 # Export fresh counts from this checkout; local evidence committed earlier is not a hosted result.
 suites=[]
 for name in ('MusicAnalysisTest','MusicLandscapeTest','MusicMp3Test','SandboxIdentityTest','ControlsTest','assets.AssetCatalogTest','assets.AssetManagerIntegrationTest'):
- report=ET.parse(root/('target/surefire-reports/TEST-dev.jayms.'+name+'.xml')).getroot()
+ filename = 'TEST-dev.jayms.' + name + '.xml'
+ reports = [path for directory in [root / 'target', *root.glob('voxel-*/target')]
+            if (path := directory / 'surefire-reports' / filename).is_file()]
+ if len(reports) != 1: raise SystemExit('Expected one exact-source test report for ' + name)
+ report = ET.parse(reports[0]).getroot()
  suites.append({'name':name,**{key:int(report.get(key,'0')) for key in ('tests','failures','errors','skipped')}})
 (root/'dashboard/evidence/landscape-hosted-units.json').write_text(json.dumps({'sourceHead':head,'suites':suites},indent=2)+'\n')
 if any(suite['failures'] or suite['errors'] for suite in suites):raise SystemExit('Exact-source unit qualification failed')

@@ -41,7 +41,7 @@ public class RoadTrafficSmoke {
                         float.class);
         travel.setAccessible(true);
         for (boolean mounted : new boolean[] {false, true}) {
-            var city = new CityTest().simulation(new CityTest.Ground());
+            var city = CityTestFixtures.simulation(new CityTestFixtures.Ground());
             var ids = city.ecs.query(CitySimulation.Position.class, CitySimulation.Household.class);
             for (int id : ids) {
                 var p = city.ecs.get(id, CitySimulation.Position.class);

@@ -34,7 +34,7 @@ public final class ResourceProgressionSmoke {
         glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
         long window=glfwCreateWindow(1280,900,"Voxel One resource progression playtest",0,0);
         check(window!=0,"Native window");glfwMakeContextCurrent(window);GL.createCapabilities();
-        var ground=new CityTest.Ground();
+        var ground=new CityTestFixtures.Ground();
         var config=new GameConfig(true,false,60,10);
         var seed=new CitySimulation(config,ground,ground.terrain,null);
         var factories=new ArrayList<CityFrame.Building>();

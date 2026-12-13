@@ -16,7 +16,7 @@ lib.lame_encode_buffer.argtypes = [c.c_void_p, c.POINTER(c.c_short), c.POINTER(c
 lib.lame_encode_flush.argtypes = [c.c_void_p, c.POINTER(c.c_ubyte), c.c_int]
 lib.lame_get_lametag_frame.argtypes = [c.c_void_p, c.POINTER(c.c_ubyte), c.c_size_t]
 lib.lame_get_lametag_frame.restype = c.c_size_t
-root = Path(__file__).resolve().parents[1] / 'src/test/resources/music'
+root = Path(__file__).resolve().parents[1] / 'voxel-core/src/test/resources/music'
 root.mkdir(parents=True, exist_ok=True)
 rate = 44100
 samples = (c.c_short * (rate * 6))()

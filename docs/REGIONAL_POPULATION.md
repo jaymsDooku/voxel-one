@@ -16,7 +16,7 @@ All limits are checked before settlement. Invalid groups, references, counts and
 
 ## Saves and network
 
-City format 11 (`0x4349543B`) stores groups, active residents, focus and the regional clock. Formats 1 through 10 load with an empty regional population. Writing a regional city to a pre-11 format is rejected rather than discarding its residents. Protocol 21 carries the same compact state and district commands. The client retains its established protocol 14/15 server fallback formats and cannot send district commands to those servers. Protocol 19, 20 and 21 peers require matching server versions. Existing format-10 paved roads retain their lane types; only format 11 appends regional state. Base-generated format-10 fixtures under `src/test/resources/city` cover empty and paved-road cities.
+City format 11 (`0x4349543B`) stores groups, active residents, focus and the regional clock. Formats 1 through 10 load with an empty regional population. Writing a regional city to a pre-11 format is rejected rather than discarding its residents. Protocol 21 carries the same compact state and district commands. The client retains its established protocol 14/15 server fallback formats and cannot send district commands to those servers. Protocol 19, 20 and 21 peers require matching server versions. Existing format-10 paved roads retain their lane types; only format 11 appends regional state. Base-generated format-10 fixtures under `voxel-city/src/test/resources/city` cover empty and paved-road cities.
 
 ## Reproduce checks
 

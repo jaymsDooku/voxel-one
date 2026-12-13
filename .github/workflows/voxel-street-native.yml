@@ -35,7 +35,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p target/tmp
-          mvn --batch-mode -q -Dmaven.repo.local=target/maven-cache -DargLine="-Djava.io.tmpdir=$PWD/target/tmp" -Dtest=MusicAnalysisTest,SandboxIdentityTest,ControlsTest test
+          mvn --batch-mode -q -Dmaven.repo.local=target/maven-cache -DargLine="-Djava.io.tmpdir=$PWD/target/tmp" -Dsurefire.failIfNoSpecifiedTests=false -Dtest=MusicAnalysisTest,SandboxIdentityTest,ControlsTest test
+          for suite in MusicAnalysisTest ControlsTest; do
+            test -s "voxel-core/target/surefire-reports/TEST-dev.jayms.$suite.xml"
+          done
+          test -s target/surefire-reports/TEST-dev.jayms.SandboxIdentityTest.xml
       - name: Exercise native workflows on disposable hosted display
         shell: bash
         run: |

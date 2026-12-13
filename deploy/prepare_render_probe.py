@@ -5,7 +5,7 @@ import argparse,subprocess,shutil
 p=argparse.ArgumentParser();p.add_argument('--phase',choices=['before','after'],required=True);a=p.parse_args();root=Path.cwd();out=root/'target'/('render-probe-'+a.phase);src=out/'src';classes=out/'classes';classes.mkdir(parents=True,exist_ok=True)
 jar=root/'target'/('streaming-baseline-client.jar' if a.phase=='before' else 'streaming-after-client.jar')
 def load(name):
- if a.phase=='after':return (root/'src/main/java'/name).read_text()
+ if a.phase=='after':return (root / ('distribution' if name == 'dev/jayms/Main.java' else 'voxel-core') / 'src/main/java' / name).read_text()
  overlay=root/'target/baseline-instrumented-src'/name
  return overlay.read_text() if overlay.exists() else subprocess.check_output(['git','show','4f8a09aca177062a50d0ab2b68e36735318bfb22:src/main/java/'+name],text=True)
 def wrap(s,signature,label):

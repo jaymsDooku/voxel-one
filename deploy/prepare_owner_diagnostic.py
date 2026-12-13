@@ -6,7 +6,7 @@ No environment, system-property, process-list or heap-content JFR events are ena
 from pathlib import Path
 import argparse,xml.etree.ElementTree as ET
 p=argparse.ArgumentParser();p.add_argument('--output',required=True);p.add_argument('--native-counters',action='store_true');a=p.parse_args();out=Path(a.output);src=out/'src';(src/'dev/jayms').mkdir(parents=True,exist_ok=True)
-s=Path('src/main/java/dev/jayms/OwnerTrace.java').read_text()
+s=Path('voxel-core/src/main/java/dev/jayms/OwnerTrace.java').read_text()
 s=s.replace('int depth,count,dropped;','int depth,count,dropped;final boolean[] host=new boolean[32];')
 s=s.replace('    private static long cpu(){','    private static volatile java.util.function.BooleanSupplier gate=()->false;\n    public static void setDiagnosticGate(java.util.function.BooleanSupplier value){gate=value;}\n    private static long cpu(){')
 i=s.index('    public static int begin(');j=s.index('    /** Own-thread kernel accounting',i)
@@ -42,7 +42,7 @@ if a.native_counters:
  s=s[:begin]+'for(int counter=0;counter<4;counter++)r[8+counter]=r[8+counter]<0||a[5+counter]<0?-1:r[8+counter]-a[5+counter];'+s[end:]
  s=s.replace('allocated_bytes,gc_ms,gc_count','allocation_unmeasured,gc_unmeasured,gc_count_unmeasured').replace('scheduler_wait_ns,cpu_throttled_count,cpu_throttled_us,cpu_steal_ticks,processor','minor_faults,major_faults,voluntary_switches,involuntary_switches,counter_reserved')
  (src/'dev/jayms/OwnerNativeCounters.java').write_text(Path('deploy/OwnerNativeCounters.java').read_text())
- world=Path('src/main/java/dev/jayms/World.java').read_text()
+ world=Path('voxel-core/src/main/java/dev/jayms/World.java').read_text()
  start=world.index(' throws Exception {',world.index('    public void streamAsync('))+len(' throws Exception {')
  end=world.index('    private void requestNear(',start)
  body=world[start:end];close=body.rfind('    }')

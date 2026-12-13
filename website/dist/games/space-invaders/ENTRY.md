@@ -31,9 +31,9 @@ thin, hazy and airless. Regenerate with:
 
 ```sh
 mkdir -p .tmp/reference
-javac -d .tmp/reference src/main/java/dev/jayms/net/atmosphere/AtmosphereConfig.java src/main/java/dev/jayms/render/AtmosphereReference.java deploy/atmosphere-reference/Generate.java
-java -cp .tmp/reference Generate > games/space-invaders/atmosphere-reference.json
-node --test games/space-invaders/*.test.mjs
+javac -d .tmp/reference voxel-core/src/main/java/dev/jayms/net/atmosphere/AtmosphereConfig.java voxel-core/src/main/java/dev/jayms/render/AtmosphereReference.java deploy/atmosphere-reference/Generate.java
+java -cp .tmp/reference Generate > voxel-space-invaders/web/atmosphere-reference.json
+node --test voxel-space-invaders/web/*.test.mjs
 ```
 
 The WebGL2 shader uses a fullscreen world pass, a coarse 32 × 16 RGBA8 spherical atlas refined to 128 × 64 by the bounded Worker and an

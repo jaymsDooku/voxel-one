@@ -20,7 +20,7 @@ classpath = os.pathsep.join(str(p) for p in (
     target / 'test-classes', target / 'classes',
     target / 'voxel-one-1.0-SNAPSHOT-client.jar'))
 subprocess.run(['javac', '-cp', classpath, '-d', str(target / 'test-classes'),
-                str(root / 'src/test/java/dev/jayms/CityProtocolMedia.java')], check=True)
+                str(root / 'distribution/src/test/java/dev/jayms/CityProtocolMedia.java')], check=True)
 with (target / 'city-xvfb.txt').open('w') as log:
     display = subprocess.Popen([str(server), ':191', '-screen', '0', '1280x900x24',
                                 '-xkbdir', str(target / 'xkb'), '-nolisten', 'unix',

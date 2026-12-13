@@ -2,13 +2,27 @@
 
 A Java/LWJGL voxel playground with seeded procedural biomes, a survival inventory, walking, jumping, flight, editable controls, and an authenticated multiplayer server. Requires Java 17+ and an OpenGL 3.3 desktop. Use a JDK on the server for first-run certificate generation.
 
+## Subprojects
+
+| Project | Source ownership |
+| --- | --- |
+| [voxel-core](https://github.com/jaymsDooku/voxel-one/tree/master/voxel-core/) | World generation, chunk streaming, rendering, audio and recording primitives, shared item and wire types, and voxel collision queries. |
+| [voxel-sandbox](https://github.com/jaymsDooku/voxel-one/tree/master/voxel-sandbox/) | First-person player, survival inventory and crafting, vehicles, PotPvP practice duels and HCF. |
+| [voxel-city](https://github.com/jaymsDooku/voxel-one/tree/master/voxel-city/) | City simulation, economy, markets, roads, transport, city tools and dashboards. The Voxel Street browser market is in `voxel-city/voxel-street`. |
+| [voxel-space-invaders](https://github.com/jaymsDooku/voxel-one/tree/master/voxel-space-invaders/) | The browser arcade campaign, orbital descent, terrain and ground chapters, including the alternate-Earth portal. |
+| [voxel-physics](https://github.com/jaymsDooku/voxel-one/tree/master/voxel-physics/) | Rigid bodies, vehicles, fluids, physics lab and the physical battle simulator. |
+
+The four Java projects compile separately. Each game module depends on core. The [desktop distribution](https://github.com/jaymsDooku/voxel-one/tree/master/distribution/) connects their existing entry points, shared saves, multiplayer and mobile gateway. It also packages the launcher and music visualizer. The Swift client remains in `ios/`.
+
+From the repository root, run `mvn verify` to test and package the desktop distribution in `target/`. For one Java project and its dependencies, run, for example, `mvn -pl voxel-city -am verify`. Run `npm --prefix voxel-space-invaders test` for the Invaders suite and `node --test voxel-city/voxel-street/market.test.mjs` for the browser market. To play Invaders locally, serve `voxel-space-invaders/web/` with a static HTTP server. The website builder publishes both games under their existing `games/` URLs.
+
 ## Space Invaders experimental orbital preview
 
-This is Milestone 1 for independent review. The original default-rollout goal remains open; [remaining acceptance work](games/space-invaders/ROLLOUT.md) tracks hardware, visual, compatibility and rollout gates.
+This is Milestone 1 for independent review. The original default-rollout goal remains open; [remaining acceptance work](voxel-space-invaders/web/ROLLOUT.md) tracks hardware, visual, compatibility and rollout gates.
 
 Ordinary play keeps its original eight-second level 2 entry and terrain rendering. Before Start, select **Experimental orbital descent preview (unqualified)** to try the twelve-second shared-planet sequence. Both the new Canvas path and WebGL2 are gated; the choice lasts only for this page visit. Canvas fallback within preview keeps its planet/profile and story handoff.
 
-Named desktop GPU and physical Safari iPhone qualification is pending. The 60 FPS desktop and stable 30 FPS iPhone targets are not established. See [entry documentation](games/space-invaders/ENTRY.md) and the [manual hardware test plan](dashboard/evidence/orbital-device-validation.md).
+Named desktop GPU and physical Safari iPhone qualification is pending. The 60 FPS desktop and stable 30 FPS iPhone targets are not established. See [entry documentation](voxel-space-invaders/web/ENTRY.md) and the [manual hardware test plan](dashboard/evidence/orbital-device-validation.md).
 
 ## Build and download
 
