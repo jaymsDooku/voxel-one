@@ -18,25 +18,6 @@ public final class IndustrialLogistics {
             new Mode("Modern train", 768, 12, IndustrialProgression.MODERN_TRAIN, IndustrialProgression.POWER, IndustrialProgression.STATION),
             new Mode("Advanced road freight", 384, 9, IndustrialProgression.ADVANCED_VEHICLE, IndustrialProgression.FUEL, 0));
 
-    public static Mode mode(CityMaterials stock, int ownerKind, int owner) {
-        Mode best = MODES.get(0);
-        if (!IndustrialProgression.enabled(stock.catalog)) return best;
-        int tier = IndustrialProgression.tier(stock);
-        for (var mode : MODES.subList(1, MODES.size())) {
-            int required = mode.vehicle() == IndustrialProgression.CART ? 2
-                    : mode.vehicle() == IndustrialProgression.FREIGHT_TRAIN ? 4
-                    : mode.vehicle() == IndustrialProgression.TRUCK ? 5
-                    : mode.vehicle() == IndustrialProgression.CAR ? 6
-                    : mode.vehicle() == IndustrialProgression.ELECTRIC_RAIL ? 7 : 8;
-            if (tier < required) continue;
-            if (stock.available(ownerKind, owner, mode.vehicle()) < CityMaterials.UNIT
-                    || mode.depot() != 0 && stock.available(ownerKind, owner, mode.depot()) < CityMaterials.UNIT
-                    || mode.energy() != 0 && stock.available(ownerKind, owner, mode.energy()) < CityMaterials.UNIT)
-                continue;
-            if (mode.range() > best.range() || mode.range() == best.range() && mode.speed() > best.speed()) best = mode;
-        }
-        return best;
-    }
     public static long energy(Mode mode, double distance, long units) {
         if (mode.energy() == 0 || distance <= LOCAL_RANGE) return 0;
         return Math.max(1, (long) Math.ceil(distance / 64 * units / 16));

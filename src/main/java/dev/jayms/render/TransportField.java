@@ -15,13 +15,11 @@ public final class TransportField {
     final short[] halfDistance;
     public final float[][] probes=new float[3][];
     public final int[][] probeSize=new int[3][3];
-    private int[] material;
-    private byte[] light;
     private static final int[][] DIRECTIONS={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1},
             {1,1,1},{-1,1,1},{1,1,-1},{-1,1,-1},{1,-1,1},{-1,-1,1},{1,-1,-1},{-1,-1,-1}};
     public TransportField(int width,int height,int length,int[] material,byte[] light){this(width,height,length,material,light,false);}
     public TransportField(int width,int height,int length,int[] material,byte[] light,boolean separateSky){
-        this.width=width;this.height=height;this.length=length;this.material=material;this.light=light;
+        this.width=width;this.height=height;this.length=length;
         int n=width*height*length;boolean[] solid=new boolean[n];radiance=new float[n*4];
         for(int i=0;i<n;i++){
             if((i&8191)==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
@@ -38,7 +36,6 @@ public final class TransportField {
         halfRadianceMips=new short[radianceMips.length][];
         for(int i=0;i<radianceMips.length;i++)halfRadianceMips[i]=half(radianceMips[i]);
         halfDistance=half(distance);for(int i=0;i<3;i++)halfProbes[i]=half(probes[i]);
-        this.material=null;this.light=null;
     }
     static short half(float value){
         int bits=Float.floatToRawIntBits(value),sign=bits>>>16&0x8000,e=(bits>>>23&255)-127,m=bits&0x7fffff;

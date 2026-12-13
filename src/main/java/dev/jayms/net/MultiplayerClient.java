@@ -357,7 +357,7 @@ public final class MultiplayerClient implements AutoCloseable {
                 } else if (type == Protocol.EDIT_RESULT) {
                     int request = in.readInt();
                     boolean accepted = in.readBoolean();
-                    var e = Protocol.Edit.read(in);
+                    Protocol.Edit.read(in); // Consume the echoed edit before the authoritative cell state.
                     var state = Protocol.CellState.read(in);
                     event =
                             () -> {

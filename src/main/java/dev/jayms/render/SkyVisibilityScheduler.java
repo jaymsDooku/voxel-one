@@ -152,7 +152,7 @@ public final class SkyVisibilityScheduler implements AutoCloseable {
     public long cachedBytes(){return bytes;}
     public SkyVisibilityScheduler(){}
     private void remove(ChunkPos p,Cached c){if(cache.remove(p,c)){cacheOrder.remove(c.installedGeneration,c);bytes-=4L*c.data.data.length;generation++;dirty=true;}}
-    private boolean current(World world,Cached c){return cache.get(c.ticket.column)==c&&c.valid(world);}
+
     private static boolean remoteUnloaded(World world,ChunkPos p,float x,float z) {
         return world.skyMembers(p).isEmpty()&&(Math.abs(p.chunkX()-Math.floorDiv((int)Math.floor(x),16))>6||Math.abs(p.chunkZ()-Math.floorDiv((int)Math.floor(z),16))>6);
     }

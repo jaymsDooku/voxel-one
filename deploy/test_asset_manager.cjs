@@ -1,6 +1,6 @@
 // Session URI arrives only on stdin; never log or persist it.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'/tmp/voxel-web-qa/node_modules/playwright');
-const assert=require('node:assert/strict'),fs=require('node:fs');
+const assert=require('node:assert/strict');
 (async()=>{let input='';for await(const chunk of process.stdin)input+=chunk;const url=input.trim();
 const browser=await chromium.launch({headless:true,chromiumSandbox:true});try{const page=await browser.newPage({viewport:{width:1400,height:1000}}),errors=[];page.on('pageerror',()=>errors.push('Browser script error'));
 await page.goto(url);await page.getByRole('heading',{name:'Flower pot',exact:true}).waitFor();assert.equal(new URL(page.url()).hash,'');const initialCount=await page.locator('.card').count();assert.equal(initialCount,2);await page.locator('#search').fill('skyscraper');await page.getByRole('button',{name:'Hudson Crown Tower',exact:false}).click();await page.getByRole('heading',{name:'Hudson Crown Tower',exact:true}).waitFor();await page.getByRole('button',{name:'Add to selected game'}).click();await page.locator('#status').filter({hasText:'Added to Voxel Sandbox'}).waitFor();await page.screenshot({path:'dashboard/evidence/asset-manager-skyscraper.png',fullPage:true});

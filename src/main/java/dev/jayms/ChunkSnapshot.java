@@ -14,14 +14,13 @@ public final class ChunkSnapshot extends Chunk {
     private final boolean empty,sealed,fractional;
     private int captured;
     private static final Face[] FACES=Face.values();
-    public final long revision;
 
     public ChunkSnapshot(World world,ChunkPos pos,Chunk chunk){this(world,pos,chunk,false);}
     public ChunkSnapshot(World world,ChunkPos pos,Chunk chunk,boolean sealed) {
         this(world,pos,chunk,sealed,false);
     }
     private ChunkSnapshot(World world,ChunkPos pos,Chunk chunk,boolean sealed,boolean deferred) {
-        this.sealed=sealed;root=chunk.snapshot();empty=chunk.isEmpty();fractional=chunk.hasFractional();revision=chunk.meshRevision();
+        this.sealed=sealed;root=chunk.snapshot();empty=chunk.isEmpty();fractional=chunk.hasFractional();
         for(Face face:FACES) {
             Chunk adjacent=world.getLoadedChunks().get(new ChunkPos(pos.chunkX()+face.dx(),pos.chunkY()+face.dy(),pos.chunkZ()+face.dz()));
             if(adjacent!=null)neighbors.put(new ChunkPos(face.dx(),face.dy(),face.dz()),adjacent.snapshot());

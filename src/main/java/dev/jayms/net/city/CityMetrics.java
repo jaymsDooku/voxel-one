@@ -90,13 +90,6 @@ public record CityMetrics(
                 + (blocked(c) ? 1 : 0);
     }
 
-    private static double median(List<CityFrame.Citizen> citizens) {
-        var a = citizens.stream().mapToDouble(CityFrame.Citizen::money).sorted().toArray();
-        return a.length == 0
-                ? 0
-                : a.length % 2 == 1 ? a[a.length / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
-    }
-
     private record Bin(int cohort, int count, int homes, int jobs, double hunger,
             double savings, int blocked) {}
 

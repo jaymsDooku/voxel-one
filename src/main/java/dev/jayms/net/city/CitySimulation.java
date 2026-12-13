@@ -1327,14 +1327,6 @@ public final class CitySimulation {
                 : new CityFrame.Building(id, p.zone(), p.type(), p.x(), p.y() - 1, p.z(), 2, 0);
     }
 
-    private int find(int type) {
-        return buildings.stream()
-                .filter(b -> b.type() == type && b.stock() > 0)
-                .mapToInt(CityFrame.Building::id)
-                .findFirst()
-                .orElse(0);
-    }
-
     private CityFrame.Building building(int id) {
         return buildings.stream().filter(b -> b.id() == id).findFirst().orElse(null);
     }
@@ -2830,10 +2822,6 @@ public final class CitySimulation {
                 + (type == 3
                         ? " zone created; farming families assess demand"
                         : " zone created; private developers assess demand");
-    }
-
-    private boolean fits(Polygon polygon, int x, int z) {
-        return fits(polygon, x, z, 0);
     }
 
     private boolean fits(Polygon polygon, int x, int z, int type) {

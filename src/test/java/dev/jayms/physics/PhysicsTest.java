@@ -3,7 +3,6 @@ package dev.jayms.physics;
 import dev.jayms.*;
 import dev.jayms.net.Blocks;
 import dev.jayms.net.Protocol;
-import dev.jayms.player.Player;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 import java.util.*;

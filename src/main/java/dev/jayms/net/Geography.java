@@ -1,9 +1,7 @@
 package dev.jayms.net;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Version 2 geography. The bounded drainage graph is immutable and sampled in world coordinates.
@@ -120,7 +118,6 @@ public final class Geography {
         // Soft watershed boundary: heights and fields blend before reaching the bounded graph edge.
         double pilot = 1 - curve((Math.max(Math.abs(x), Math.abs(z)) - 400) / 180.0);
         double hill = Math.exp(-Math.pow((Math.abs(x) - 210) / 85.0, 2));
-        double pass = 1 - .85 * Math.exp(-Math.pow((z - 160) / 45.0, 2));
         double valley = valleyMacro(x, z);
         double h = mix(broad(x, z), valley, pilot);
         double slopeX =

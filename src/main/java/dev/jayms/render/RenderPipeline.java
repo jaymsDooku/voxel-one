@@ -7,7 +7,6 @@ import dev.jayms.*;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.lwjgl.system.MemoryUtil;
 
 import java.nio.*;
 
@@ -138,7 +137,6 @@ public final class RenderPipeline implements AutoCloseable {
     private static boolean nearCovered(LightVolume v,float x,float z){return v!=null&&x-24>=v.x&&x+24<v.x+v.width&&z-24>=v.z&&z+24<v.z+v.length;}
     public long skyUploadPreemptions,obsoleteVolumes,reusedCurrentVolumes;
     private final LightingStores lightingStores=new LightingStores();
-    private long activeLightingBytes;
     public long lightingUploadBytes,lightingStoreAllocations,lightingStoreNanos;
     private Vector3f sun = new Vector3f(SUN);
     private float daylight = 1, ambient = 1;
@@ -360,7 +358,6 @@ public final class RenderPipeline implements AutoCloseable {
             activeRootBuffer=lightingUpload.separateRoots;volume=lightingUpload.volume;activeVolumeFence=desiredVolumeFence;if(activeVolumeFence!=null)lastVolumeLatency=System.nanoTime()-activeVolumeFence.created;hasIrradiance=volume!=null;
         }
         if(!lightingUpload.separateRoots){worldSky=lightingUpload.sky==null?null:lightingUpload.sky.data;activeSky=lightingUpload.sky;skyBufferOffset=lightingUpload.offset;}
-        activeLightingBytes=(long)lightingUpload.width*lightingUpload.height*lightingUpload.depth*4+(volume==null?0:volume.rgba.length+volume.fine.length*4L+transport.estimatedBytes());
         probes.invalidate();lightingUpload.close();lightingUpload=null;glActiveTexture(GL_TEXTURE0);
     }
 

@@ -3,7 +3,7 @@ package dev.jayms;
 import dev.jayms.net.Terrain;
 
 public final class ChunkGenerator {
-    public static final int AIR = 0, GRASS = 1, DIRT = 2, STONE = 3;
+    public static final int AIR = 0, STONE = 3;
 
     public static Chunk generate(ChunkPos p) {
         return generate(p, new Terrain(Terrain.DEFAULT_SEED));
@@ -22,16 +22,6 @@ public final class ChunkGenerator {
                 }
         }
         c.terrainPosition=p;c.terrainSeed=terrain.seed;c.terrainVersion=terrain.version;c.terrainGrid=terrain.stressGrid();c.terrainEquivalent=true;
-        return c;
-    }
-
-    public static Chunk createExampleChunk() {
-        return generate(new ChunkPos(0, 0, 0));
-    }
-
-    public static Chunk createDebugChunk() {
-        Chunk c = new Chunk();
-        c.setBlock(2, 2, 2, GRASS);
         return c;
     }
 

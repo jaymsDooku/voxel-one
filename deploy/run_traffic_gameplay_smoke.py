@@ -3,7 +3,7 @@ All state and private output stay in this worktree's target/. Only sanitized cap
 and a small assertion report are copied to dashboard/evidence/ after successful checks.
 """
 from pathlib import Path
-import os, subprocess, time, shutil, argparse, re
+import os, subprocess, shutil, argparse, re
 parser = argparse.ArgumentParser()
 parser.add_argument('--artifact-prefix', default='')
 parser.add_argument('--display', required=True)

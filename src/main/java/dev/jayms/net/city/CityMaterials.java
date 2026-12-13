@@ -169,10 +169,6 @@ public final class CityMaterials {
         return kind == TOOLS ? 16 : kind == LIGHTING ? 32 : 512;
     }
 
-    public static double price(int material) {
-        return ProductionCatalog.cityGame().price(material);
-    }
-
     public long available(int kind, int owner, int material) {
         return stocks.getOrDefault(new Key(kind, owner, material), 0L);
     }
