@@ -305,7 +305,7 @@ public final class FactionMatch implements ArenaMatch {
                 List.copyOf(fighters), self == null ? List.of() : self.inventory(), self == null ? 0 : self.food(),
                 self == null ? 0 : self.pearlCooldownTicks(), self == null ? Map.of() : self.effects(),
                 self == null ? List.of() : self.durability(), missiles, seat == null ? -1 : seat.lastHit,
-                lastSplash, status(id, seat), null, PracticeMatch.SoundCues.fromCombat(player));
+                lastSplash, status(id, seat), null, PracticeMatch.SoundCues.fromCombat(player), engine.recentPotionImpacts(tick));
     }
 
     /** Owner-only lifecycle hook. A fresh season clears deaths, raid progress and old account assignments. */

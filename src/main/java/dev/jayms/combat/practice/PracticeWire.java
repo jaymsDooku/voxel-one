@@ -12,6 +12,8 @@ import java.util.List;
 
 import static dev.jayms.combat.CombatEngine.BOW_DURABILITY;
 import static dev.jayms.combat.CombatEngine.BOW_FULL_DRAW_TICKS;
+import static dev.jayms.combat.CombatEngine.IMPACT_TICKS;
+import static dev.jayms.combat.CombatEngine.MAX_POTION_IMPACTS;
 import static dev.jayms.combat.practice.PracticeMatch.MAX_VISIBLE_MISSILES;
 
 /** Independent practice protocol. Legacy City and Sandbox frames use their existing protocol. */
@@ -19,7 +21,8 @@ final class PracticeWire {
     static final int MAGIC = 0x56505241, LEGACY_VERSION = 1, POSE_VERSION = 2, CLICK_VERSION = 3,
             WALL_VERSION = 4, IMPULSE_VERSION = 5, SWING_VERSION = 6, KNOCKBACK_LAB_VERSION = 7,
             TEAMFIGHTING_LAB_VERSION = 8, BATTLEFIELD_VERSION = 9, VAULT_BATTLES_VERSION = 10,
-            BOW_VERSION = 11, EXPLOSIVE_ARROW_VERSION = 12, SOUND_VERSION = 13, VERSION = SOUND_VERSION;
+            BOW_VERSION = 11, EXPLOSIVE_ARROW_VERSION = 12, SOUND_VERSION = 13, POTION_IMPACT_VERSION = 14,
+            VERSION = POTION_IMPACT_VERSION;
     static final float MAX_VELOCITY = 3.9f; // Paper 1.7.10 entity velocity packet component bound.
     static final int CONTROL = 1, READY = 2, SWAP = 3, ACTION = 4;
     // SWAP with an out-of-range destination is ignored by older arena servers.
@@ -177,6 +180,17 @@ final class PracticeWire {
             out.writeLong(v.sounds().damageTick());
             out.writeLong(v.sounds().bowTick());
         }
+        if (version >= POTION_IMPACT_VERSION) {
+            out.writeByte(v.potionImpacts().size());
+            for (var impact : v.potionImpacts()) {
+                out.writeLong(impact.id());
+                out.writeLong(impact.tick());
+                out.writeByte(impact.item().ordinal());
+                out.writeFloat(impact.x());
+                out.writeFloat(impact.y());
+                out.writeFloat(impact.z());
+            }
+        }
     }
 
     static View readView(DataInputStream in, int version) throws IOException {
@@ -280,9 +294,20 @@ final class PracticeWire {
         var sounds = version >= SOUND_VERSION
                 ? new PracticeMatch.SoundCues(readSoundTick(in, tick), readSoundTick(in, tick))
                 : PracticeMatch.SoundCues.NONE;
+        var impacts = new ArrayList<PotionImpact>();
+        if (version >= POTION_IMPACT_VERSION) {
+            int size = count(in, MAX_POTION_IMPACTS);
+            for (int i = 0; i < size; i++) {
+                long id = in.readLong(), landed = in.readLong();
+                Item item = readEnum(in, Item.values());
+                if (id <= 0 || landed < 0 || landed > tick || tick - landed >= IMPACT_TICKS
+                        || !item.isSplashPotion()) throw new IOException("Invalid potion impact");
+                impacts.add(new PotionImpact(id, landed, item, finite(in), finite(in), finite(in)));
+            }
+        }
         return new View(phase, kit, result, winner, ticksLeft, spectatorId, tick, List.copyOf(fighters),
                 List.copyOf(inventory), food, cooldown, java.util.Map.copyOf(effects), List.copyOf(durability),
-                List.copyOf(missiles), hit, splash, List.copyOf(status), vaultStage, sounds);
+                List.copyOf(missiles), hit, splash, List.copyOf(status), vaultStage, sounds, List.copyOf(impacts));
     }
 
     private static long readSoundTick(DataInputStream in, long tick) throws IOException {

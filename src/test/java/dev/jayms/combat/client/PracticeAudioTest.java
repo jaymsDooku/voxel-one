@@ -14,7 +14,7 @@ class PracticeAudioTest {
         assertFalse(PracticeAudio.newCue(11, 5, 10));
     }
 
-    @Test void bothOriginalSamplesHaveSignalsAndTaperToSilence() {
+    @Test void combatSamplesHaveSignalsAndTaperToSilence() {
         for (var cue : PracticeAudio.Cue.values()) {
             var samples = PracticeAudio.samples(cue);
             int peak = 0;
