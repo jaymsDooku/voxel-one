@@ -152,10 +152,25 @@ public final class PracticeMatch implements ArenaMatch {
                     (float) v.x(), (float) v.y(), (float) v.z(), projectile.critical(), projectile.embedded());
         }
     }
+    public record SoundCues(long damageTick, long bowTick) {
+        public static final SoundCues NONE = new SoundCues(-1, -1);
+
+        public static SoundCues fromCombat(PlayerState player) {
+            return player == null ? NONE : new SoundCues(player.damageSoundTick(), player.bowSoundTick());
+        }
+    }
+
     public record View(Phase phase, Kit kit, Result result, int winner, int ticksLeft, int spectatorId,
                        long tick, List<Fighter> fighters, List<Stack> inventory, int food, int cooldown,
                        Map<Effect, Integer> effects, List<Integer> durability, List<Missile> missiles,
-                       long lastHit, long lastSplash, List<String> status, VaultStage vaultStage) {
+                       long lastHit, long lastSplash, List<String> status, VaultStage vaultStage, SoundCues sounds) {
+        public View(Phase phase, Kit kit, Result result, int winner, int ticksLeft, int spectatorId,
+                    long tick, List<Fighter> fighters, List<Stack> inventory, int food, int cooldown,
+                    Map<Effect, Integer> effects, List<Integer> durability, List<Missile> missiles,
+                    long lastHit, long lastSplash, List<String> status, VaultStage vaultStage) {
+            this(phase, kit, result, winner, ticksLeft, spectatorId, tick, fighters, inventory, food, cooldown,
+                    effects, durability, missiles, lastHit, lastSplash, status, vaultStage, SoundCues.NONE);
+        }
         public View(Phase phase, Kit kit, Result result, int winner, int ticksLeft, int spectatorId,
                     long tick, List<Fighter> fighters, List<Stack> inventory, int food, int cooldown,
                     Map<Effect, Integer> effects, List<Integer> durability, List<Missile> missiles,
@@ -432,6 +447,7 @@ public final class PracticeMatch implements ArenaMatch {
     public synchronized View view(int id) {
         Member member = members.get(id);
         PlayerState self = member == null || member.seat < 0 ? null : engine.snapshot(id);
+        SoundCues sounds = SoundCues.fromCombat(self);
         if (kit.teamBased() && phase == Phase.FIGHT && self != null && self.health() <= 0) self = null;
         if (missileViews == null) {
             missileViews = phase == Phase.FIGHT ? Missile.visible(engine.projectiles()) : List.of();
@@ -441,7 +457,7 @@ public final class PracticeMatch implements ArenaMatch {
                 self == null ? 0 : self.pearlCooldownTicks(), self == null ? Map.of() : self.effects(),
                 self == null ? List.of() : self.durability(), missileViews, member == null ? -1 : member.lastHit,
                 lastSplash, vault == null ? List.of() : vault.status(phase, result),
-                vault == null ? null : vault.stage());
+                vault == null ? null : vault.stage(), sounds);
     }
 
     private int freeSeat() {

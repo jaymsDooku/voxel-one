@@ -177,6 +177,15 @@ class PracticeWireTest {
         assertTrue(roundTrip(view, PracticeWire.VERSION).missiles().get(1).blast());
     }
 
+    @Test void onlyCurrentClientsReceivePersonalSoundCues() throws Exception {
+        var sounds = new PracticeMatch.SoundCues(42, 43);
+        var view = new View(Phase.FIGHT, Kit.VAULT_BATTLES, Result.NONE, 0, 140, 0, 44,
+                List.of(), List.of(), 20, 0, Map.of(), List.of(), List.of(), 42, -1, List.of(),
+                VaultStage.OUTER_RING, sounds);
+        assertEquals(view, roundTrip(view, PracticeWire.VERSION));
+        assertEquals(PracticeMatch.SoundCues.NONE, roundTrip(view, PracticeWire.EXPLOSIVE_ARROW_VERSION).sounds());
+    }
+
     @Test void attackViewRoundTripsWithoutChangingLegacyControls() throws Exception {
         var click = new Intent(7, -90, 5, 1, 0, false, true, true, false, 0,
                 new AttackView(2, new PoseView(35, 36, 35.5), new PoseView(34, 36, 35)));
