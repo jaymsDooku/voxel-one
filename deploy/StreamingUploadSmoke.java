@@ -205,15 +205,18 @@ public class StreamingUploadSmoke {
             check(renderer.nearLightingReady(world,0,0),"First playable lighting is current and covers nearby probes");
             set(renderer,"desiredVolume",LightVolume.bake(0,0,0,2,2,2,(x,y,z)->0));renderer.prepareFocus(world,0,0);check(renderer.ownerBudgetNanos==4_000_000L,"Useful prefetch upload gets bounded service before coverage is lost");set(renderer,"desiredVolume",null);
             try(var pendingSky=new SkyVisibilityScheduler()){set(renderer,"desiredSky",sky(pendingSky,world));renderer.prepareFocus(world,0,0);check(renderer.ownerBudgetNanos==4_000_000L,"Sky replacement gets bounded service while nearby GI remains usable");set(renderer,"desiredSky",null);}
-            set(renderer,"lastVolumeLatency",60_000_000_000L);set(renderer,"previousFocusTime",System.nanoTime()-1_000_000_000L);
-            renderer.prepareFocus(world,1,0);var request=renderer.getClass().getDeclaredField("requestedX");request.setAccessible(true);check(request.getFloat(renderer)<=33&&request.getFloat(renderer)>=24,"Moving forecast stays within two chunk widths of current camera");
-            set(renderer,"previousFocusTime",System.nanoTime()-1_000_000_000L);
-            renderer.prepareFocus(world,40,0);check(request.getFloat(renderer)>56&&request.getFloat(renderer)<=72,"Forward camera at old field edge must not forecast behind itself");
-            set(renderer,"previousFocusTime",System.nanoTime()-1_000_000_000L);
-            renderer.prepareFocus(world,39,0);check(request.getFloat(renderer)>=7&&request.getFloat(renderer)<23,"Reversal lead is bounded relative to actual camera");
+            var field = RenderPipeline.class.getDeclaredField("focus");
+            field.setAccessible(true);
+            var focus = (LightingFocus) field.get(renderer);
+            set(renderer,"lastVolumeLatency",60_000_000_000L);set(focus,"previousTime",System.nanoTime()-1_000_000_000L);
+            renderer.prepareFocus(world,1,0);check(focus.requestedX<=33&&focus.requestedX>=24,"Moving forecast stays within two chunk widths of current camera");
+            set(focus,"previousTime",System.nanoTime()-1_000_000_000L);
+            renderer.prepareFocus(world,40,0);check(focus.requestedX>56&&focus.requestedX<=72,"Forward camera at old field edge must not forecast behind itself");
+            set(focus,"previousTime",System.nanoTime()-1_000_000_000L);
+            renderer.prepareFocus(world,39,0);check(focus.requestedX>=7&&focus.requestedX<23,"Reversal lead is bounded relative to actual camera");
             try(var other=new World(43)){check(!renderer.nearLightingReady(other,0,0),"Previous world cannot mark a new spawn ready");}
-            world.setBlock(0,0,0,Blocks.STONE);renderer.prepareFocus(world,0,0);check(renderer.ownerBudgetNanos==4_000_000L,"Local edit invalidation restores catch-up allowance");renderer.prepareFocus(world,20,0);check(request.getFloat(renderer)==20,"Invalidated local coverage prioritizes the actual camera");
-            renderer.prepareFocus(world,2048,0);check(renderer.ownerBudgetNanos==4_000_000L,"Teleport never receives a second startup allowance");check(request.getFloat(renderer)==2048,"Teleport bypasses old-field forecast clamp");
+            world.setBlock(0,0,0,Blocks.STONE);renderer.prepareFocus(world,0,0);check(renderer.ownerBudgetNanos==4_000_000L,"Local edit invalidation restores catch-up allowance");renderer.prepareFocus(world,20,0);check(focus.requestedX==20,"Invalidated local coverage prioritizes the actual camera");
+            renderer.prepareFocus(world,2048,0);check(renderer.ownerBudgetNanos==4_000_000L,"Teleport never receives a second startup allowance");check(focus.requestedX==2048,"Teleport bypasses old-field forecast clamp");
         }
     }
     static void skyLookup(WorldSkyVisibility sky,int atlas,int offset)throws Exception{
