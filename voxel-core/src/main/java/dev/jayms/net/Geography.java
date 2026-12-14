@@ -62,7 +62,7 @@ public final class Geography {
 
     Geography(long seed, boolean oceans, AlpineSettings settings, int years, boolean evolved) {
         this.seed = seed;
-        alpine = settings == null ? null : new AlpineLandscape(this, settings);
+        alpine = settings == null ? null : new AlpineLandscape(this, settings, evolved ? years : -1);
         this.oceans = oceans;
         if (alpine != null) {
             reaches = List.of();

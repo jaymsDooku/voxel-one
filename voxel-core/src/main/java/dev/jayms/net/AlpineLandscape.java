@@ -4,13 +4,22 @@ import static dev.jayms.net.Geography.*;
 
 /** V4 samples are independent of the pilot watershed used by V2 and V3. */
 final class AlpineLandscape {
-    private final AlpineDrainage drainage = new AlpineDrainage(this);
+    final AlpineDrainage drainage;
     private final Geography g;
     private final AlpineSettings settings;
 
     AlpineLandscape(Geography g, AlpineSettings settings) {
+        this(g,settings,-1);
+    }
+
+    AlpineLandscape(Geography g, AlpineSettings settings, int years) {
+        drainage = new AlpineDrainage(this,years);
         this.g = g;
         this.settings = settings;
+    }
+
+    int bend(int x, int z) {
+        return (int)Math.round(5 * (g.noise(x/27.,z/27.,952)-.5));
     }
 
     record Point(double x, double z) {}
