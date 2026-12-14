@@ -9,8 +9,6 @@ import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
-import java.nio.*;
-
 /** OpenGL 3.3 HDR lighting with temporal reconstruction and screen-space effects. */
 public final class RenderPipeline implements AutoCloseable {
     public static final Vector3f SUN = new Vector3f(.45f, .78f, -.45f).normalize();
@@ -32,47 +30,23 @@ public final class RenderPipeline implements AutoCloseable {
     private final GpuDraw gpuDraw = new GpuDraw();
     private final Matrix4f viewProjection = new Matrix4f();
     private long worldRevision = -1,sceneGeneration;
-    private record ShadowRevision(
-            World world,
-            long edits,
-            long scene,
-            long models,
-            int cascades,
-            int distance,
-            float cellX,
-            float cellZ,
-            float y,
-            float sunX,
-            float sunY,
-            float sunZ,
-            boolean night) {}
-
-    private ShadowRevision shadowRevision;
     private WorldSkyVisibility worldSky;
     private int skyBufferOffset;
     private World sceneWorld;
     private long sceneRevision=Long.MIN_VALUE;
     public int visibleChunks, occludedChunks;
-    private final ShaderProgram shadow =
-            new ShaderProgram("shaders/shadow.vert", "shaders/shadow.frag");
     private final MaterialTextures materials = new MaterialTextures();
     private final WorldLighting lighting = new WorldLighting();
     private final SkyVisibilityScheduler skyVisibility=new SkyVisibilityScheduler();
     private final int vao = glGenVertexArrays(),
-            environment = glGenTextures(),
-            shadowTexture = glGenTextures(),
-            shadowFbo = glGenFramebuffers();
+            environment = glGenTextures();
     private int irradiance = glGenTextures(),
             fineRoots = glGenTextures(),
             fineLight = glGenTextures(),
             fineBuffer = glGenBuffers();
     private SceneTargets targets;
-    private final boolean software =
-            glGetString(GL_RENDERER)
-                    .toLowerCase(java.util.Locale.ROOT)
-                    .matches(".*(llvmpipe|softpipe|swrast|software).*");
     public int samples;
-    private int shadowResolution = software ? 1024 : 2048;
+    private final ShadowMap shadowMap;
     private boolean hasIrradiance,activeRootBuffer;
     // Reuse the existing integer-buffer sampler; all16 fragment units stay supported.
     private final boolean separateRootBuffer=glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE)>=1_048_576+96*128*96;
@@ -144,8 +118,6 @@ public final class RenderPipeline implements AutoCloseable {
         ambient = light.ambient();
     }
 
-    private final Matrix4f[] shadowMatrices = { new Matrix4f(), new Matrix4f(), new Matrix4f() };
-
     public RenderPipeline() {
         this(null);
     }
@@ -163,7 +135,7 @@ public final class RenderPipeline implements AutoCloseable {
             atmosphere.quality(settings.atmosphereQuality);
             atmosphere.update(new Vector3f(0, 26, 0), sun);
             updateEnvironment();
-            initializeShadowMap();
+            shadowMap = new ShadowMap(settings, profile);
             initializeIrradiance();
             System.out.println(
                     "Rendering: "
@@ -186,36 +158,10 @@ public final class RenderPipeline implements AutoCloseable {
         }
         settings.apply(profile);
         samples = profile.samples();
-        shadowResolution = profile.shadowSize();
         materials.configure(
                 profile.get(GraphicsProfile.Key.TEXTURE).equals("PIXEL"),
                 profile.on(GraphicsProfile.Key.MIPMAP),
                 profile.number(GraphicsProfile.Key.ANISOTROPY));
-    }
-
-    private void initializeShadowMap() {
-        glBindTexture(GL_TEXTURE_2D_ARRAY, shadowTexture);
-        glTexImage3D(
-                GL_TEXTURE_2D_ARRAY,
-                0,
-                GL_DEPTH_COMPONENT24,
-                shadowResolution,
-                shadowResolution,
-                3,
-                0,
-                GL_DEPTH_COMPONENT,
-                GL_FLOAT,
-                (ByteBuffer) null);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
-        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowTexture, 0, 0);
-        glDrawBuffer(GL_NONE);
-        glReadBuffer(GL_NONE);
-        TextureTarget.checkComplete("lighting");
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 
     private void initializeIrradiance() {
@@ -633,7 +579,9 @@ public final class RenderPipeline implements AutoCloseable {
         probeCpuNanos = 0;
         frameBudget.shadowsBegin();
         try {
-            if (settings.shadows) updateShadowMap(world, models, position);
+            if (settings.shadows) {
+                shadowMap.update(world, models, position, sceneGeneration, sun, daylight);
+            }
         } finally {
             frameBudget.shadowsEnd();
             shadowCpuNanos = System.nanoTime() - start;
@@ -649,96 +597,6 @@ public final class RenderPipeline implements AutoCloseable {
             frameBudget.probesEnd();
             probeCpuNanos = System.nanoTime() - probeStart;
         }
-    }
-
-    private void updateShadowMap(World world, VoxelModelRenderer models, Vector3f position) {
-        float nearTexel =
-                cascadeExtent(0, settings.shadowCascades, settings.shadowDistance)
-                        * 2
-                        / shadowResolution;
-        var key =
-                new ShadowRevision(
-                        world,
-                        world.editsVersion(),
-                        sceneGeneration,
-                        world.models().revision(),
-                        settings.shadowCascades,
-                        settings.shadowDistance,
-                        shadowCell(position.x, nearTexel),
-                        shadowCell(position.z, nearTexel),
-                        position.y,
-                        sun.x,
-                        sun.y,
-                        sun.z,
-                        daylight <= .01f);
-        if (key.equals(shadowRevision)) return;
-        // A failed cascade draw may leave the previous map partially overwritten.
-        shadowRevision = null;
-
-        glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
-        try {
-            glViewport(0, 0, shadowResolution, shadowResolution);
-            glEnable(GL_DEPTH_TEST);
-            glEnable(GL_CULL_FACE);
-            shadow.bind();
-            shadow.setInt("uInstanced", 0);
-            Vector3f direction = daylight > .01f ? sun : new Vector3f(sun).negate();
-            Vector3f up =
-                    Math.abs(direction.y) > .98f ? new Vector3f(0, 0, 1) : new Vector3f(0, 1, 0);
-            for (int cascade = 0; cascade < settings.shadowCascades; cascade++) {
-                renderCascade(world, models, position, cascade, direction, up);
-            }
-            shadowRevision = key;
-        } finally {
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        }
-    }
-
-    // The last active cascade always reaches the configured distance.
-    static float cascadeExtent(int cascade, int count, int distance) {
-        if (cascade == count - 1) return distance;
-        return Math.min(cascade == 0 ? 32 : 96, distance);
-    }
-
-    static float shadowCell(float coordinate, float texel) {
-        return (float) Math.floor(coordinate / texel);
-    }
-
-    private void renderCascade(
-            World world,
-            VoxelModelRenderer models,
-            Vector3f position,
-            int cascade,
-            Vector3f direction,
-            Vector3f up) {
-        float extent = cascadeExtent(cascade, settings.shadowCascades, settings.shadowDistance);
-        float texel = extent * 2 / shadowResolution;
-        var center =
-                new Vector3f(
-                        shadowCell(position.x, texel) * texel,
-                        position.y,
-                        shadowCell(position.z, texel) * texel);
-        var view = new Matrix4f().lookAt(new Vector3f(center).fma(384, direction), center, up);
-        var projection = new Matrix4f().ortho(-extent, extent, -extent, extent, 1, 768);
-        shadowMatrices[cascade].set(projection).mul(view);
-        var frustum = new FrustumIntersection(shadowMatrices[cascade]);
-        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowTexture, 0, cascade);
-        glClear(GL_DEPTH_BUFFER_BIT);
-        shadow.setMatrix4("uProjection", projection);
-        shadow.setMatrix4("uView", view);
-        for (var entry : world.getLoadedChunks().entrySet()) {
-            var mesh = entry.getValue().getMesh();
-            if (mesh == null) continue;
-            var p = entry.getKey();
-            int x = p.chunkX() * Chunk.WIDTH;
-            int y = p.chunkY() * Chunk.HEIGHT;
-            int z = p.chunkZ() * Chunk.LENGTH;
-            if (!frustum.testAab(x, y, z, x + Chunk.WIDTH, y + Chunk.HEIGHT, z + Chunk.LENGTH))
-                continue;
-            shadow.setMatrix4("uModel", new Matrix4f().translation(x, y, z));
-            mesh.render();
-        }
-        models.render(world, frustum, shadow);
     }
 
     /** Preserve borrowed program ownership through graphics apply/rollback candidates. */
@@ -880,9 +738,8 @@ public final class RenderPipeline implements AutoCloseable {
         shader.setInt("uOutputTone", 0);
         shader.setFloat("uModelEmission", 0);
         shader.setVector3("uLightDirection", -sun.x, -sun.y, -sun.z);
-        for (int i = 0; i < 3; i++)
-            shader.setMatrix4("uShadowMatrix[" + i + "]", shadowMatrices[i]);
-        SceneBindings.bindSurface(shader, environment, shadowTexture, materials.id);
+        shadowMap.bindMatrices(shader);
+        SceneBindings.bindSurface(shader, environment, shadowMap.texture(), materials.id);
         SceneBindings.bindLighting(shader, irradiance, fineRoots, fineLight);
         transport.bind(shader);
         clusters.bind(shader);
@@ -989,11 +846,10 @@ public final class RenderPipeline implements AutoCloseable {
         long pixels = (long) actualWidth() * actualHeight();
         long scene = pixels * (samples + 1L) * 12;
         long history = pixels * 2 * 12;
-        long shadows = (long) shadowResolution * shadowResolution * 3 * 4;
         return lightingStores.retainedBytes()
                 + scene
                 + history
-                + shadows
+                + shadowMap.estimatedBytes()
                 + settings.atmosphereQuality.bytes();
     }
 
@@ -1057,14 +913,12 @@ public final class RenderPipeline implements AutoCloseable {
         lightingStores.releaseTexture(fineRoots);
         lightingStores.releaseTexture(fineLight);
         lightingStores.releaseBuffer(fineBuffer);lightingStores.close();
-        glDeleteTextures(shadowTexture);
-        glDeleteFramebuffers(shadowFbo);
+        if (shadowMap != null) shadowMap.close();
         glDeleteVertexArrays(vao);
         materials.close();
         atmosphere.close();
         sky.close();
         far.close();
         temporal.close();
-        shadow.close();
     }
 }
