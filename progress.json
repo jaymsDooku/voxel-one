@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T17:16:52+00:00",
+  "updatedAt": "2026-12-14T23:45:43+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5659,6 +5659,15 @@
       "status": "complete",
       "note": "Merged PR 155 after independent review of all 26 additions. All six CI checks passed. Local verification passed 994 tests with one optional skip. Terrain QA includes a 32-seed seam suite, headless LOD image comparisons and timed generation.",
       "updatedAt": "2026-12-14T17:16:52+00:00"
+    },
+    {
+      "id": "terrain-v6",
+      "title": "Terrain V6 \u00b7 Fractional scenery",
+      "description": "Preparing V5 controls and an opt-in fractional surface pipeline with independent review.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Preparing V5 controls and an opt-in fractional surface pipeline with independent review.",
+      "updatedAt": "2026-12-14T23:45:43+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
