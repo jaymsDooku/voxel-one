@@ -94,3 +94,22 @@ The starting state is historical. See the [generation plan](alpine-evolution-gen
 | 24 | 10 | Continuous performance regression testing | Partial | CI measures a repeatable workload against an enforced budget. |
 | 25 | 10 | Large multi-seed seam validation | Partial | Automated checks compare actual chunks with independent samples over many seeds. |
 | 26 | 10 | Automated visual LOD continuity testing | Partial | Compare mesh coverage and colour at multiple scales with a failing control. |
+
+## Create a V5 world
+
+Use a build with V5 support and a fresh save path. These commands visit the same landscape at different stages. Stand near X = 48, Z = −480 to compare the ridge from Lesson 08.
+
+```sh
+java -jar voxel-one-1.0-SNAPSHOT-client.jar --offline --game sandbox --world first-winter.dat --seed 748291 --terrain-version 5 --alpine-year 0 --alpine-season winter
+java -jar voxel-one-1.0-SNAPSHOT-client.jar --offline --game sandbox --world summer-eight.dat --seed 748291 --terrain-version 5 --alpine-year 8 --alpine-season summer
+```
+
+The dedicated server accepts the same terrain options. Use matching clients. On macOS, add `-XstartOnFirstThread` after `java` for the client. Omitting the terrain version creates a V3 world. Existing saves and remote connections supply their own generator, seed and snapshot. Reusing a path loads the existing landscape.
+
+- `--alpine-year` accepts 0 through 16 completed years. The default is 8.
+- `--alpine-season` selects winter, spring, summer or autumn in the following year. The default follows the seed.
+- Both options require `--terrain-version 5`. The selected snapshot stays fixed during play. The day/night clock does not alter the stored terrain, snow or trees.
+
+A snapshot replays a bounded model at generation time. Winter snow collects on the ground and prevailing west winds shift part of it east. Warmth and sunlight drive thaw. Autumn moves surviving snow into firn and compresses older firn into ice. The model transports ice downhill, relaxes the ice surface and counts surplus above the model's storage limit as runoff. Thin stores can round to zero visible blocks. These are game rules for reproducible terrain, with no calibration to real glacier speeds or years.
+
+For a direct Java comparison, call `Terrain.evolved(748291L, 8, AlpineSettings.Season.SUMMER)`. Inspect `fields(48, -480).snow()` for the cumulative budget and visible depths. The original ground height is `snow().ground()` and the upper surface is `fields(48, -480).height()`. Compare the three packed layer counts with the block IDs between those heights. For succession, compare `stand()` in the foothills at different ages and check for a wood block above the surface. A suitable stand supplies placement probabilities and does not guarantee a tree.
