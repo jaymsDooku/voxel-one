@@ -55,6 +55,13 @@ public final class TerrainCell {
         return 16 - 4 * (Integer.numberOfLeadingZeros(stackAt(sx, sz)) / 8);
     }
 
+    /** Representative visible material for simplified surfaces, never the PARTIAL marker. */
+    public int topMaterial() {
+        if (type != Blocks.PARTIAL) return type;
+        int h = height(8,8);
+        return h == 0 ? Blocks.AIR : material(8,h-1,8);
+    }
+
     public int height() {
         if (flat()) return height(0,0);
         int highest = 0;

@@ -29,7 +29,7 @@ public final class DistantTerrainMesher {
 
     private int block(int x, int y, int z) {
         Integer edited = edits.get(new Position(x, y, z));
-        return edited == null ? terrain.block(x, y, z) : edited;
+        return edited == null ? terrain.cell(x, y, z).topMaterial() : edited;
     }
 
     private int ground(int x, int z, boolean fine) {
@@ -62,7 +62,7 @@ public final class DistantTerrainMesher {
                     if (inside) samples[a][b] = footprint;
                     materials[a+1][b+1] = TerrainPalette.majority(footprint);
                 } else if (inside || evolved) {
-                    materials[a+1][b+1] = fine ? block(cx,h-1,cz) : terrain.block(cx,h-1,cz);
+                    materials[a+1][b+1] = fine ? block(cx,h-1,cz) : terrain.cell(cx,h-1,cz).topMaterial();
                 }
             }
         }

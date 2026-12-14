@@ -37,7 +37,7 @@ final class TerrainPalette {
             float[] corners = Face.TOP.vertices();
             int a = x + (i == 4 ? step / 2 : step / 4 + (int)corners[i*3] * (step / 2));
             int b = z + (i == 4 ? step / 2 : step / 4 + (int)corners[i*3+2] * (step / 2));
-            result[i] = terrain.block(a, terrain.surfaceHeight(a, b), b);
+            result[i] = terrain.cell(a, terrain.surfaceHeight(a, b), b).topMaterial();
         }
         return result;
     }
