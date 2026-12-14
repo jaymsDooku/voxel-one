@@ -6,14 +6,14 @@ How can we make a climb from the valley floor to a summit feel alpine? Start wit
 
 ## Roadmap
 
-Lessons 01 through 03 are available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
+Lessons 01 through 04 are available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
 
 | Lesson | Learn | Experiment and compare |
 | --- | --- | --- |
 | 01 | Seeds, noise and elevation | Compare V3 terrain at the same coordinates under two seeds. |
 | 02 | [Ridged noise and fractals](02-ridged-noise.md) | Layer ridges at several scales and compare peak silhouettes with V3. |
 | 03 | [Domain warping](03-domain-warping.md) | Bend sampling coordinates and compare range shapes from above. |
-| 04 | Slope and curvature | Distinguish cliffs, scree, crests and hollows on one mountainside. |
+| 04 | [Slope and curvature](04-slope-curvature.md) | Distinguish cliffs, scree, crests and hollows on one mountainside. |
 | 05 | Climate simulation | Compare elevation and temperature rules for alpine zones and snowlines. |
 | 06 | Erosion and drainage | Follow runoff through valleys, streams and waterfalls. |
 | 07 | Vegetation distribution | Compare pine density and treelines on opposing slopes. |
@@ -66,3 +66,17 @@ echo "$out/warp.html"
 ```
 
 Open the printed HTML file. The Java sampler reads V3 noise by reflection and stores the exact grid corners for two seeds. The browser interpolates between them. It compares checksums of the original and default warped maps with Java after rounding each sample to 0.001 blocks. Choose **Zero warp** to check that every value is unchanged. Select a map with Tab and use the arrow keys to inspect points.
+
+## Build the slope lab
+
+For [Lesson 04](04-slope-curvature.md), run these commands from the repository root with JDK 17+ and Bash.
+
+```bash
+cd docs/alpine
+out=$(mktemp -d)
+javac -d "$out" ../../voxel-core/src/main/java/dev/jayms/net/{Blocks,LongLruCache,Geography,Terrain}.java SlopeLab.java
+java -cp "$out" SlopeLab "$out/slope.html"
+echo "$out/slope.html"
+```
+
+Open the printed HTML file. The Java sampler exports a 193 × 193 map with an additional 16-block border on every side. Each radius selection checks the browser's slope and Laplacian calculations against a Java checksum at four decimal places. Use the five landmark buttons or focus either map and use the arrow keys.

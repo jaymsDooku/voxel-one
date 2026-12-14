@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Slope lab · Voxel One</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: auto;
+      max-width: 1100px;
+      padding: 3vw;
+      background: #101e27;
+      color: #edf6f5;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0 0 12px;
+    }
+    h1 {
+      font-size: clamp(30px, 5vw, 48px);
+      letter-spacing: -0.04em;
+      line-height: 1.1;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    small {
+      display: block;
+      font: bold 12px monospace;
+      letter-spacing: 1.6px;
+      margin-bottom: 16px;
+    }
+    p {
+      color: #bfd1da;
+      max-width: 80ch;
+    }
+    small,
+    b,
+    output {
+      color: #9ceccc;
+    }
+    nav,
+    .pair,
+    .buttons,
+    .key {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    nav {
+      justify-content: space-between;
+      margin: 20px 0;
+    }
+    button,
+    select {
+      background: #244453;
+      border: 1px solid #587585;
+      color: inherit;
+      padding: 8px 12px;
+      border-radius: 7px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover,
+    button[aria-pressed="true"] {
+      background: #9ceccc;
+      color: #112f35;
+    }
+    .pair {
+      gap: 22px;
+      align-items: flex-start;
+    }
+    .pair > div {
+      flex: 1 1 260px;
+      min-width: 0;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 0;
+      cursor: crosshair;
+    }
+    canvas:focus-visible {
+      outline: 3px solid #ffd280;
+    }
+    .key {
+      font-size: 13px;
+      justify-content: space-between;
+      gap: 4px;
+      margin: 9px 0 15px;
+    }
+    .key i {
+      display: block;
+      width: 100%;
+      height: 8px;
+      border-radius: 5px;
+      background: linear-gradient(90deg, #193e50, #409486, #f7cf80, #e86c4d);
+    }
+    .key i.bend {
+      background: linear-gradient(90deg, #e99c62, #243e4e, #68d7ee);
+    }
+    section {
+      background: #192e3a;
+      border-radius: 14px;
+      padding: clamp(14px, 2vw, 24px);
+      margin: 18px 0;
+    }
+    .cross {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      max-width: 380px;
+      text-align: center;
+    }
+    .cross div {
+      border-radius: 8px;
+      background: #284252;
+      padding: 6px;
+      font-size: 14px;
+    }
+    .cross b {
+      display: block;
+      font: 600 21px monospace;
+    }
+    .cross div:first-child,
+    .cross div:last-child {
+      grid-column: 2;
+    }
+    .cross div:nth-child(2) {
+      grid-column: 1;
+    }
+    .cross div:nth-child(3) {
+      outline: 2px solid #ffcc76;
+    }
+    #math {
+      font: 15px/1.8 monospace;
+      white-space: pre-wrap;
+      color: #cde6ec;
+    }
+    #finding {
+      margin: 12px 0;
+    }
+    #points {
+      font-variant-numeric: tabular-nums;
+    }
+    @media (max-width: 600px) {
+      body {
+        padding: 15px;
+      }
+      .buttons {
+        gap: 6px;
+      }
+      button {
+        font-size: 14px;
+        padding: 7px 10px;
+      }
+      .pair {
+        gap: 10px;
+      }
+    }
+  </style>
+  <body>
+    <small
+      >VOXEL ONE &nbsp; / &nbsp; LESSON 04 &nbsp; / &nbsp; SEED 748291</small
+    >
+    <h1>Read the mountainside</h1>
+    <p>
+      Which is steeper, the crest or the bank? Choose a landmark, then change
+      the sample radius. The surface stays fixed while your measuring span
+      changes.
+    </p>
+    <nav>
+      <div class="buttons" id="spots">
+        <button>Crest</button><button>Steep bank</button><button>Hollow</button
+        ><button>Footslope</button><button>Flat</button>
+      </div>
+      <label
+        >Radius
+        <select id="radius">
+          <option>1</option>
+          <option>2</option>
+          <option>4</option>
+          <option selected>8</option>
+          <option>16</option>
+        </select>
+        blocks</label
+      >
+    </nav>
+    <div class="pair">
+      <div>
+        <h2>01 &nbsp; Slope angle</h2>
+        <canvas
+          id="slope"
+          width="579"
+          height="579"
+          tabindex="0"
+          aria-label="Slope angle map. Use arrow keys to select a column."
+        ></canvas>
+        <div class="key">
+          <i></i><span>0°</span><span>25°</span><span>50°</span
+          ><span>75°+</span>
+        </div>
+      </div>
+      <div>
+        <h2>02 &nbsp; Curvature estimate</h2>
+        <canvas
+          id="bend"
+          width="579"
+          height="579"
+          tabindex="0"
+          aria-label="Laplacian map. Use arrow keys to select a column."
+        ></canvas>
+        <div class="key">
+          <i class="bend"></i><span id="low"></span><span>0</span
+          ><span id="high"></span>
+        </div>
+      </div>
+    </div>
+    <p>
+      Click a map or use its arrow keys. The ring marks the centre. The four
+      dots show the sampled neighbours. Orange indicates a crest-like bend and
+      blue a hollow-like bend. The curvature colour scale adjusts to the radius.
+    </p>
+    <section aria-live="polite">
+      <h2 id="points"></h2>
+      <div class="pair">
+        <div class="cross">
+          <div>North<b id="n"></b></div>
+          <div>West<b id="w"></b></div>
+          <div>Ground Y<b id="c"></b></div>
+          <div>East<b id="e"></b></div>
+          <div>South<b id="s"></b></div>
+        </div>
+        <div>
+          <h2 id="values"></h2>
+          <div id="math"></div>
+        </div>
+      </div>
+      <p id="finding"></p>
+      <p id="edge"></p>
+    </section>
+    <p>
+      Each map shows 193 × 193 V3 ground columns. X increases right, Z down.
+      Measurements include riverbeds below water. The curvature estimate is the
+      discrete Laplacian in inverse blocks. Opposite bends can cancel. The
+      experiment does not place materials or change the game.
+    </p>
+    <script>
+      const ground = /*HEIGHTS*/ null;
+      const checks = /*CHECKS*/ null;
+      if (!ground) throw Error("Run SlopeLab.java to generate this file first");
+      const $ = (id) => document.getElementById(id);
+      const spots = [
+        [
+          209,
+          108,
+          "Compare radius 1 with 8. The central slope nearly disappears at 8, but all four neighbours are lower.",
+        ],
+        [
+          205,
+          49,
+          "At radius 8 this bank is steep, yet the neighbour heights average exactly the centre height.",
+        ],
+        [
+          284,
+          19,
+          "This is a submerged riverbed. At radius 8 the opposing slopes cancel, while all four neighbours are higher.",
+        ],
+        [
+          265,
+          19,
+          "At radius 8 the ground bends upward below a steeper bank. This is a possible place to investigate scree. Geometry alone cannot prove loose rock is present.",
+        ],
+        [
+          210,
+          19,
+          "At radius 8 every sample is at Y = 64. Increase the radius to 16 to find the edge of this level patch.",
+        ],
+      ];
+      const N = 193,
+        W = N + 32;
+      let x = 209,
+        z = 108,
+        r = 8;
+      const maps = ["slope", "bend"].map((id) => {
+        const layer = document.createElement("canvas");
+        layer.width = layer.height = N;
+        return {
+          canvas: $(id),
+          layer,
+          img: layer.getContext("2d").createImageData(N, N),
+        };
+      });
+      function measure(x, z) {
+        const i = (z + 8) * W + x - 104;
+        const c = ground[i],
+          w = ground[i - r],
+          e = ground[i + r],
+          n = ground[i - W * r],
+          s = ground[i + W * r];
+        const dx = (e - w) / (2 * r),
+          dz = (s - n) / (2 * r),
+          g = Math.hypot(dx, dz);
+        return {
+          c,
+          w,
+          e,
+          n,
+          s,
+          dx,
+          dz,
+          g,
+          angle: (Math.atan(g) * 180) / Math.PI,
+          k: (e + w + n + s - 4 * c) / (r * r),
+        };
+      }
+      function paint(img, index, palette, t) {
+        const f = Math.max(0, Math.min(1, t)) * (palette.length - 1),
+          j = Math.min(palette.length - 2, Math.floor(f));
+        for (let i = 0; i < 3; i++)
+          img.data[index + i] =
+            palette[j][i] + (palette[j + 1][i] - palette[j][i]) * (f - j);
+        img.data[index + 3] = 255;
+      }
+      function render() {
+        r = +$("radius").value;
+        const limit = 2 / r;
+        $("low").textContent = "−" + limit + " or less";
+        $("high").textContent = "+" + limit + " or more";
+        const warm = [
+          [25, 62, 80],
+          [64, 148, 134],
+          [247, 207, 128],
+          [232, 108, 77],
+        ];
+        const diverge = [
+          [233, 156, 98],
+          [36, 62, 78],
+          [104, 215, 238],
+        ];
+        let hash = 0;
+        for (let j = 0; j < N; j++)
+          for (let i = 0; i < N; i++) {
+            const q = measure(120 + i, 8 + j),
+              index = (j * N + i) * 4;
+            hash = (31 * hash + Math.round(q.g * 10000)) | 0;
+            hash = (31 * hash + Math.round(q.k * 10000)) | 0;
+            paint(maps[0].img, index, warm, q.angle / 75);
+            paint(maps[1].img, index, diverge, 0.5 + q.k / (2 * limit));
+          }
+        if (hash !== checks[Math.log2(r)])
+          throw Error("Java reference mismatch");
+        maps.forEach((m) => m.layer.getContext("2d").putImageData(m.img, 0, 0));
+        inspect();
+      }
+      const buttons = [...document.querySelectorAll("#spots button")];
+      function inspect() {
+        const current = spots.findIndex(([a, b]) => a === x && b === z);
+        buttons.forEach((el, i) =>
+          el.setAttribute("aria-pressed", i === current),
+        );
+        const q = measure(x, z);
+        $("points").textContent =
+          "X " + x + " · Z " + z + " · " + 2 * r + " blocks across";
+        for (const id of ["c", "n", "s", "w", "e"]) $(id).textContent = q[id];
+        $("values").textContent =
+          q.angle.toFixed(1) + "°  ·  Bend " + q.k.toFixed(4);
+        $("math").textContent =
+          "X rise / run = " +
+          (q.e - q.w) +
+          " / " +
+          2 * r +
+          " = " +
+          q.dx.toFixed(3) +
+          "\nZ rise / run = " +
+          (q.s - q.n) +
+          " / " +
+          2 * r +
+          " = " +
+          q.dz.toFixed(3) +
+          "\nSlope = " +
+          q.g.toFixed(3) +
+          " blocks per block\nBend = (" +
+          (q.w + q.e + q.s + q.n) +
+          " − " +
+          4 * q.c +
+          ") / " +
+          r * r;
+        $("finding").textContent =
+          current >= 0
+            ? spots[current][2]
+            : q.k < 0
+              ? "The centre is higher than its neighbours on average."
+              : q.k > 0
+                ? "The centre is lower than its neighbours on average."
+                : "The neighbours average the centre height. Check for opposite bends.";
+        $("edge").textContent =
+          x - r < 120 || z - r < 8 || x + r > 312 || z + r > 200
+            ? "Some neighbours fall beyond the visible area. Their heights come from the sampled border."
+            : "";
+        for (const { canvas, layer } of maps) {
+          const g = canvas.getContext("2d");
+          g.imageSmoothingEnabled = false;
+          g.drawImage(layer, 0, 0, 579, 579);
+          for (const [a, b] of [
+            [-r, 0],
+            [r, 0],
+            [0, -r],
+            [0, r],
+            [0, 0],
+          ]) {
+            const centre = a === 0 && b === 0;
+            g.beginPath();
+            g.arc(
+              3 * (x + a - 120) + 1.5,
+              3 * (z + b - 8) + 1.5,
+              centre ? Math.min(11, 1.5 * r) : Math.min(4, r),
+              0,
+              2 * Math.PI,
+            );
+            g.lineWidth = r < 4 ? 2 : 6;
+            g.strokeStyle = "#10232e";
+            g.stroke();
+            if (centre) {
+              g.lineWidth = r < 4 ? 1 : 3;
+              g.strokeStyle = "white";
+              g.stroke();
+            } else {
+              g.fillStyle = "#ffdc80";
+              g.fill();
+            }
+          }
+        }
+      }
+      buttons.forEach(
+        (button, i) =>
+          (button.onclick = () => {
+            [x, z] = spots[i];
+            inspect();
+          }),
+      );
+      for (const { canvas } of maps) {
+        canvas.onclick = (e) => {
+          const rect = canvas.getBoundingClientRect();
+          const cell = (n) =>
+            Math.max(0, Math.min(N - 1, Math.floor((n * N) / rect.width)));
+          x = 120 + cell(e.clientX - rect.left);
+          z = 8 + cell(e.clientY - rect.top);
+          inspect();
+        };
+        canvas.onkeydown = (e) => {
+          const shift = {
+            ArrowUp: [0, -1],
+            ArrowDown: [0, 1],
+            ArrowLeft: [-1, 0],
+            ArrowRight: [1, 0],
+          }[e.key];
+          if (!shift) return;
+          e.preventDefault();
+          x = Math.max(120, Math.min(312, x + shift[0]));
+          z = Math.max(8, Math.min(200, z + shift[1]));
+          inspect();
+        };
+      }
+      $("radius").onchange = render;
+      render();
+    </script>
+  </body>
+</html>
