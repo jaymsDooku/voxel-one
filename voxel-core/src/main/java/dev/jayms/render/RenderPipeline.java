@@ -87,8 +87,7 @@ public final class RenderPipeline implements AutoCloseable {
     private int initialLightingUpdates;
     private World focusWorld;private float previousFocusX,previousFocusZ,motionX,motionZ,requestedX,requestedZ;
     public long focusNanos,ownerBudgetNanos=FrameBudget.STREAMING_CPU_NANOS;
-    private boolean giFirst;
-    private int lightingPriorityTurn;
+    private final LightingPriority lightingPriority = new LightingPriority();
     private long previousFocusTime,lastVolumeLatency;private boolean focusPrepared;
     public void prepareFocus(World world,float x,float z){
         long now=System.nanoTime();float dx=focusWorld==world?x-previousFocusX:0,dz=focusWorld==world?z-previousFocusZ:0;
@@ -351,34 +350,53 @@ public final class RenderPipeline implements AutoCloseable {
         }
         return sent;
     }
-    private void pumpLighting(World world,float x,float z,long deadline) {
-        int trace=dev.jayms.OwnerTrace.begin("lighting.update");try{
-        lightingUploadBytes=skyGpuBytes=skyGpuNanos=0;
-        if(System.nanoTime()>=deadline)return;
-        int byteBudget=(initialLightingFrame?8:4)*1024*1024;
-        boolean independentSky=activeRootBuffer&&(desiredVolume==volume||pendingRootBuffer());
-        boolean missingNearSky=needsSkyCoverage(worldSky,x,z,motionX,motionZ);
-        if(!independentSky&&skyLightingUpload!=null){skyLightingUpload.close();skyLightingUpload=null;}
-        // Alternate first service: a single non-preemptible GL copy may consume its
-        // share, but cannot prevent the other lane from starting on the next frame.
-        boolean missingNearGi=desiredVolume!=volume&&pendingRootBuffer()&&!nearCovered(volume,x,z);
-        boolean nearGiPriority=independentSky&&prioritizeNearGi(missingNearGi,missingNearSky,++lightingPriorityTurn);
-        // Three urgent turns may use the remaining slice; every fourth starts
-        // sky first. Both lanes keep the same shared deadline and byte ceiling.
-        boolean mainFirst=independentSky&&!missingNearSky&&(missingNearGi?nearGiPriority:(giFirst=!giFirst));
-        if(mainFirst)pumpMainLighting(world,x,z,nearGiPriority?deadline:Math.min(deadline,System.nanoTime()+Math.max(0,(deadline-System.nanoTime())/2)),byteBudget);
-        if(independentSky&&System.nanoTime()<deadline){
-            long start=System.nanoTime();
-            long skyDeadline=mainFirst||desiredVolume==volume?deadline:Math.min(deadline,start+Math.max(0,(deadline-start)/2));
-            skyGpuBytes=pumpSky(world,x,z,skyDeadline,Math.max(0,byteBudget-(int)lightingUploadBytes));
-            skyGpuNanos=System.nanoTime()-start;lightingUploadBytes+=skyGpuBytes;
+    private void pumpLighting(World world, float x, float z, long deadline) {
+        int trace = OwnerTrace.begin("lighting.update");
+        try {
+            lightingUploadBytes = skyGpuBytes = skyGpuNanos = 0;
+            if (System.nanoTime() >= deadline) return;
+            int byteBudget = (initialLightingFrame ? 8 : 4) * 1024 * 1024;
+            boolean independentSky =
+                    activeRootBuffer && (desiredVolume == volume || pendingRootBuffer());
+            if (independentSky) {
+                shareLightingBudget(world, x, z, deadline, byteBudget);
+            } else if (skyLightingUpload != null) {
+                skyLightingUpload.close();
+                skyLightingUpload = null;
+            }
+            // Main lighting can use any time and bytes left after sky, even if it went first.
+            if (System.nanoTime() < deadline) pumpMainLighting(world, x, z, deadline, byteBudget);
+        } finally {
+            OwnerTrace.end(trace, 0);
         }
-        if(System.nanoTime()<deadline)pumpMainLighting(world,x,z,deadline,byteBudget);
-
-        }finally{dev.jayms.OwnerTrace.end(trace,0);}
     }
-    static boolean prioritizeNearGi(boolean missing,int turn){return prioritizeNearGi(missing,false,turn);}
-    static boolean prioritizeNearGi(boolean missing,boolean missingSky,int turn){return missing&&!missingSky&&(turn&3)!=0;}
+
+    private void shareLightingBudget(World world, float x, float z, long deadline, int byteBudget) {
+        boolean missingSky = needsSkyCoverage(worldSky, x, z, motionX, motionZ);
+        boolean missingGi =
+                desiredVolume != volume && pendingRootBuffer() && !nearCovered(volume, x, z);
+        var first = lightingPriority.next(missingGi, missingSky);
+        if (first != LightingPriority.First.SKY) {
+            long giDeadline =
+                    first == LightingPriority.First.URGENT_GI
+                            ? deadline
+                            : halfway(System.nanoTime(), deadline);
+            pumpMainLighting(world, x, z, giDeadline, byteBudget);
+        }
+        long start = System.nanoTime();
+        if (start >= deadline) return;
+        boolean reserveGiTime = first == LightingPriority.First.SKY && desiredVolume != volume;
+        long skyDeadline = reserveGiTime ? halfway(start, deadline) : deadline;
+        int remainingBytes = Math.max(0, byteBudget - (int) lightingUploadBytes);
+        skyGpuBytes = pumpSky(world, x, z, skyDeadline, remainingBytes);
+        skyGpuNanos = System.nanoTime() - start;
+        lightingUploadBytes += skyGpuBytes;
+    }
+
+    private static long halfway(long start, long deadline) {
+        return start >= deadline ? deadline : start + (deadline - start) / 2;
+    }
+
     private void pumpMainLighting(World world,float x,float z,long deadline,int byteBudget){
         if(System.nanoTime()>=deadline)return;
         if(desiredVolume!=volume&&lightingUpload!=null&&!lightingUpload.replaceVolume){lightingUpload.close();lightingUpload=null;skyUploadPreemptions++;}
