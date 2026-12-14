@@ -68,11 +68,10 @@ public final class RenderPipeline implements AutoCloseable {
     public void prepareFocus(World world, float x, float z) {
         long now = System.nanoTime();
         focus.sample(world, x, z, now, lastVolumeLatency);
-        boolean current = insideVolume(volume, x, z) && currentCapture(activeVolumeFence, world);
+        boolean current = VolumeCoverage.contains(volume, x, z) && currentCapture(activeVolumeFence, world);
         focus.constrain(world, desiredSky, x, z, current);
         focusPrepared = true;
-        boolean ready =
-                current && hasIrradiance && nearCovered(volume, x, z) && skyReady(world, x, z);
+        boolean ready = current && coversCamera(x, z) && skyReady(world, x, z);
         if (ready && focus.stationary()) focus.target(activeVolumeFence.x, activeVolumeFence.z);
         ownerBudgetNanos = focusBudget(ready);
         focusNanos = System.nanoTime() - now;
@@ -86,10 +85,11 @@ public final class RenderPipeline implements AutoCloseable {
     }
 
     public boolean nearLightingReady(World world, float x, float z) {
-        return hasIrradiance
-                && nearCovered(volume, x, z)
-                && currentCapture(activeVolumeFence, world)
-                && skyReady(world, x, z);
+        return coversCamera(x, z) && currentCapture(activeVolumeFence, world) && skyReady(world, x, z);
+    }
+
+    private boolean coversCamera(float x, float z) {
+        return hasIrradiance && VolumeCoverage.coversNeighborhood(volume, x, z);
     }
 
     private boolean skyReady(World world, float x, float z) {
@@ -103,7 +103,6 @@ public final class RenderPipeline implements AutoCloseable {
     }
 
     private boolean skyWorkPending(){return skyVisibility.pending()>0||skyLightingUpload!=null||desiredSky!=null&&desiredSky.data!=worldSky;}
-    private static boolean nearCovered(LightVolume v,float x,float z){return v!=null&&x-24>=v.x&&x+24<v.x+v.width&&z-24>=v.z&&z+24<v.z+v.length;}
     public long skyUploadPreemptions,obsoleteVolumes,reusedCurrentVolumes;
     private final LightingStores lightingStores=new LightingStores();
     public long lightingUploadBytes,lightingStoreAllocations,lightingStoreNanos;
@@ -193,10 +192,27 @@ public final class RenderPipeline implements AutoCloseable {
 
     /** Diagnostic only: age is since source capture, not a claim of stale geometry. */
     public record LightingCoverage(int coveredOfNine,boolean skyKnown,long sourceAgeMillis,boolean current,long submitted,long completed,long rejected,long pendingAgeMillis,int initialBudgetUpdates,boolean initialBudgetActive,boolean bakeDone,long workerId,long workerNanos,long workerCpuNanos) {}
-    public LightingCoverage lightingCoverage(World world,float x,float z){
-        int covered=0;for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++)if(volume!=null&&x+a*24>=volume.x&&x+a*24<volume.x+volume.width&&z+b*24>=volume.z&&z+b*24<volume.z+volume.length)covered++;
-        var timing=lighting.workerTiming();return new LightingCoverage(covered,worldSky!=null&&worldSky.sampleKnown(x,110,z,-1)>=0,activeVolumeFence==null?-1:(System.nanoTime()-activeVolumeFence.created)/1_000_000,activeVolumeFence!=null&&activeVolumeFence.valid(world,activeVolumeFence.x,activeVolumeFence.z),lighting.submitted,lighting.completed,lighting.rejected,lighting.pendingAgeNanos()/1_000_000,initialLightingUpdates,initialLightingFrame,lighting.bakeDone(),timing.id(),timing.wallNanos(),timing.cpuNanos());
+    public LightingCoverage lightingCoverage(World world, float x, float z) {
+        var timing = lighting.workerTiming();
+        return new LightingCoverage(
+                VolumeCoverage.coveredSamples(volume, x, z),
+                worldSky != null && worldSky.sampleKnown(x, 110, z, -1) >= 0,
+                activeVolumeFence == null
+                        ? -1
+                        : (System.nanoTime() - activeVolumeFence.created) / 1_000_000,
+                currentCapture(activeVolumeFence, world),
+                lighting.submitted,
+                lighting.completed,
+                lighting.rejected,
+                lighting.pendingAgeNanos() / 1_000_000,
+                initialLightingUpdates,
+                initialLightingFrame,
+                lighting.bakeDone(),
+                timing.id(),
+                timing.wallNanos(),
+                timing.cpuNanos());
     }
+
     public record SkyProgress(int cached,long published,long partial,long rejected,boolean localReady,long preemptions,boolean ceilingReady,long obsoleteVolumes,boolean gpuPending,long gpuAgeMillis,long gpuBytes,long sourceAgeMillis) {}
     public SkyProgress skyProgress(World world,float x,float z){return new SkyProgress(skyVisibility.cachedColumns(),skyVisibility.published,skyVisibility.partialPublications,skyVisibility.rejected,desiredSky!=null&&desiredSky.localReady(world,x,z),skyUploadPreemptions,SkyVisibilityScheduler.ceilingReady(desiredSky,world,x,z),obsoleteVolumes,skyLightingUpload!=null,skyLightingUpload==null?0:(System.nanoTime()-skyUploadStarted)/1_000_000,skyGpuBytes,activeSky==null?-1:(System.nanoTime()-activeSky.createdNanos)/1_000_000);}
     public Object lightingSkyKey(World world,float x,float z){
@@ -247,8 +263,7 @@ public final class RenderPipeline implements AutoCloseable {
         boolean tooFar = Math.abs(dx) > 80 || Math.abs(dz) > 80;
         if (!tooFar) {
             if (dx * focus.motionX + dz * focus.motionZ > 0) return;
-            if (canActivateVolume(world, desiredVolume, x, z))
-                return;
+            if (canActivateVolume(world, desiredVolume, x, z)) return;
         }
         if (lightingUpload != null && lightingUpload.replaceVolume) closeMainUpload();
         desiredVolume = volume;
@@ -257,12 +272,10 @@ public final class RenderPipeline implements AutoCloseable {
         obsoleteVolumes++;
     }
 
-    private static boolean insideVolume(LightVolume field, float x, float z) {
-        return field != null
-                && x >= field.x
-                && x < field.x + field.width
-                && z >= field.z
-                && z < field.z + field.length;
+    private boolean missingNearGi(float x, float z) {
+        return desiredVolume != volume
+                && pendingRootBuffer()
+                && !VolumeCoverage.coversNeighborhood(volume, x, z);
     }
 
     private long skyAllowance(float x, float z) {
@@ -273,9 +286,9 @@ public final class RenderPipeline implements AutoCloseable {
                         desiredSky == null ? null : desiredSky.data, x, z, focus.motionX, focus.motionZ))
             return 1_000_000L;
         if (skyWorkPending()) return 500_000L;
-        if (desiredVolume != volume && pendingRootBuffer() && !nearCovered(volume, x, z))
+        if (missingNearGi(x, z))
             return 250_000L;
-        if (!lightingBootstrapped || !insideVolume(volume, x, z)) return 1_000_000L;
+        if (!lightingBootstrapped || !VolumeCoverage.contains(volume, x, z)) return 1_000_000L;
         return 250_000L;
     }
 
@@ -323,7 +336,7 @@ public final class RenderPipeline implements AutoCloseable {
                             slotFree);
         lightingNanos = System.nanoTime() - stage;
         if (next != null) {
-            if (sameBounds(volume, next) && currentCapture(activeVolumeFence, world)) {
+            if (VolumeCoverage.sameBounds(volume, next) && currentCapture(activeVolumeFence, world)) {
                 // Keep the GPU data and original capture age when dependencies are unchanged.
                 desiredVolume = volume;
                 desiredVolumeFence = activeVolumeFence;
@@ -339,16 +352,6 @@ public final class RenderPipeline implements AutoCloseable {
 
     private static boolean currentCapture(WorldLighting.Capture capture, World world) {
         return capture != null && capture.valid(world, capture.x, capture.z);
-    }
-
-    static boolean sameBounds(LightVolume current, LightVolume next) {
-        return current != null
-                && current.x == next.x
-                && current.y == next.y
-                && current.z == next.z
-                && current.width == next.width
-                && current.height == next.height
-                && current.length == next.length;
     }
 
     private boolean lightingSettled() {
@@ -459,8 +462,7 @@ public final class RenderPipeline implements AutoCloseable {
 
     private void shareLightingBudget(World world, float x, float z, long deadline, int byteBudget) {
         boolean missingSky = SkyCoverage.needsUpdate(worldSky, x, z, focus.motionX, focus.motionZ);
-        boolean missingGi =
-                desiredVolume != volume && pendingRootBuffer() && !nearCovered(volume, x, z);
+        boolean missingGi = missingNearGi(x, z);
         var first = lightingPriority.next(missingGi, missingSky);
         if (first != LightingPriority.First.SKY) {
             long giDeadline =
@@ -533,13 +535,12 @@ public final class RenderPipeline implements AutoCloseable {
 
     private boolean canActivateVolume(World world, LightVolume next, float x, float z) {
         if (next == null) return true;
-        if (!insideVolume(next, x, z))
-            return false;
+        if (!VolumeCoverage.contains(next, x, z)) return false;
         // Keep a valid volume around the camera until the replacement covers it equally well.
-        boolean losesCoverage = !nearCovered(next, x, z) && nearCovered(volume, x, z);
-        return !losesCoverage
-                || activeVolumeFence == null
-                || !activeVolumeFence.valid(world, activeVolumeFence.x, activeVolumeFence.z);
+        boolean losesCoverage =
+                !VolumeCoverage.coversNeighborhood(next, x, z)
+                        && VolumeCoverage.coversNeighborhood(volume, x, z);
+        return !losesCoverage || !currentCapture(activeVolumeFence, world);
     }
 
     private void activateMainUpload() {
