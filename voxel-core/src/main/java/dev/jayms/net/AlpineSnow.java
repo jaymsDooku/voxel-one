@@ -2,7 +2,7 @@ package dev.jayms.net;
 
 /** Cumulative water-equivalent budget in blocks, with separate visible layer counts. */
 public record AlpineSnow(int ground, double snowfall, double windIn, double windOut, double melt,
-                         double iceIn, double iceOut, double snow, double firn, double ice,
+                         double iceIn, double iceOut, double creepIn, double creepOut, double snow, double firn, double ice,
                          int freshLayers, int firnLayers, int iceLayers) {
     public int depth() { return freshLayers + firnLayers + iceLayers; }
 

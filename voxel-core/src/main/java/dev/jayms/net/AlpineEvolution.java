@@ -138,13 +138,35 @@ final class AlpineEvolution {
             }
         }
 
+        double thickness() {
+            return ice/.92 + firn/.6 + snow/.25;
+        }
+
+        double creep(double difference) {
+            return Math.min(.245 * ice, .21 * Math.max(0,difference-.5));
+        }
+
         AlpineSnow pack(int h) {
             advance(years);
+            // One simultaneous relaxation of the final free surface. Each edge
+            // reads only pre-relaxation storage, independent of traversal order.
+            double received = 0, sent = 0;
+            for (int d = 0; d < 4; d++) {
+                int u = x + DX[d], v = z + DZ[d];
+                Fields f = g.fields(u,v);
+                if (!dry(f)) continue;
+                Site neighbor = site(u,v);
+                neighbor.advance(years);
+                double difference = (h + thickness()) - (f.height() + neighbor.thickness());
+                sent += creep(difference);
+                received += neighbor.creep(-difference);
+            }
+            double finalIce = ice + received - sent;
             int room = Terrain.MAX_Y - h;
-            int i = Math.min(room, (int) Math.round(ice/.92));
+            int i = Math.min(room, (int) Math.round(finalIce/.92));
             int f = Math.min(room-i, (int) Math.round(firn/.6));
             int n = Math.min(room-i-f, (int) Math.round(snow/.25));
-            return new AlpineSnow(h,snowfall,windIn,windOut,melt,iceIn,iceOut,snow,firn,ice,n,f,i);
+            return new AlpineSnow(h,snowfall,windIn,windOut,melt,iceIn,iceOut,received,sent,snow,firn,finalIce,n,f,i);
         }
     }
 
@@ -154,7 +176,7 @@ final class AlpineEvolution {
         if (result != null) return result;
         Fields b = g.fields(x,z);
         AlpineSnow pack = dry(b) ? site(x,z).pack(b.height())
-                : new AlpineSnow(b.height(),0,0,0,0,0,0,0,0,0,0,0,0);
+                : new AlpineSnow(b.height(),0,0,0,0,0,0,0,0,0,0,0,0,0,0);
         Ecology e = b.ecology();
         if (pack.depth() > 0 || e.zone() == Zone.NIVAL)
             e = new Ecology(pack.depth() > 0 ? Zone.NIVAL : Zone.BARREN, e.sunlight(),

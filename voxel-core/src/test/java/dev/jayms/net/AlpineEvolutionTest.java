@@ -36,6 +36,20 @@ class AlpineEvolutionTest {
         return sum;
     }
 
+    @Test void freeSurfaceDoesNotFormIsolatedIcePillars() {
+        for (int year : new int[]{8,16}) {
+            Terrain w = Terrain.evolved(748291,year,WINTER);
+            int spikes = 0;
+            for (int x = -95; x < 95; x++)
+                for (int z = -860; z < -690; z++) {
+                    int neighbor = Math.max(Math.max(w.surfaceHeight(x+1,z),w.surfaceHeight(x-1,z)),
+                            Math.max(w.surfaceHeight(x,z+1),w.surfaceHeight(x,z-1)));
+                    if (w.surfaceHeight(x,z) - neighbor >= 6) spikes++;
+                }
+            assertTrue(spikes < 15, "isolated peaks " + spikes);
+        }
+    }
+
     @Test void snowAndIceAccounting() {
         Terrain winter = Terrain.evolved(748291,8,WINTER);
         Terrain summer = Terrain.evolved(748291,8,SUMMER);
@@ -45,11 +59,11 @@ class AlpineEvolutionTest {
             for (int z = -810; z < -720; z++) {
                 var w = winter.fields(x,z);
                 var p = w.snow();
-                assertEquals(p.snowfall()+p.windIn()-p.windOut()+p.iceIn()-p.iceOut()-p.melt(),
+                assertEquals(p.snowfall()+p.windIn()-p.windOut()+p.iceIn()-p.iceOut()+p.creepIn()-p.creepOut()-p.melt(),
                         p.snow()+p.firn()+p.ice(),1e-9);
                 assertEquals(p.windOut(),winter.fields(x+1,z).snow().windIn(),1e-9);
                 assertEquals(iceImports(winter,x,z),p.iceIn(),1e-9);
-                assertTrue(p.ice() <= 8.00001);
+                assertTrue(p.ice() <= 16);
                 assertEquals(p.ground()+p.depth(),w.height());
                 assertTrue(w.height() <= 255);
                 assertEquals(0,young.fields(x,z).snow().ice());
