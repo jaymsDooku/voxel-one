@@ -2,7 +2,10 @@ package dev.jayms.render;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jayms.Chunk;
+import dev.jayms.ChunkPos;
 import dev.jayms.World;
+import dev.jayms.net.Blocks;
 
 import org.junit.jupiter.api.Test;
 
@@ -43,6 +46,25 @@ class LightingFocusTest {
             f.reset();
             f.sample(other, 140, 5, 5, 0);
             assertTrue(f.stationary());
+        }
+    }
+
+    @Test
+    void forecastFallsBackWhenOnlyTheCameraHasCeilingCoverage() throws Exception {
+        try (var world = new World(42)) {
+            var roof = new Chunk();
+            roof.setBlock(0, 0, 0, Blocks.STONE);
+            world.addChunk(new ChunkPos(3, 8, 0), roof);
+            var focus = new LightingFocus();
+            focus.sample(world, 0, 0, 1, 0);
+            focus.sample(world, 1, 1, 1_000_000_001L, 0);
+            assertTrue(SkyVisibilityScheduler.ceilingReady(null, world, 1, 1));
+            assertFalse(
+                    SkyVisibilityScheduler.ceilingReady(
+                            null, world, focus.requestedX, focus.requestedZ));
+            focus.constrain(world, null, 1, 1, true);
+            assertEquals(1, focus.requestedX);
+            assertEquals(1, focus.requestedZ);
         }
     }
 }
