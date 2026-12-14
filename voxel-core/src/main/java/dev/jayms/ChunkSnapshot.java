@@ -55,7 +55,11 @@ public final class ChunkSnapshot extends Chunk {
         if(x>=0&&y>=0&&z>=0&&x<16&&y<16&&z<16)return getBlock(x,y,z);
         int neighbor = paletteNeighbor(x,y,z);
         int own=getBlock(clamp(x,15),clamp(y,15),clamp(z,15));
-        return sealed&&opaque(own)&&opaque(neighbor)?0:neighbor;
+        if (!sealed || !opaque(neighbor)) return neighbor;
+        // Generated partials are opaque where occupied. Match value()'s per-leaf
+        // rule so a disappearing adjacent detailed column cannot open a hole.
+        if (opaque(own) || generatedAt(clamp(x,15),clamp(y,15),clamp(z,15)) != null) return 0;
+        return neighbor;
     }
     @Override int paletteNeighbor(int x,int y,int z) {
         if(x>=0&&y>=0&&z>=0&&x<16&&y<16&&z<16)return getBlock(x,y,z);
