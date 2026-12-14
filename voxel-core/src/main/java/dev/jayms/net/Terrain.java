@@ -5,7 +5,7 @@ import java.util.*;
 /** Seeded value noise and deterministic features, independent of chunk generation order. */
 public final class Terrain {
     public static final long DEFAULT_SEED = 748291L;
-    public static final int MIN_Y = -32, MAX_Y = 95, LIMIT = 1_000_000;
+    public static final int MIN_Y = -32, LEGACY_MAX_Y = 95, MAX_Y = 255, LIMIT = 1_000_000;
 
     public enum Biome {
         PLAINS,
@@ -16,7 +16,7 @@ public final class Terrain {
 
     public record Column(int height, Biome biome) {}
 
-    public static final int LEGACY_VERSION = 1, GEOGRAPHY_VERSION = 2, CURRENT_VERSION = 3;
+    public static final int LEGACY_VERSION = 1, GEOGRAPHY_VERSION = 2, CURRENT_VERSION = 3, ALPINE_VERSION = 4;
     public final int version;
     public final long seed;
     private final Geography geography;
@@ -37,11 +37,30 @@ public final class Terrain {
     }
 
     public Terrain(long seed, int version) {
-        if (version < LEGACY_VERSION || version > CURRENT_VERSION)
+        this(seed, version, AlpineSettings.DEFAULT);
+    }
+
+    /** Custom settings are for standalone sampling. Saved worlds use their version defaults. */
+    public Terrain(long seed, AlpineSettings settings) {
+        this(seed, ALPINE_VERSION, Objects.requireNonNull(settings));
+    }
+
+    public int maxY() {
+        return maxY(version);
+    }
+
+    public static int maxY(int version) {
+        if (version < LEGACY_VERSION || version > ALPINE_VERSION)
+            throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
+        return version == ALPINE_VERSION ? MAX_Y : LEGACY_MAX_Y;
+    }
+
+    private Terrain(long seed, int version, AlpineSettings settings) {
+        if (version < LEGACY_VERSION || version > ALPINE_VERSION)
             throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
         this.seed = seed;
         this.version = version;
-        geography = version >= GEOGRAPHY_VERSION ? new Geography(seed, version >= 3) : null;
+        geography = version >= GEOGRAPHY_VERSION ? new Geography(seed, version >= 3, version == ALPINE_VERSION ? settings : null) : null;
     }
 
     private long hash(int x, int z, long salt) {
@@ -121,7 +140,7 @@ public final class Terrain {
     }
 
     public int block(int x, int y, int z) {
-        if (y < MIN_Y || y > MAX_Y) return 0;
+        if (y < MIN_Y || y > maxY()) return 0;
         if (stressGrid != null && stressGrid.contains(x,z)) {
             if (y > stressGrid.grade()) return Blocks.AIR;
             return y == stressGrid.grade() ? stressGrid.surface(x,z) : y > stressGrid.grade()-5 ? Blocks.DIRT : Blocks.STONE;

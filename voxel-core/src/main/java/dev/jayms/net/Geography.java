@@ -24,6 +24,7 @@ public final class Geography {
     public record Reach(Node upstream, Node downstream, double width) {}
 
     public static final int SEA_LEVEL = 14;
+    private final AlpineLandscape alpine;
     private final boolean oceans;
     private final long seed;
     private final List<Reach> reaches;
@@ -32,7 +33,12 @@ public final class Geography {
     public Geography(long seed) { this(seed, false); }
 
     public Geography(long seed, boolean oceans) {
+        this(seed, oceans, null);
+    }
+
+    Geography(long seed, boolean oceans, AlpineSettings settings) {
         this.seed = seed;
+        alpine = settings == null ? null : new AlpineLandscape(this, settings);
         this.oceans = oceans;
         List<Reach> graph = new ArrayList<>();
         Node previous = null;
@@ -64,7 +70,7 @@ public final class Geography {
         return ((n ^ n >>> 31) >>> 11) * 0x1.0p-53;
     }
 
-    private double noise(double x, double z, long salt) {
+    double noise(double x, double z, long salt) {
         int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
         double a = curve(x - ix), b = curve(z - iz);
         return mix(
@@ -77,12 +83,12 @@ public final class Geography {
         return Math.max(0, Math.min(1, v));
     }
 
-    private static double curve(double v) {
+    static double curve(double v) {
         v = clamp(v);
         return v * v * (3 - 2 * v);
     }
 
-    private static double mix(double a, double b, double t) {
+    static double mix(double a, double b, double t) {
         return a + (b - a) * t;
     }
 
@@ -104,11 +110,11 @@ public final class Geography {
     public synchronized Fields fields(int x, int z) {
         long key = ((long) x << 32) ^ (z & 0xffffffffL);
         Fields cached=cache.get(key);if(cached!=null)return cached;
-        Fields result=sample(x,z);cache.put(key,result);return result;
+        Fields result = alpine == null ? sample(x,z) : alpine.sample(x,z);cache.put(key,result);return result;
     }
 
     // A broad open sea beyond a seeded, gently curved shore; includes the pilot river mouth.
-    private double shore(int x) { return 225 + (noise(x / 180.0, 0, 827) - .5) * 24; }
+    double shore(int x) { return 225 + (noise(x / 180.0, 0, 827) - .5) * 24; }
 
     public boolean ocean(int x, int z) {
         return oceans && z >= shore(x) && fields(x, z).height() < SEA_LEVEL;
