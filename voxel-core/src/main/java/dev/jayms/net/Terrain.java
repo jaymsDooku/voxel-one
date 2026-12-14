@@ -253,6 +253,8 @@ public final class Terrain {
         // Tilted, folded beds interrupted by intrusive granite bodies.
         double fold = 12 * (noise(x/82.,z/82.,1273)-.5);
         double datum = y + .08*x + .04*z + fold;
+        // Every twelve-block quarry interval intersects an ordinary stone bed.
+        if (Math.floorMod((int)Math.floor(datum),12) < 3) return Blocks.STONE;
         if (geology + .09 * (value(x,z,1233)-.5) > .66 || datum < -16 && y < -12)
             return Blocks.GRANITE;
         return Math.floorMod((int)Math.floor(datum),28) < 13 ? Blocks.SHALE : Blocks.LIMESTONE;

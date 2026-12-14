@@ -7,6 +7,22 @@ import dev.jayms.ChunkPos;
 import org.junit.jupiter.api.Test;
 
 class AlpineMaterialTest {
+    @Test void ordinaryStoneRemainsHarvestableNearSpawn() {
+        for (long seed : new long[]{748291,-819,81}) {
+            var t = new Terrain(seed,5);
+            int deposits = 0;
+            for (int x = -128; x <= 128; x += 8)
+                for (int z = -128; z <= 128; z += 8) {
+                    var f = t.fields(x,z);
+                    // Match the quarry eligibility and vertical search of CityHarvesting.
+                    if (f.geology() < .4 || f.settlement() || f.waterLevel() >= f.height()) continue;
+                    for (int y = f.height()-16; y <= f.height()-5; y++)
+                        if (t.block(x,y,z) == Blocks.STONE) deposits++;
+                }
+            assertTrue(deposits >= 32, "stone deposits for seed " + seed);
+        }
+    }
+
     @Test void geologicalUnitsAndTransitionScatter() {
         var t = new Terrain(748291,5);
         var units = new HashSet<Integer>();
