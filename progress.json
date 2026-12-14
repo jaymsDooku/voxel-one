@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T16:39:27+00:00",
+  "updatedAt": "2026-12-14T16:39:30+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5598,6 +5598,15 @@
       "status": "in_progress",
       "note": "Building a V4 surface comparison across viewing distances.",
       "updatedAt": "2026-12-14T16:39:27+00:00"
+    },
+    {
+      "id": "alpine-lesson-10",
+      "title": "Alpine field guide \u00b7 Optimisation and determinism",
+      "description": "Measuring generation and checking seam and traversal order consistency.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Measuring generation and checking seam and traversal order consistency.",
+      "updatedAt": "2026-12-14T16:39:30+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
