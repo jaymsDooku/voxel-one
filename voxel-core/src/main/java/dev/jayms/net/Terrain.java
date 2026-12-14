@@ -202,9 +202,10 @@ public final class Terrain {
                     && y > MIN_Y + 2
                     && noise(x / 18.0 + y * .19, z / 18.0 - y * .17, 401) > .82
                     && noise(x / 30.0, z / 30.0 + y * .11, 509) > .60) return 0;
-            if (version >= ALPINE_VERSION && y == h && fields(x,z).water().flow() > 0)
+            if (evolution != null && y >= h - 4) return alpineMaterial(x,y,z,fields(x,z));
+            if (version == ALPINE_VERSION && y == h && fields(x,z).water().flow() > 0)
                 return fields(x,z).water().deposit() >= .5 ? Blocks.SAND : Blocks.STONE;
-            if (version >= ALPINE_VERSION && y >= h - 2 && fields(x, z).shape().scree())
+            if (version == ALPINE_VERSION && y >= h - 2 && fields(x, z).shape().scree())
                 return y == h && value(x, z, 932) < .35 ? Blocks.SAND : Blocks.STONE;
             if (geography != null && fields(x, z).rockExposure() && y >= h - 3) return Blocks.STONE;
             if (geography != null
@@ -213,10 +214,11 @@ public final class Terrain {
                     && fields(x, z).geology() > .58
                     && value(Math.floorDiv(x, 5), Math.floorDiv(z, 5), 719 + Math.floorDiv(y, 4))
                             > .78) return Blocks.MINERAL;
+            if (evolution != null) return stratum(x,y,z,fields(x,z).geology());
             if (y == h)
                 return c.biome == Biome.DESERT
                         ? Blocks.SAND
-                        : c.biome == Biome.SNOWY_MOUNTAINS ? (evolution == null ? Blocks.SNOW : Blocks.STONE) : Blocks.GRASS;
+                        : c.biome == Biome.SNOWY_MOUNTAINS ? Blocks.SNOW : Blocks.GRASS;
             if (y >= h - 3) return c.biome == Biome.DESERT ? Blocks.SAND : Blocks.DIRT;
             return Blocks.STONE;
         }
@@ -245,6 +247,33 @@ public final class Terrain {
                     return Blocks.LEAVES;
             }
         return 0;
+    }
+
+    private int stratum(int x, int y, int z, double geology) {
+        // Tilted, folded beds interrupted by intrusive granite bodies.
+        double fold = 12 * (noise(x/82.,z/82.,1273)-.5);
+        double datum = y + .08*x + .04*z + fold;
+        if (geology + .09 * (value(x,z,1233)-.5) > .66 || datum < -16 && y < -12)
+            return Blocks.GRANITE;
+        return Math.floorMod((int)Math.floor(datum),28) < 13 ? Blocks.SHALE : Blocks.LIMESTONE;
+    }
+
+    private int alpineMaterial(int x, int y, int z, Geography.Fields f) {
+        int depth = f.snow().ground() - y;
+        if (f.settlement()) return depth == 0 ? Blocks.GRASS : Blocks.DIRT;
+        double grain = value(x,z,1311);
+        if (depth == 0 && f.waterLevel() > y)
+            return f.water().deposit() >= .5 || f.water().flow() == 0 ? Blocks.SAND : Blocks.GRAVEL;
+        if (f.shape().scree() && depth < 2) return Blocks.GRAVEL;
+        if (f.rockExposure()) return stratum(x,y,z,f.geology());
+        double frost = Geography.curve((f.snow().ground()-f.ecology().treeline())/38.);
+        double exposure = Geography.curve((f.shape().slope()-.35)/1.05);
+        double rubble = Math.max(frost,exposure);
+        if (depth >= 4 || grain < rubble*.72) return stratum(x,y,z,f.geology());
+        if (depth == 0 && grain < rubble) return Blocks.GRAVEL;
+        double dryness = Geography.curve((.37-f.moisture())/.18);
+        if (grain > 1-dryness) return Blocks.SAND;
+        return depth == 0 ? Blocks.GRASS : Blocks.DIRT;
     }
 
     private int forestBlock(int x, int y, int z) {
