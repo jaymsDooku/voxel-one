@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snow accumulation lab · Voxel One</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ed;color:#133e3c;font:16px/1.45 system-ui}main{max-width:900px;padding:clamp(12px,3vw,30px);margin:auto}small{font:bold 12px monospace;letter-spacing:.08em}h1{font:bold clamp(27px,5vw,42px) Georgia;margin:8px 0}p{margin:6px 0 14px}section{background:white;border:1px solid #dae3dc;padding:15px;border-radius:15px;margin:14px 0}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center}label{flex:1;min-width:130px;font-size:14px;font-weight:600}input{width:100%;accent-color:#167667;margin:8px 0;display:block}button,select{font:inherit;color:inherit;background:#fff;border:1px solid #8ba8a3;border-radius:8px;padding:7px;cursor:pointer}button:hover,select{background:#e6f3ed}svg{width:100%;display:block;cursor:crosshair}#read{background:#e6f3ed;padding:12px;border-radius:10px;margin-top:10px;font-variant-numeric:tabular-nums}#sum{font-weight:600;color:#21676c}.marker{fill:#ffb64a}button:focus-visible,input:focus-visible{outline:3px solid #c67720}output{color:#176e74}@media(max-width:540px){section{padding:10px}.controls{gap:8px}body{font-size:15px}button{font-size:14px}}
+</style>
+<main>
+<small>VOXEL ONE &nbsp; / &nbsp; 08 &nbsp; · &nbsp; SEED 748291 &nbsp; · &nbsp; Z −480</small>
+<h1>Where does the snow stay?</h1>
+<p>Follow one ridge from west to east. Reverse the wind and watch the snowfield move. The ground stays fixed.</p>
+<section>
+<div class="controls">
+<select id="dir" aria-label="Wind direction"><option value="8">West → East</option><option value="-8">East → West</option></select>
+<label>Wind transfer <output id="wo"></output><input id="wind" type="range" min="0" max="100" step="5" value="60"></label>
+<label>Summer melt <output id="mo"></output><input id="melt" type="range" min="0" max="2" step=".05" value="1"></label>
+<label>Years <output id="yo"></output><input id="years" type="range" min="1" max="10" value="5"></label>
+<button id="reset">Reset</button></div>
+<p><b>V4 surface</b> · White marks snow blocks. The dashed line is the local snowline.</p>
+<svg id="land" viewBox="0 0 774 235" role="img" aria-label="V4 mountain cross section. Select a column with the X slider below."></svg>
+<p><b>Experiment</b> · Blue bars show snow left after the last summer. The orange line marks your column.</p>
+<svg id="bars" viewBox="0 0 774 118" role="img" aria-label="Simulated surviving snow by column"></svg>
+<div id="sum"></div>
+</section>
+<section>
+<div class="controls"><button id="west">West face</button><button id="crest">Crest</button><button id="east">East face</button>
+<label>Column X <output id="xo"></output><input id="pos" type="range" min="-16" max="112" value="56"></label></div>
+<div id="read" aria-live="polite"></div>
+</section>
+<p>Each snowy V4 column receives one unit per winter. A crest must stand at least four blocks above both points eight blocks away. It can send fresh snow to the snowy point eight blocks downwind. Any transfer stays inside this section. Melt stops when the column runs out of snow.</p>
+<p>These units track relative snow mass. They do not measure ice thickness or predict glacier flow.</p>
+</main>
+<script>
+const rows=/*DATA*/;
+const el=id=>document.getElementById(id), val=id=>Number(el(id).value), fmt=v=>v.toFixed(2);
+function budget(d,w,m,n){
+ const drift=rows.map(()=>0);
+ for(let i=8;i<rows.length-8;i++){
+  const r=rows[i];
+  if(r[3]&&rows[i+d][3]&&r[1]>=4+Math.max(rows[i-8][1],rows[i+8][1])){
+   drift[i]-=w;drift[i+d]+=w;
+  }
+ }
+ const winter=rows.map((r,i)=>Number(r[3])+drift[i]);
+ const left=winter.map(v=>n*Math.max(0,v-m));
+ return {drift,winter,left};
+}
+const y=h=>222-(h-100)*1.73;
+function draw(){
+ const d=val('dir'),w=val('wind')/100,m=val('melt'),n=val('years'),j=val('pos')+16;
+ const {drift,winter,left}=budget(d,w,m,n),r=rows[j],x=6*j+3;
+ el('wo').textContent=Math.round(100*w)+'%';el('mo').textContent=fmt(m);el('yo').textContent=n;el('xo').textContent=r[0];
+ const marker='<path d="M'+x+' 0V240" stroke="#ffb64a" stroke-width="3"/>';
+ el('land').innerHTML='<rect width="774" height="235" fill="#234c5d"/>'+rows.map((a,i)=>
+ '<rect x="'+6*i+'" y="'+y(a[1])+'" width="6.2" height="235" fill="'+(a[4]==='MEADOW'?'#6c9469':'#749299')+'"/>'+
+ (a[3]?'<rect x="'+6*i+'" y="'+y(a[1])+'" width="6.2" height="6" fill="white"/>':'')).join('')+
+ '<polyline points="'+rows.map((a,i)=>(6*i+3)+','+y(a[2])).join(' ')+'" stroke="#ffe4a1" stroke-dasharray="7 5" stroke-width="2.5" fill="none"/>'+marker+
+ '<g fill="white" font-size="20"><text x="14" y="27">W</text><text x="740" y="27">E</text></g>';
+ const max=Math.max(4,Math.ceil(Math.max(...left)));
+ el('bars').innerHTML='<rect width="774" height="118" fill="#ecf4f5"/>'+left.map((v,i)=>'<rect x="'+6*i+'" y="'+(116-v*100/max)+'" width="6" height="'+v*100/max+'" fill="#247e9a"/>').join('')+marker+'<text x="10" y="22" font-size="18" fill="#14475b">'+max+' units</text>';
+ const total=left.reduce((a,b)=>a+b,0);
+ el('sum').textContent=96*n+' units fell · '+fmt(96*n-total)+' melted · '+fmt(total)+' remain';
+ el('read').innerHTML='<b>X '+r[0]+' · Y '+r[1]+' · '+(r[3]?'V4 snow':'No V4 snow')+'</b> · Snowline '+fmt(r[2])+'<br>Each winter · '+Number(r[3])+' fresh '+(drift[j]<0?'− ':'+ ')+fmt(Math.abs(drift[j]))+' drift = '+fmt(winter[j])+' units before melt<br>Each summer · '+fmt(Math.min(m,winter[j]))+' melted from this winter’s deposit<br><b>After '+n+(n===1?' year':' years')+' · '+fmt(left[j])+' units remain</b>';
+}
+for(const id of ['wind','years','melt','dir','pos'])el(id).oninput=draw;
+function pick(x){el('pos').value=x;draw()}
+el('west').onclick=()=>pick(40);el('crest').onclick=()=>pick(48);el('east').onclick=()=>pick(56);
+el('reset').onclick=()=>{el('wind').value=60;el('years').value=5;el('melt').value=1;el('dir').value=8;pick(56)};
+for(const id of ['land','bars'])el(id).onclick=e=>{const b=e.currentTarget.getBoundingClientRect();pick(Math.min(112,Math.max(-16,Math.floor((e.clientX-b.left)/b.width*129)-16)))};
+draw();
+</script></html>
