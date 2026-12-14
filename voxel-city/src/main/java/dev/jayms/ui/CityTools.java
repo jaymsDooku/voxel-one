@@ -356,7 +356,7 @@ public final class CityTools {
         }
     }
 
-    private List<CityFrame.Zone> visibleZones(CityFrame city, Matrix4f projection, Matrix4f view, int w, int h, float ground) {
+    private List<CityFrame.Zone> visibleZones(CityFrame city, Matrix4f projection, Matrix4f view, float ground) {
         if (city.stressGrid()==null) return city.zones();
         Matrix4f inverse=new Matrix4f(projection).mul(view).invert();
         float minX=Float.POSITIVE_INFINITY,minZ=minX,maxX=Float.NEGATIVE_INFINITY,maxZ=maxX;
@@ -375,7 +375,7 @@ public final class CityTools {
         for(int z=z0;z<=z1;z++) for(int x=x0;x<=x1;x++) result.add(city.stressGrid().zone(z*1000+x));
         return result;
     }
-    private void renderStressGrid(Overlay ui,int w,StressGrid grid) {
+    private void renderStressGrid(Overlay ui,int w) {
         float l=w-236;
         ui.rectangle(l,140,224,334,.025f,.04f,.065f,.96f);
         ui.text("STRESS TEST GRID",l+12,150,1.4f);
@@ -572,7 +572,7 @@ public final class CityTools {
         if (!isometric) return;
         if (!message.startsWith("Choose")) ui.text(message, 20, tool == 6 ? 140 + 13 * specialRowHeight(h) + 8 : 156, 1.3f, 1, .7f, .2f, 1);
         float ground = city.stressGrid() != null ? city.stressGrid().grade()+1.04f : city.roads().isEmpty() ? 32 : city.roads().get(0).y() + 1.04f;
-        for (var zone : visibleZones(city, projection, view, w, h, ground)) {
+        for (var zone : visibleZones(city, projection, view, ground)) {
             float[] color =
                     zone.type() == 0
                             ? new float[] {.3f, .95f, .5f}
@@ -610,7 +610,7 @@ public final class CityTools {
                         color[2],
                         1);
         }
-        if (city.stressGrid() != null) renderStressGrid(ui,w,city.stressGrid());
+        if (city.stressGrid() != null) renderStressGrid(ui,w);
         renderGuide(ui, w, h, projection, view, ground);
         if(tool>=0&&tool<4) {
             ui.rectangle(16,183,Math.min(w-32,604),30,.025f,.04f,.065f,.96f);

@@ -1,16 +1,15 @@
 import {bootstrapPlanet} from './bootstrap-planet.mjs';
 import {prepareAtlas,prepareRegion,preparedSample,scheduleSlices,patchColorDetail} from './prepared-surface.mjs';
 import {terrainPlan,DETAIL_LIMITS,terrainFeather} from './terrain-detail.mjs';
-import {combatCameraAt} from './entry-sequence.mjs';
-import {viewRay,coarseSample,surfaceRay} from './coarse-view.mjs';
+import {cameraAt,combatCameraAt,EntrySequence} from './entry-sequence.mjs';
+import {viewRay,surfaceRay} from './coarse-view.mjs';
 import {cloudDensity,cloudInterval} from './clouds.mjs';
 import {MATERIAL_COLORS} from './terrain.mjs';
-import {cameraAt,EntrySequence} from './entry-sequence.mjs';
-export {cameraAt} from './entry-sequence.mjs';
+export {cameraAt};
 // Original browser adapter. SI metres, linear radiance; one display conversion.
 // No external assets. Byte textures avoid float-target/filter extension assumptions.
-import {createPlanetVisualProfile,macroSample,sharedSample,localSphere,sphericalLocal} from './planet-profile.mjs';
-import {integrate,atmospherePreset,dot,sunlight,sampleMultiple,sphere} from './atmosphere.mjs';
+import {createPlanetVisualProfile,macroSample,localSphere,sphericalLocal} from './planet-profile.mjs';
+import {integrate,dot,sunlight,sampleMultiple,sphere} from './atmosphere.mjs';
 const vertex=`#version 300 es
 in vec2 position;out vec2 uv;
 void main(){uv=position*.5+.5;gl_Position=vec4(position,0,1);}`;

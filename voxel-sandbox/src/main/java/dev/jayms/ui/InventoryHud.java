@@ -282,11 +282,11 @@ public final class InventoryHud {
         ui.rectangle(0,0,w,h,.01f,.025f,.045f,.72f);
         if(crafting) {
             boolean wide=w>=1240&&h>=600;
-            if(wide) renderInventory(ui,inv,h,w,models,mx,my,22,h/2f-175,false);
+            if(wide) renderInventory(ui,inv,models,mx,my,22,h/2f-175,false);
             float bx=wide?558:12, bw=w-bx-12;
             float by=wide?56:12;
             renderBook(ui,inv,models,bx,by,bw,h-by-12,mx,my);
-        } else renderInventory(ui,inv,h,w,models,mx,my,w/2f-268,h/2f-175,true);
+        } else renderInventory(ui,inv,models,mx,my,w/2f-268,h/2f-175,true);
         if(!hoverName.isEmpty()) showTooltip(ui,hoverName,hoverDescription,mx,my,w,h);
     }
 
@@ -324,7 +324,7 @@ public final class InventoryHud {
         }
         if(row<lines) ui.text(line,x,y+row*18,1.3f);
     }
-    private void renderInventory(Overlay ui,Inventory inv,int h,int w,ModelLibrary models,float mx,float my,float x,float y,boolean tab) {
+    private void renderInventory(Overlay ui,Inventory inv,ModelLibrary models,float mx,float my,float x,float y,boolean tab) {
         ui.rectangle(x-10,y-65,524,370,.025f,.06f,.11f,.98f);
         ui.text("INVENTORY / 36 SLOTS",x,y-43,1.9f);
         if(tab) button(ui,"Recipe Book",x+365,y-49,139,"book",0,true);
@@ -337,7 +337,7 @@ public final class InventoryHud {
         }
         ui.text("Bottom row: hotbar. "+dropKey+" drops the held item in play.",x,y+265,1.3f);
         ui.text("Tab: focus | Enter: use | Escape: close",x,y+285,1.3f);
-        for(var hit:hits) if(hit.action().equals("slot")&&inside(hit,mx,my)&&inv.count(hit.value())>0) tooltip(ui,models.name(inv.type(hit.value())),Items.get(inv.type(hit.value())).description(),mx,my,w,h);
+        for(var hit:hits) if(hit.action().equals("slot")&&inside(hit,mx,my)&&inv.count(hit.value())>0) setTooltip(models.name(inv.type(hit.value())),Items.get(inv.type(hit.value())).description());
     }
     private void renderBook(Overlay ui,Inventory inv,ModelLibrary models,float x,float y,float width,float height,float mx,float my) {
         ui.rectangle(x,y,width,height,.025f,.06f,.105f,.99f);
@@ -382,7 +382,7 @@ public final class InventoryHud {
                 fit(ui,r.name(),tx+7,ty+64,tw-14,1.2f);
                 hits.add(new Hit(tx,ty,tw,83,"recipe",r.id(),true));
                 if(hits.size()-1==focus) ui.rectangle(tx,ty,tw,2,1,1,.4f,1);
-                if(inside(hits.get(hits.size()-1),mx,my)) tooltip(ui,models.name(r.output()),Items.get(r.output()).description(),mx,my,(int)(x+width+12),(int)(y+height+12));
+                if(inside(hits.get(hits.size()-1),mx,my)) setTooltip(models.name(r.output()),Items.get(r.output()).description());
             }
             if(tiles.isEmpty()) wrap(ui,"No recipes match. Clear search or Craftable now.",x+18,top+24,gw-12,3);
             fit(ui,"Scroll / Page Up / Down | "+tiles.size()+" entries",x+12,bottom-10,gw,1.3f);
@@ -434,7 +434,7 @@ public final class InventoryHud {
         button(ui,"Max "+r.maximum(inv),x+116,action,Math.max(85,width-116),"max",0,r.maximum(inv)>0&&!pending);
         button(ui,"Craft "+quantity+" batch"+(quantity==1?"":"es"),x,action+31,width,"craft",r.id(),missing.isEmpty()&&!pending);
     }
-    private void tooltip(Overlay ui,String name,String description,float mx,float my,int w,int h) {
+    private void setTooltip(String name,String description) {
         hoverName=name; hoverDescription=description;
     }
     private void showTooltip(Overlay ui,String name,String description,float mx,float my,int w,int h) {
