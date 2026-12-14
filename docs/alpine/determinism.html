@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snow accumulation lab · Voxel One</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ed;color:#133e3c;font:16px/1.45 system-ui}main{max-width:900px;padding:clamp(12px,3vw,30px);margin:auto}small{font:bold 12px monospace;letter-spacing:.08em}h1{font:bold clamp(27px,5vw,42px) Georgia;margin:8px 0}p{margin:6px 0 14px}section{background:white;border:1px solid #dae3dc;padding:15px;border-radius:15px;margin:14px 0}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center}label{flex:1;min-width:130px;font-size:14px;font-weight:600}input{width:100%;accent-color:#167667;margin:8px 0;display:block}button,select{font:inherit;color:inherit;background:#fff;border:1px solid #8ba8a3;border-radius:8px;padding:7px;cursor:pointer}button:hover,select{background:#e6f3ed}svg{width:100%;display:block;cursor:crosshair}#read{background:#e6f3ed;padding:12px;border-radius:10px;margin-top:10px;font-variant-numeric:tabular-nums}#sum{font-weight:600;color:#21676c}.marker{fill:#ffb64a}button:focus-visible,input:focus-visible{outline:3px solid #c67720}output{color:#176e74}@media(max-width:540px){section{padding:10px}.controls{gap:8px}body{font-size:15px}button{font-size:14px}}
+</style>
+<main>
+<small>VOXEL ONE &nbsp; / &nbsp; 10 &nbsp; · &nbsp; SEED 748291 &nbsp; · &nbsp; V4</small>
+<h1>Does the ridge survive a reload?</h1>
+<p>Four chunk footprints meet on the snowy ridge. Try to make the two sides disagree.</p>
+<section>
+<div class="controls">
+<select id="axis" aria-label="Boundary"><option>Across X = 48</option><option>Across Z = −480</option></select>
+<select id="mode" aria-label="Comparison"><option>Same coordinate</option><option>One block short</option></select>
+<button id="reset">Reset</button></div>
+<p>Two height traces follow the boundary. Dark dots mark the second chunk. Orange dots mark differing heights on the first chunk’s green line.</p>
+<svg id="plot" viewBox="0 0 740 245" role="img" aria-label="Boundary profiles from Y 150 to 230. Inspect individual values below."></svg>
+<div id="sum"></div>
+<label>Inspect <output id="where"></output><input id="pos" type="range" min="0" max="31" value="16"></label>
+<div id="read" aria-live="polite"></div>
+</section>
+<section>
+<div class="controls"><b>Repeat the survey</b>
+<select id="order" aria-label="Compare forward with"><option value="1">Reverse</option><option value="2">Shuffled</option></select></div>
+<p id="matches"></p>
+<p>Java also checked the full terrain fields and ground block at each site. The browser compares the saved heights by coordinate.</p>
+</section>
+<section>
+<b>How much does reuse save?</b>
+<p>One pass reads 1,024 column heights. Compare the median of seven pairs or inspect any single pair.</p>
+<label>Trial <output id="trial"></output><input id="run" type="range" min="0" max="7" value="0"></label>
+<div id="times" aria-live="polite"></div>
+<p>Recorded during the Java build after three warm-up pairs. These times include the sampling loop and exclude cache clearing, checks and rendering. Rebuild to measure your own machine.</p>
+</section>
+</main>
+<script>
+const [forward,reverse,shuffled,seams,cold,warm]=/*DATA*/;
+const el=id=>document.getElementById(id);
+function draw(){
+  const south=el('axis').selectedIndex, short=el('mode').selectedIndex;
+  const rows=seams[south], k=+el('pos').value;
+  const first=rows.map(r=>r[1-short]), second=rows.map(r=>r[2]);
+  const x=i=>54+21*i, y=h=>16+(230-h)*2.5, along=i=>(south?32:-496)+i;
+  let svg='';
+  for(let h=150;h<=230;h+=20)
+    svg+='<path d="M48 '+y(h)+'h674" stroke="#d7e3de"/><text x="6" y="'+(y(h)+6)+'">'+h+'</text>';
+  for(let i of [0,8,16,24,31])
+    svg+='<text text-anchor="middle" x="'+x(i)+'" y="239">'+along(i)+'</text>';
+  svg+='<path d="M'+x(k)+' 10v211" stroke="#c78320" stroke-dasharray="4 3"/>';
+  svg+='<polyline points="'+first.map((v,i)=>x(i)+','+y(v)).join(' ')+'" fill="none" stroke="#62b9a4" stroke-width="6"/>';
+  let errors=0;
+  second.forEach((v,i)=>{
+    if(first[i]!==v){
+      errors++;
+      svg+='<circle cx="'+x(i)+'" cy="'+y(first[i])+'" r="5" fill="#ec8320"/>';
+    }
+    svg+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="3" fill="#133e3c"/>';
+  });
+  el('plot').innerHTML=svg;
+  el('sum').textContent=errors+' of 32 heights differ. '+(short?'The test compares neighbours.':'Both sides sampled the same strip.');
+  el('where').textContent=(south?'X = ':'Z = ')+along(k);
+  const coord=d=>south?'Z = '+(-480-d):'X = '+(48-d);
+  el('read').textContent='First chunk at '+coord(short)+' gives Y = '+first[k]+'. Second chunk at '+coord(0)+' gives Y = '+second[k]+'. Gap = '+Math.abs(first[k]-second[k])+' blocks.';
+  const other=[forward,reverse,shuffled][el('order').value];
+  el('matches').textContent=forward.filter((v,i)=>v===other[i]).length+' of 1,024 heights match the forward pass.';
+  const n=+el('run').value;
+  const ms=a=>(n?a[n-1]:[...a].sort((a,b)=>a-b)[3])/1e6;
+  el('trial').textContent=n||'Median';
+  el('times').textContent='Cleared '+ms(cold).toFixed(3)+' ms · Cached '+ms(warm).toFixed(3)+' ms · Time ratio '+(ms(cold)/ms(warm)).toFixed(1)+'×';
+}
+document.querySelectorAll('input,select').forEach(e=>e.oninput=draw);
+el('plot').onclick=e=>{
+  const box=e.currentTarget.getBoundingClientRect();
+  el('pos').value=Math.round(((e.clientX-box.left)*740/box.width-54)/21);
+  draw();
+};
+el('reset').onclick=()=>{
+  document.querySelectorAll('select').forEach(e=>e.selectedIndex=0);
+  el('pos').value=16; el('run').value=0; draw();
+};
+draw();
+</script>
+</html>
