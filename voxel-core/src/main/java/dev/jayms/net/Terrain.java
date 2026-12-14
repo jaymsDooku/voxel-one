@@ -110,8 +110,11 @@ public final class Terrain {
         evolution = evolvedVersion(version) ? new AlpineEvolution(geography, years, settings.season(), detailedVersion(version)) : null;
     }
 
-    long hash(int x, int z, long salt) {
-        long n = seed ^ (x * 341873128712L) ^ (z * 132897987541L) ^ salt;
+    private long hash(int x, int z, long salt) {
+        return mix(seed ^ (x * 341873128712L) ^ (z * 132897987541L) ^ salt);
+    }
+
+    static long mix(long n) {
         n = (n ^ (n >>> 30)) * 0xbf58476d1ce4e5b9L;
         n = (n ^ (n >>> 27)) * 0x94d049bb133111ebL;
         return n ^ (n >>> 31);

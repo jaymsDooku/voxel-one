@@ -5,6 +5,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 class AlpineSurfaceTest {
+    @Test void mirroredSceneryAnchorsAreDistinct() {
+        var ids = new java.util.HashSet<Long>();
+        for (int x = -32; x < 32; x++) for (int z = -192; z < 192; z++)
+            assertTrue(ids.add(AlpineScenery.id(748291,x,z)));
+    }
+
     private final Terrain t = Terrain.detailed(748291,8,AlpineSettings.Season.SUMMER);
 
     @Test void bankRetainsWetFaceAndUnmodifiedWater() {

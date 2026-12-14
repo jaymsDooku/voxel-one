@@ -20,6 +20,12 @@ public final class AlpineScenery {
         }
     }
 
+    /** A bijective mix keeps mirrored signed coordinates distinct for a fixed seed. */
+    static long id(long seed, int x, int z) {
+        long packed = ((long)x << 32) | (z & 0xffffffffL);
+        return Terrain.mix(packed ^ seed ^ 3002);
+    }
+
     public static void scatter(List<Instance> batch, Terrain terrain, int x, int y, int z, TerrainCell cell) {
         var f = terrain.fields(x,z);
         if (f.settlement() || f.waterLevel() >= y || f.water().flow() > 0 || f.snow().quarters() > 0
@@ -30,7 +36,7 @@ public final class AlpineScenery {
         boolean meadow = f.ecology().zone() == Geography.Zone.MEADOW;
         for (int i = 0; i < 4; i++) {
             // Fixed quadrants leave at least a quarter block between centres.
-            long id = terrain.hash(2*x+(i&1),2*z+(i>>1),3002);
+            long id = id(terrain.seed,2*x+(i&1),2*z+(i>>1));
             int sx = 2+8*(i&1)+(int)(id>>>62&1)*4;
             int sz = 2+8*(i>>1)+(int)(id>>>61&1)*4;
             int sy = cell.height(sx,sz);
