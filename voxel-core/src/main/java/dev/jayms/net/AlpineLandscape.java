@@ -57,6 +57,8 @@ final class AlpineLandscape {
             scale /= settings.lacunarity();
         }
         double foothills = 19 + 15 * g.noise(x / 130., z / 130., 71);
+        // Small divides collect sheet runoff into distinct catchments on gentle ground.
+        foothills += 3 * (1 - range) * (g.noise(x / 22., z / 22., 731) - .5);
         double land = mix(26, foothills + 206 * range * sum / total, terrace);
         double marine = curve((z - g.shore(x) + 96) / 128);
         return mix(land, -6 + g.noise(x / 100., z / 100., 829) * 7, marine);

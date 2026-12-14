@@ -50,6 +50,12 @@ class AlpineDrainageTest {
                             for (int side : new int[]{-1,1}) {
                                 if (terrain.fields(u+side*dz,v+side*dx).water().flow() > 0) {
                                     widened++;
+                                    int mx = u+side*dz, mz = v+side*dx;
+                                    var edge = terrain.fields(mx,mz);
+                                    var next = terrain.fields(mx+dx,mz+dz);
+                                    if (next.water().flow() > 0)
+                                        assertTrue(Math.min(edge.waterLevel(), next.waterLevel())
+                                                > Math.max(edge.height(), next.height()));
                                     continue;
                                 }
                                 assertTrue(terrain.surfaceHeight(u+side*dz,v+side*dx) >= w.level());

@@ -9,7 +9,7 @@ import static dev.jayms.net.Geography.SEA_LEVEL;
  * Access is serialized by Geography.fields.
  */
 final class AlpineDrainage {
-    static final int STEP = 8, THRESHOLD = 7;
+    static final int STEP = 8, THRESHOLD = 23;
     private static final int[] DX = {STEP, 0, -STEP, 0}, DZ = {0, STEP, 0, -STEP};
     private final AlpineLandscape land;
     private final LongLruCache<Cell> cells = new LongLruCache<>(16384);
@@ -101,7 +101,7 @@ final class AlpineDrainage {
         return c.sediment = Math.min(2, Math.max(0, incoming - incision(c)));
     }
 
-    record Channel(int water, int bed, int flow, double incision, double deposit, boolean waterfall) {}
+    record Channel(int water, int toe, int bed, int flow, double incision, double deposit, boolean waterfall) {}
 
     private Channel reach(Cell a, Cell b, int offset) {
         if (!a.drainsTo(b.x,b.z) || flow(a) < THRESHOLD) return null;
@@ -116,7 +116,7 @@ final class AlpineDrainage {
         int water = a.level() - prior;
         double cut = incision(a), fill = deposit(a);
         int bed = a.level() - descent - 3 - (int) Math.round(cut - fill);
-        return new Channel(water, bed, flow(a), cut, fill, descent - prior >= 5);
+        return new Channel(water, a.level() - descent, bed, flow(a), cut, fill, descent - prior >= 5);
     }
 
     // Higher discharge overtops one or both shoulders. A shallow margin
@@ -127,11 +127,12 @@ final class AlpineDrainage {
         Channel margin = null;
         for (int i = 0; i < 4; i++) {
             Channel nearby = axis(x + DX[i]/STEP, z + DZ[i]/STEP);
-            if (nearby == null || nearby.flow < (i < 2 ? 12 : 20)) continue;
+            if (nearby == null || nearby.flow < (i < 2 ? 36 : 54)) continue;
             if (margin == null || nearby.water < margin.water) margin = nearby;
         }
         if (margin == null) return null;
-        return new Channel(margin.water, margin.bed + (margin.water - margin.bed) / 2,
+        // Halve the depth of the pool, keeping the full falling sheet above it.
+        return new Channel(margin.water, margin.toe, margin.bed + (margin.toe - margin.bed) / 2,
                 margin.flow, margin.incision / 2, margin.deposit / 2, false);
     }
 
@@ -142,7 +143,7 @@ final class AlpineDrainage {
         if (rx == 0 && rz == 0) {
             if (flow(a) < THRESHOLD) return null;
             double cut = incision(a), fill = deposit(a);
-            return new Channel(a.level(), a.level() - 3 - (int) Math.round(cut-fill),
+            return new Channel(a.level(), a.level(), a.level() - 3 - (int) Math.round(cut-fill),
                     flow(a), cut, fill, false);
         }
         Cell b = cell(a.x + (rx == 0 ? 0 : STEP), a.z + (rz == 0 ? 0 : STEP));
