@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T16:38:22+00:00",
+  "updatedAt": "2026-12-14T16:39:27+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5589,6 +5589,15 @@
       "status": "in_progress",
       "note": "Lesson 08 and offline snow lab published. Verified 96 V4 snow surfaces in 129 columns and mass balance across 34,440 experimental settings. PR 150 awaits independent review.",
       "updatedAt": "2026-12-14T16:38:22+00:00"
+    },
+    {
+      "id": "alpine-lesson-09",
+      "title": "Alpine field guide \u00b7 Materials and rendering",
+      "description": "Building a V4 surface comparison across viewing distances.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Building a V4 surface comparison across viewing distances.",
+      "updatedAt": "2026-12-14T16:39:27+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
