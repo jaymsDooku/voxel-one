@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T16:43:47+00:00",
+  "updatedAt": "2026-12-14T16:54:54+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5629,6 +5629,15 @@
       "status": "in_progress",
       "note": "Lesson 10 published. Verified three traversal orders and 64 seam samples. PR 152 awaits independent review.",
       "updatedAt": "2026-12-14T16:43:47+00:00"
+    },
+    {
+      "id": "alpine-evolution",
+      "title": "Alpine evolution \u00b7 Lessons 06\u201310",
+      "description": "Inventory and per-feature plans underway. Snow accumulation first, followed by ecology, drainage, materials and automated regression checks.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Inventory and per-feature plans underway. Snow accumulation first, followed by ecology, drainage, materials and automated regression checks.",
+      "updatedAt": "2026-12-14T16:54:54+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
