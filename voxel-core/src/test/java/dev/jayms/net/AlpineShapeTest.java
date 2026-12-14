@@ -26,6 +26,7 @@ class AlpineShapeTest {
                 var f = t.fields(x,z);
                 var shape = f.shape();
                 forms.add(shape.landform());
+                if (f.water().flow() > 0) continue;
                 int top = t.block(x,f.height(),z);
                 if (shape.cliff()) {
                     assertTrue(f.geology() > .42);

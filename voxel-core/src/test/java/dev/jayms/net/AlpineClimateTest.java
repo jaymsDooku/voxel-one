@@ -23,7 +23,7 @@ class AlpineClimateTest {
                     assertEquals(Blocks.SNOW, winter.block(x,w.height(),z));
                     if (summer.block(x,s.height(),z) != Blocks.SNOW) melts++;
                 }
-                if (w.ecology().rainShadow() > .8) {
+                if (w.waterLevel() <= w.height() && w.ecology().rainShadow() > .8) {
                     assertTrue(w.moisture() < .57);
                     sheltered++;
                 }

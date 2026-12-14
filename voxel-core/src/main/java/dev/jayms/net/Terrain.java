@@ -163,6 +163,8 @@ public final class Terrain {
                     && y > MIN_Y + 2
                     && noise(x / 18.0 + y * .19, z / 18.0 - y * .17, 401) > .82
                     && noise(x / 30.0, z / 30.0 + y * .11, 509) > .60) return 0;
+            if (version == ALPINE_VERSION && y == h && fields(x,z).water().flow() > 0)
+                return fields(x,z).water().deposit() >= .5 ? Blocks.SAND : Blocks.STONE;
             if (version == ALPINE_VERSION && y >= h - 2 && fields(x, z).shape().scree())
                 return y == h && value(x, z, 932) < .35 ? Blocks.SAND : Blocks.STONE;
             if (geography != null && fields(x, z).rockExposure() && y >= h - 3) return Blocks.STONE;

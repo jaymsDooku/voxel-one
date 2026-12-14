@@ -4,6 +4,7 @@ import static dev.jayms.net.Geography.*;
 
 /** V4 samples are independent of the pilot watershed used by V2 and V3. */
 final class AlpineLandscape {
+    private final AlpineDrainage drainage = new AlpineDrainage(this);
     private final Geography g;
     private final AlpineSettings settings;
 
@@ -30,6 +31,7 @@ final class AlpineLandscape {
 
     void clear() {
         heights.clear();
+        drainage.clear();
     }
 
     double relief(int x, int z) {
@@ -123,7 +125,8 @@ final class AlpineLandscape {
         double geology = g.noise(x / 110., z / 110., 509);
         Shape shape = shape(x,z,geology);
         double raw = relief(x,z);
-        int h = (int) Math.floor(shape.cliff() ? scarp(raw, geology) : raw);
+        Water water = drainage.erode(x,z,shape.cliff() ? scarp(raw, geology) : raw);
+        int h = water.bed();
         boolean settlement = Math.max(Math.abs(x - 8), Math.abs(z - 24)) <= 24;
         double sun = sunlight(shape.dx(), shape.dz());
         double shadow = shadow(x,z,h);
@@ -131,7 +134,7 @@ final class AlpineLandscape {
         double warmth = .48 + .4 * climate + .18 * (sun - .8);
         double temperature = clamp(warmth - Math.max(0, h - 40) / 150.);
         double moisture = clamp(.22 + .7 * g.noise(x / 270., z / 270., 173) - shadow * .45);
-        if (h < SEA_LEVEL) moisture = Math.max(.65, moisture);
+        if (water.level() > h) moisture = Math.max(.65, moisture);
         if (settlement) moisture = .48;
         double fertility = settlement ? .85 : clamp(.32 + moisture - shape.slope() * .35);
         double season = switch (settings.season()) {
@@ -146,12 +149,12 @@ final class AlpineLandscape {
         double chance = .84 * curve((treeline - h) / 22) * curve((moisture - .29) / .28)
                 * curve((1.2 - shape.slope()) / .8);
         boolean bare = shape.cliff() || shape.scree();
-        if (settlement || bare || h < SEA_LEVEL) chance = 0;
-        Zone zone = bare ? Zone.BARREN : h >= snowline ? Zone.NIVAL :
+        if (settlement || bare || water.level() > h) chance = 0;
+        Zone zone = water.level() > h ? Zone.LOWLAND : bare ? Zone.BARREN : h >= snowline ? Zone.NIVAL :
                 h >= treeline ? Zone.MEADOW : chance > 0 ?
                 (h > treeline - 22 ? Zone.SUBALPINE : Zone.WOODLAND) : Zone.LOWLAND;
         Ecology ecology = new Ecology(zone, sun, shadow, snowline, treeline, chance);
-        return new Fields(h, h < SEA_LEVEL ? SEA_LEVEL : Terrain.MIN_Y,
-                temperature, moisture, fertility, geology, shape.cliff(), settlement, shape, ecology);
+        return new Fields(h, water.level(),
+                temperature, moisture, fertility, geology, shape.cliff(), settlement, shape, ecology, water);
     }
 }

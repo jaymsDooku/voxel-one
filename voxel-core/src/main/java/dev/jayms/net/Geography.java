@@ -19,6 +19,9 @@ public final class Geography {
     public record Ecology(Zone zone, double sunlight, double rainShadow, double snowline,
                           double treeline, double treeChance) {}
 
+    public record Water(int bed, int level, int flow, double thermal, double incision,
+                        double deposit, boolean waterfall) {}
+
     public record Fields(
             int height,
             int waterLevel,
@@ -28,11 +31,11 @@ public final class Geography {
             double geology,
             boolean rockExposure,
             boolean settlement,
-            Shape shape, Ecology ecology) {
+            Shape shape, Ecology ecology, Water water) {
         public Fields(int height, int waterLevel, double temperature, double moisture,
                       double fertility, double geology, boolean rockExposure, boolean settlement) {
             this(height, waterLevel, temperature, moisture, fertility, geology, rockExposure,
-                    settlement, null, null);
+                    settlement, null, null, null);
         }
     }
 
