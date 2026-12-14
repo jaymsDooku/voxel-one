@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Materials lab · Voxel One</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ed;color:#133e3c;font:16px/1.45 system-ui}main{max-width:900px;padding:clamp(12px,3vw,30px);margin:auto}small{font:bold 12px monospace;letter-spacing:.08em}h1{font:bold clamp(27px,5vw,42px) Georgia;margin:8px 0}p{margin:6px 0 14px}section{background:white;border:1px solid #dae3dc;padding:15px;border-radius:15px;margin:14px 0}.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center}label{flex:1;min-width:130px;font-size:14px;font-weight:600}input{width:100%;accent-color:#167667;margin:8px 0;display:block}button,select{font:inherit;color:inherit;background:#fff;border:1px solid #8ba8a3;border-radius:8px;padding:7px;cursor:pointer}button:hover,select{background:#e6f3ed}svg{width:100%;display:block;cursor:crosshair}#read{background:#e6f3ed;padding:12px;border-radius:10px;margin-top:10px;font-variant-numeric:tabular-nums}#sum{font-weight:600;color:#21676c}.marker{fill:#ffb64a}button:focus-visible,input:focus-visible{outline:3px solid #c67720}output{color:#176e74}@media(max-width:540px){section{padding:10px}.controls{gap:8px}body{font-size:15px}button{font-size:14px}}
+.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:16px}
+canvas{width:100%;display:block;cursor:crosshair;outline:1px solid #809691;margin:8px 0}
+i{display:inline-block;width:1em;height:1em;border:1px solid #54716e;vertical-align:middle;margin-right:5px}
+</style>
+<main>
+<small>VOXEL ONE &nbsp; / &nbsp; 09 &nbsp; · &nbsp; SEED 748291</small>
+<h1>Where did the snow go?</h1>
+<p>Look straight down at the same 32 × 32 blocks twice. Try a smaller cell to see which boundaries return. X increases rightward and Z increases downward.</p>
+<section>
+<div class="controls">
+<label>Cell width <select id="step"><option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option></select> blocks</label>
+<button id="patch">Sand patch</button><button id="edge">Meadow edge</button>
+</div>
+<p id="key" class="controls"></p>
+<div class="maps">
+<div><b>Underfoot · 1,024 top faces</b><canvas width="640" height="640" id="near" aria-label="Detailed V4 surface"></canvas></div>
+<div><b id="title"></b><canvas width="640" height="640" id="far" aria-label="Coarse surface sampled at cell centres"></canvas></div>
+</div>
+<p id="sum"></p>
+<div class="controls">
+<label>X <output id="xo"></output><input type="range" id="x" min="-96" max="-65" value="-72"></label>
+<label>Z <output id="zo"></output><input type="range" id="z" min="-608" max="-577" value="-584"></label>
+</div>
+Tap either map or use the sliders. Orange outlines the cell containing your column. The dark dot marks its sample.
+<div id="read" aria-live="polite"></div>
+</section>
+<p>Try <b>Meadow edge</b>. Count the snowy columns hidden by one green face. At width 16, can you find any green left in the distance view?</p>
+<p>These diagrams use V4 ground blocks and the distant mesh’s sampling rule. They omit lighting, side faces, trees, edits and camera perspective. Width is a manual choice here.</p>
+</main>
+<script>
+const rows=/*DATA*/;
+const el=id=>document.getElementById(id);
+const materials=[1,3,5,4], names={1:'Meadow grass',3:'Stone',5:'Snow',4:'Sand'};
+const colors={1:'#4da636',3:'#8c949e',5:'#e8f5ff',4:'#e0c47a'};
+el('key').innerHTML=materials.map(b=>'<span><i style="background:'+colors[b]+'"></i>'+names[b]+'</span>').join('');
+function sample(x,z,s){
+ const mid=v=>Math.floor(v/s)*s+Math.floor(s/2);
+ return rows[32*mid(z)+mid(x)];
+}
+function draw(id,s,x,z,w){
+ const c=el(id).getContext('2d');
+ let miss=0;
+ for(let j=0;j<32;j++) for(let i=0;i<32;i++){
+  const b=sample(i,j,s)[0];
+  c.fillStyle=colors[b];c.fillRect(i*20,j*20,20,20);
+  if(b!==rows[j*32+i][0])miss++;
+ }
+ c.lineWidth=5;c.strokeStyle='#ea6922';c.strokeRect(x*20+3,z*20+3,w*20-6,w*20-6);
+ const d=Math.floor(w/2);
+ c.beginPath();c.arc((x+d)*20+10,(z+d)*20+10,6,0,2*Math.PI);
+ c.fillStyle='#0c2927';c.fill();c.lineWidth=2;c.strokeStyle='white';c.stroke();
+ return miss;
+}
+function render(){
+ const w=Number(el('step').value),u=Number(el('x').value)+96,v=Number(el('z').value)+608;
+ const x=u-u%w,z=v-v%w,d=Math.floor(w/2),[b,h,zone]=sample(x,z,w);
+ const n=[0,0,0,0,0,0];
+ for(let j=z;j<z+w;j++)for(let i=x;i<x+w;i++)n[rows[j*32+i][0]]++;
+ draw('near',1,x,z,w);
+ const miss=draw('far',w,x,z,w);
+ el('title').textContent='Distance · '+(1024/w/w).toLocaleString('en')+' top faces';
+ el('sum').textContent=miss+' of 1,024 columns change displayed material.';
+ el('xo').value=u-96;el('zo').value=v-608;
+ el('read').innerHTML='<b>Underfoot</b> · '+names[sample(u,v,1)[0]]+
+ '<br><b>Inside the outline</b> · '+materials.map(m=>n[m]+' '+names[m].toLowerCase()).join(' · ')+
+ '<br><b>Sample</b> · X '+(x+d-96)+', Z '+(z+d-608)+', Y '+h+' · '+zone+
+ '<br><b>Distance</b> · '+names[b]+' covers all '+w*w+' positions. '+(w*w-n[b])+' differ from the original.';
+ return miss;
+}
+function selectPoint(x,z){
+ el('x').value=x;el('z').value=z;render();
+}
+for(const id of ['near','far'])el(id).onclick=e=>{
+ const r=e.currentTarget.getBoundingClientRect();
+ selectPoint(Math.floor(32*(e.clientX-r.left)/r.width)-96,Math.floor(32*(e.clientY-r.top)/r.height)-608);
+};
+for(const id of ['x','z','step'])el(id).oninput=render;
+el('patch').onclick=()=>{el('step').value=8;selectPoint(-72,-584)};
+el('edge').onclick=()=>{el('step').value=8;selectPoint(-88,-600)};
+for(const [width,expected] of [[1,0],[2,136],[4,197],[16,534],[8,349]]){
+ el('step').value=width;
+ if(render()!==expected)throw Error('Check width '+width);
+}
+</script>
