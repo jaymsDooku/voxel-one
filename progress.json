@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T23:45:43+00:00",
+  "updatedAt": "2026-12-14T23:55:32+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5664,10 +5664,16 @@
       "id": "terrain-v6",
       "title": "Terrain V6 \u00b7 Fractional scenery",
       "description": "Preparing V5 controls and an opt-in fractional surface pipeline with independent review.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "image",
+          "label": "terrain v6.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/terrain-v6.png"
+        }
+      ],
       "status": "in_progress",
-      "note": "Preparing V5 controls and an opt-in fractional surface pipeline with independent review.",
-      "updatedAt": "2026-12-14T23:45:43+00:00"
+      "note": "Ridge error fell from 0.326 to 0.062 blocks across 59,584 deposits. Two-player restart and 32-seed corner checks passed. Reviewer retested the sealed mesh and lighting fixes. Scenery and distance work continues.",
+      "updatedAt": "2026-12-14T23:55:32+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
