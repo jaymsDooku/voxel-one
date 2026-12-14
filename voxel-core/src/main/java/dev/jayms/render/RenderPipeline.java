@@ -85,40 +85,49 @@ public final class RenderPipeline implements AutoCloseable {
     private WorldLighting.Capture desiredVolumeFence,activeVolumeFence;
     private boolean lightingBootstrapped,initialLightingFrame;
     private int initialLightingUpdates;
-    private World focusWorld;private float previousFocusX,previousFocusZ,motionX,motionZ,requestedX,requestedZ;
-    public long focusNanos,ownerBudgetNanos=FrameBudget.STREAMING_CPU_NANOS;
+    private final LightingFocus focus = new LightingFocus();
+    public long focusNanos, ownerBudgetNanos = FrameBudget.STREAMING_CPU_NANOS;
     private final LightingPriority lightingPriority = new LightingPriority();
-    private long previousFocusTime,lastVolumeLatency;private boolean focusPrepared;
-    public void prepareFocus(World world,float x,float z){
-        long now=System.nanoTime();float dx=focusWorld==world?x-previousFocusX:0,dz=focusWorld==world?z-previousFocusZ:0;
-        double elapsed=previousFocusTime==0?0:(now-previousFocusTime)/1e9;
-        if(Math.abs(dx)>64||Math.abs(dz)>64){dx=dz=0;}
-        motionX=dx;motionZ=dz;double horizon=Math.max(.25,lastVolumeLatency/1e9)*1.5;
-        float vx=elapsed>0?(float)(dx/elapsed):0,vz=elapsed>0?(float)(dz/elapsed):0;
-        requestedX=x+(Math.abs(vx)<.001f?0:Math.max(-80,Math.min(80,(float)(vx*horizon)+Math.copySign(24,vx))));
-        requestedZ=z+(Math.abs(vz)<.001f?0:Math.max(-80,Math.min(80,(float)(vz*horizon)+Math.copySign(24,vz))));
-        if(!SkyVisibilityScheduler.ceilingReady(desiredSky,world,requestedX,requestedZ)&&SkyVisibilityScheduler.ceilingReady(desiredSky,world,x,z)){requestedX=x;requestedZ=z;}
-        // Bound lead relative to the current camera. Clamping against the OLD
-        // field center can request terrain behind a moving camera near its edge.
-        if(volume!=null&&x>=volume.x&&x<volume.x+volume.width&&z>=volume.z&&z<volume.z+volume.length&&activeVolumeFence!=null&&activeVolumeFence.valid(world,activeVolumeFence.x,activeVolumeFence.z)){
-            requestedX=Math.max(x-32,Math.min(x+32,requestedX));
-            requestedZ=Math.max(z-32,Math.min(z+32,requestedZ));
-        }else{requestedX=x;requestedZ=z;} // Missing/stale coverage needs the camera's area first.
-        focusWorld=world;previousFocusX=x;previousFocusZ=z;previousFocusTime=now;focusPrepared=true;
-        boolean ready=nearLightingReady(world,x,z);
-        // A stationary camera does not need a new anchor while its neighborhood
-        // is already covered by a current field.
-        if(ready&&motionX==0&&motionZ==0){requestedX=activeVolumeFence.x;requestedZ=activeVolumeFence.z;}
-        boolean uploading=desiredVolume!=null&&desiredVolume!=volume||skyWorkPending();
-        ownerBudgetNanos=initialLightingBudget()?FrameBudget.INITIAL_LIGHTING_CPU_NANOS:ready&&!uploading?FrameBudget.STREAMING_CPU_NANOS:FrameBudget.CRITICAL_LIGHTING_CPU_NANOS;
-        focusNanos=System.nanoTime()-now;
+    private long lastVolumeLatency;
+    private boolean focusPrepared;
+
+    public void prepareFocus(World world, float x, float z) {
+        long now = System.nanoTime();
+        focus.sample(world, x, z, now, lastVolumeLatency);
+        boolean current = insideVolume(volume, x, z) && currentCapture(activeVolumeFence, world);
+        focus.constrain(world, desiredSky, x, z, current);
+        focusPrepared = true;
+        boolean ready =
+                current && hasIrradiance && nearCovered(volume, x, z) && skyReady(world, x, z);
+        if (ready && focus.stationary()) focus.target(activeVolumeFence.x, activeVolumeFence.z);
+        ownerBudgetNanos = focusBudget(ready);
+        focusNanos = System.nanoTime() - now;
     }
-    /** First playable area and per-frame budget use the same bounded readiness check. */
-    public boolean nearLightingReady(World world,float x,float z){
-        if(!hasIrradiance||!nearCovered(volume,x,z)||activeVolumeFence==null||!activeVolumeFence.valid(world,activeVolumeFence.x,activeVolumeFence.z)||worldSky==null||activeSky!=null&&!activeSky.belongsTo(world))return false;
-        return SkyCoverage.covers(worldSky, x, z);
+
+    private long focusBudget(boolean ready) {
+        if (initialLightingBudget()) return FrameBudget.INITIAL_LIGHTING_CPU_NANOS;
+        boolean uploading = (desiredVolume != null && desiredVolume != volume) || skyWorkPending();
+        if (ready && !uploading) return FrameBudget.STREAMING_CPU_NANOS;
+        return FrameBudget.CRITICAL_LIGHTING_CPU_NANOS;
     }
-    public void resetFocus(){focusWorld=null;previousFocusTime=0;focusPrepared=false;motionX=motionZ=0;}
+
+    public boolean nearLightingReady(World world, float x, float z) {
+        return hasIrradiance
+                && nearCovered(volume, x, z)
+                && currentCapture(activeVolumeFence, world)
+                && skyReady(world, x, z);
+    }
+
+    private boolean skyReady(World world, float x, float z) {
+        return (activeSky == null || activeSky.belongsTo(world))
+                && SkyCoverage.covers(worldSky, x, z);
+    }
+
+    public void resetFocus() {
+        focus.reset();
+        focusPrepared = false;
+    }
+
     private boolean skyWorkPending(){return skyVisibility.pending()>0||skyLightingUpload!=null||desiredSky!=null&&desiredSky.data!=worldSky;}
     private static boolean nearCovered(LightVolume v,float x,float z){return v!=null&&x-24>=v.x&&x+24<v.x+v.width&&z-24>=v.z&&z+24<v.z+v.length;}
     public long skyUploadPreemptions,obsoleteVolumes,reusedCurrentVolumes;
@@ -245,7 +254,7 @@ public final class RenderPipeline implements AutoCloseable {
     public record SkyProgress(int cached,long published,long partial,long rejected,boolean localReady,long preemptions,boolean ceilingReady,long obsoleteVolumes,boolean gpuPending,long gpuAgeMillis,long gpuBytes,long sourceAgeMillis) {}
     public SkyProgress skyProgress(World world,float x,float z){return new SkyProgress(skyVisibility.cachedColumns(),skyVisibility.published,skyVisibility.partialPublications,skyVisibility.rejected,desiredSky!=null&&desiredSky.localReady(world,x,z),skyUploadPreemptions,SkyVisibilityScheduler.ceilingReady(desiredSky,world,x,z),obsoleteVolumes,skyLightingUpload!=null,skyLightingUpload==null?0:(System.nanoTime()-skyUploadStarted)/1_000_000,skyGpuBytes,activeSky==null?-1:(System.nanoTime()-activeSky.createdNanos)/1_000_000);}
     public Object lightingSkyKey(World world,float x,float z){
-        if(motionX==0&&motionZ==0&&nearLightingReady(world,x,z))return SkyVisibilityScheduler.ceilingKey(desiredSky,world,activeVolumeFence.x,activeVolumeFence.z);
+        if(focus.stationary()&&nearLightingReady(world,x,z))return SkyVisibilityScheduler.ceilingKey(desiredSky,world,activeVolumeFence.x,activeVolumeFence.z);
         return SkyVisibilityScheduler.ceilingKey(desiredSky,world,x,z);
     }
     public int skyPending(){return skyVisibility.pending();}
@@ -291,7 +300,7 @@ public final class RenderPipeline implements AutoCloseable {
         float dz = desiredVolume.z + 48 - z;
         boolean tooFar = Math.abs(dx) > 80 || Math.abs(dz) > 80;
         if (!tooFar) {
-            if (dx * motionX + dz * motionZ > 0) return;
+            if (dx * focus.motionX + dz * focus.motionZ > 0) return;
             if (canActivateVolume(world, desiredVolume, x, z))
                 return;
         }
@@ -313,9 +322,9 @@ public final class RenderPipeline implements AutoCloseable {
     private long skyAllowance(float x, float z) {
         if (initialLightingFrame) return 3_000_000L;
         // Missing camera sky appears as darkness outside the GI volume.
-        if (SkyCoverage.needsUpdate(worldSky, x, z, motionX, motionZ)
+        if (SkyCoverage.needsUpdate(worldSky, x, z, focus.motionX, focus.motionZ)
                 && SkyCoverage.needsUpdate(
-                        desiredSky == null ? null : desiredSky.data, x, z, motionX, motionZ))
+                        desiredSky == null ? null : desiredSky.data, x, z, focus.motionX, focus.motionZ))
             return 1_000_000L;
         if (skyWorkPending()) return 500_000L;
         if (desiredVolume != volume && pendingRootBuffer() && !nearCovered(volume, x, z))
@@ -333,8 +342,8 @@ public final class RenderPipeline implements AutoCloseable {
         var rebuilt =
                 skyVisibility.update(
                         world,
-                        SkyCoverage.ahead(x, motionX),
-                        SkyCoverage.ahead(z, motionZ),
+                        SkyCoverage.ahead(x, focus.motionX),
+                        SkyCoverage.ahead(z, focus.motionZ),
                         Math.min(allowance, remaining / 2),
                         initialLightingFrame);
         skyBuildNanos = skyVisibility.ownerNanos;
@@ -350,14 +359,14 @@ public final class RenderPipeline implements AutoCloseable {
         boolean skyReady =
                 System.nanoTime() < deadline
                         && SkyVisibilityScheduler.ceilingReady(
-                                desiredSky, world, requestedX, requestedZ);
+                                desiredSky, world, focus.requestedX, focus.requestedZ);
         LightVolume next = null;
         if (System.nanoTime() < deadline)
             next =
                     lighting.updatePredicted(
                             world,
-                            requestedX,
-                            requestedZ,
+                            focus.requestedX,
+                            focus.requestedZ,
                             x,
                             z,
                             1,
@@ -447,8 +456,8 @@ public final class RenderPipeline implements AutoCloseable {
                         desiredSky.data,
                         x,
                         z,
-                        motionX,
-                        motionZ,
+                        focus.motionX,
+                        focus.motionZ,
                         skyUploadRetargeted)) {
             skyLightingUpload.refreshSky(world, desiredSky, true);
             skyUploadRetargeted = true;
@@ -503,7 +512,7 @@ public final class RenderPipeline implements AutoCloseable {
     }
 
     private void shareLightingBudget(World world, float x, float z, long deadline, int byteBudget) {
-        boolean missingSky = SkyCoverage.needsUpdate(worldSky, x, z, motionX, motionZ);
+        boolean missingSky = SkyCoverage.needsUpdate(worldSky, x, z, focus.motionX, focus.motionZ);
         boolean missingGi =
                 desiredVolume != volume && pendingRootBuffer() && !nearCovered(volume, x, z);
         var first = lightingPriority.next(missingGi, missingSky);
@@ -1063,7 +1072,7 @@ public final class RenderPipeline implements AutoCloseable {
     public void close() {
         if (lightingUpload != null) closeMainUpload();
         if (skyLightingUpload != null) closeSkyUpload();
-        activeSky=null;skyVisibility.close();desiredSky=null;desiredVolume=null;volume=null;worldSky=null;desiredVolumeFence=activeVolumeFence=null;lightingBootstrapped=false;initialLightingUpdates=0;initialLightingFrame=false;hasIrradiance=false;activeRootBuffer=false;focusPrepared=false;focusWorld=null;previousFocusTime=lastVolumeLatency=0;
+        activeSky=null;skyVisibility.close();desiredSky=null;desiredVolume=null;volume=null;worldSky=null;desiredVolumeFence=activeVolumeFence=null;lightingBootstrapped=false;initialLightingUpdates=0;initialLightingFrame=false;hasIrradiance=false;activeRootBuffer=false;resetFocus();lastVolumeLatency=0;
         lighting.close();
         hiZ.close(); gpuDraw.close(); frameBudget.close(); transport.close(); clusters.close(); particles.close(); probes.close(); water.close();
         if (targets != null) targets.close();
