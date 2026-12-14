@@ -36,7 +36,7 @@ final class TextureTarget implements AutoCloseable {
         TextureTarget target = new TextureTarget();
         try {
             target.bindColor(width, height);
-            // The effects shader writes reprojected depth as a second color output.
+            // The effects shader writes scene depth as a second color output.
             attach(target.depth, GL_COLOR_ATTACHMENT1, GL_R32F, GL_RED, GL_LINEAR, width, height);
             glDrawBuffers(new int[] {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1});
             checkComplete("temporal");
