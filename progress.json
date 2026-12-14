@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T14:06:13+00:00",
+  "updatedAt": "2026-12-14T14:52:30+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5479,6 +5479,15 @@
       "status": "in_progress",
       "note": "Verified 37,249 columns at five radii against Java and tested five landmarks, keyboard and edge clicks in Chromium at 390 and 1250 pixels. Independent review pending.",
       "updatedAt": "2026-12-14T14:06:13+00:00"
+    },
+    {
+      "id": "alpine-field-guide-05",
+      "title": "Alpine field guide \u00b7 Climate and the snowline",
+      "description": "Comparing regional warmth and elevation cooling on fixed V3 profiles.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Comparing regional warmth and elevation cooling on fixed V3 profiles.",
+      "updatedAt": "2026-12-14T14:52:30+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
