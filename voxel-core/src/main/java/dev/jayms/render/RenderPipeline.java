@@ -288,7 +288,7 @@ public final class RenderPipeline implements AutoCloseable {
             float cx=desiredVolume.x+48,cz=desiredVolume.z+48;boolean outside=x<desiredVolume.x||x>=desiredVolume.x+desiredVolume.width||z<desiredVolume.z||z>=desiredVolume.z+desiredVolume.length;
             boolean toward=(cx-x)*motionX+(cz-z)*motionZ>0;boolean oldGood=nearCovered(volume,x,z)&&activeVolumeFence!=null&&activeVolumeFence.valid(world,activeVolumeFence.x,activeVolumeFence.z);
             if(Math.abs(cx-x)>80||Math.abs(cz-z)>80||(outside&&!toward)||(!toward&&!nearCovered(desiredVolume,x,z)&&oldGood)||(motionX==0&&motionZ==0&&!nearCovered(desiredVolume,x,z)&&oldGood)){
-                if(lightingUpload!=null&&lightingUpload.replaceVolume){lightingUpload.close();lightingUpload=null;}
+                if (lightingUpload != null && lightingUpload.replaceVolume) closeMainUpload();
                 desiredVolume=volume;desiredVolumeFence=null;lighting.invalidateAccepted();obsoleteVolumes++;
             }
         }
@@ -397,31 +397,98 @@ public final class RenderPipeline implements AutoCloseable {
         return start >= deadline ? deadline : start + (deadline - start) / 2;
     }
 
-    private void pumpMainLighting(World world,float x,float z,long deadline,int byteBudget){
-        if(System.nanoTime()>=deadline)return;
-        if(desiredVolume!=volume&&lightingUpload!=null&&!lightingUpload.replaceVolume){lightingUpload.close();lightingUpload=null;skyUploadPreemptions++;}
-        if(lightingUpload!=null&&!lightingUpload.valid(world)){lightingUpload.close();lightingUpload=null;}
-        if(lightingUpload==null&&(desiredVolume!=volume||(!activeRootBuffer&&desiredSky!=null&&desiredSky.data!=worldSky))&&((pendingRootBuffer()&&desiredVolume!=volume)||desiredSky==null||desiredSky.valid(world))&&lightingStores.available(desiredVolume!=volume,!(pendingRootBuffer()&&desiredVolume!=volume)))
-            lightingUpload=new SceneLightingUpload(world,activeRootBuffer&&desiredVolume==volume?null:desiredVolume,pendingRootBuffer()&&desiredVolume!=volume?null:desiredSky,desiredVolume!=volume,lightingStores,desiredVolume!=volume?desiredVolumeFence:null,pendingRootBuffer()&&desiredVolume!=volume);
-        if(lightingUpload==null)return;
-        lightingUpload.refreshSky(world,desiredSky);
-        lightingUploadBytes+=lightingUpload.pump(deadline,Math.max(0,byteBudget-(int)lightingUploadBytes));
-        if(!lightingUpload.ready())return;
-        if(!lightingUpload.valid(world)){lightingUpload.close();lightingUpload=null;return;}
-        if(!lightingUpload.skyCurrent(world))return;
-        if(lightingUpload.replaceVolume&&lightingUpload.volume!=null){
-            var next=lightingUpload.volume;if(x<next.x||x>=next.x+next.width||z<next.z||z>=next.z+next.length)return;
-            if(!nearCovered(next,x,z)&&nearCovered(volume,x,z)&&activeVolumeFence!=null&&activeVolumeFence.valid(world,activeVolumeFence.x,activeVolumeFence.z))return;
+    private void pumpMainLighting(World world, float x, float z, long deadline, int byteBudget) {
+        if (System.nanoTime() >= deadline) return;
+        if (lightingUpload != null) {
+            if (desiredVolume != volume && !lightingUpload.replaceVolume) {
+                closeMainUpload();
+                skyUploadPreemptions++;
+            } else if (!lightingUpload.valid(world)) {
+                closeMainUpload();
+            }
         }
-        var resources=lightingUpload.take();
-        if(!lightingUpload.separateRoots){lightingStores.releaseTexture(fineRoots);fineRoots=resources.atlas();}
-        if(lightingUpload.replaceVolume){
-            lightingStores.releaseTexture(irradiance);lightingStores.releaseTexture(fineLight);lightingStores.releaseBuffer(fineBuffer);transport.close();
-            irradiance=resources.irradiance();fineLight=resources.fineTexture();fineBuffer=resources.fineBuffer();transport=resources.transport();
-            activeRootBuffer=lightingUpload.separateRoots;volume=lightingUpload.volume;activeVolumeFence=desiredVolumeFence;if(activeVolumeFence!=null)lastVolumeLatency=System.nanoTime()-activeVolumeFence.created;hasIrradiance=volume!=null;
+        if (lightingUpload == null) lightingUpload = startMainUpload(world);
+        if (lightingUpload == null) return;
+
+        lightingUpload.refreshSky(world, desiredSky);
+        int remainingBytes = Math.max(0, byteBudget - (int) lightingUploadBytes);
+        lightingUploadBytes += lightingUpload.pump(deadline, remainingBytes);
+        if (!lightingUpload.ready()) return;
+        if (!lightingUpload.valid(world)) {
+            closeMainUpload();
+            return;
         }
-        if(!lightingUpload.separateRoots){worldSky=lightingUpload.sky==null?null:lightingUpload.sky.data;activeSky=lightingUpload.sky;skyBufferOffset=lightingUpload.offset;}
-        probes.invalidate();lightingUpload.close();lightingUpload=null;glActiveTexture(GL_TEXTURE0);
+        if (!lightingUpload.skyCurrent(world)) return;
+        if (lightingUpload.replaceVolume && !canActivateVolume(world, lightingUpload.volume, x, z))
+            return;
+        activateMainUpload();
+    }
+
+    private SceneLightingUpload startMainUpload(World world) {
+        boolean replaceVolume = desiredVolume != volume;
+        boolean updateAtlas =
+                !activeRootBuffer && desiredSky != null && desiredSky.data != worldSky;
+        if (!replaceVolume && !updateAtlas) return null;
+
+        // With separate roots the sky upload owns its atlas and progresses independently.
+        boolean separateRoots = replaceVolume && pendingRootBuffer();
+        var sky = separateRoots ? null : desiredSky;
+        if (sky != null && !sky.valid(world)) return null;
+        if (!lightingStores.available(replaceVolume, !separateRoots)) return null;
+        return new SceneLightingUpload(
+                world,
+                desiredVolume,
+                sky,
+                replaceVolume,
+                lightingStores,
+                replaceVolume ? desiredVolumeFence : null,
+                separateRoots);
+    }
+
+    private boolean canActivateVolume(World world, LightVolume next, float x, float z) {
+        if (next == null) return true;
+        if (x < next.x || x >= next.x + next.width || z < next.z || z >= next.z + next.length)
+            return false;
+        // Keep a valid volume around the camera until the replacement covers it equally well.
+        boolean losesCoverage = !nearCovered(next, x, z) && nearCovered(volume, x, z);
+        return !losesCoverage
+                || activeVolumeFence == null
+                || !activeVolumeFence.valid(world, activeVolumeFence.x, activeVolumeFence.z);
+    }
+
+    private void activateMainUpload() {
+        var resources = lightingUpload.take();
+        if (!lightingUpload.separateRoots) {
+            lightingStores.releaseTexture(fineRoots);
+            fineRoots = resources.atlas();
+            activeSky = lightingUpload.sky;
+            worldSky = activeSky == null ? null : activeSky.data;
+            skyBufferOffset = lightingUpload.offset;
+        }
+        if (lightingUpload.replaceVolume) {
+            lightingStores.releaseTexture(irradiance);
+            lightingStores.releaseTexture(fineLight);
+            lightingStores.releaseBuffer(fineBuffer);
+            transport.close();
+            irradiance = resources.irradiance();
+            fineLight = resources.fineTexture();
+            fineBuffer = resources.fineBuffer();
+            transport = resources.transport();
+            activeRootBuffer = lightingUpload.separateRoots;
+            volume = lightingUpload.volume;
+            activeVolumeFence = desiredVolumeFence;
+            if (activeVolumeFence != null)
+                lastVolumeLatency = System.nanoTime() - activeVolumeFence.created;
+            hasIrradiance = volume != null;
+        }
+        probes.invalidate();
+        closeMainUpload();
+        glActiveTexture(GL_TEXTURE0);
+    }
+
+    private void closeMainUpload() {
+        lightingUpload.close();
+        lightingUpload = null;
     }
 
     /** Start before lighting uploads, shadows and probes. begin() remains a fallback for isolated renderers. */
@@ -869,7 +936,7 @@ public final class RenderPipeline implements AutoCloseable {
 
     @Override
     public void close() {
-        if(lightingUpload!=null){lightingUpload.close();lightingUpload=null;}
+        if (lightingUpload != null) closeMainUpload();
         if(skyLightingUpload!=null){skyLightingUpload.close();skyLightingUpload=null;}activeSky=null;skyVisibility.close();desiredSky=null;desiredVolume=null;volume=null;worldSky=null;desiredVolumeFence=activeVolumeFence=null;lightingBootstrapped=false;initialLightingUpdates=0;initialLightingFrame=false;hasIrradiance=false;activeRootBuffer=false;focusPrepared=false;focusWorld=null;previousFocusTime=lastVolumeLatency=0;
         lighting.close();
         hiZ.close(); gpuDraw.close(); frameBudget.close(); transport.close(); clusters.close(); particles.close(); probes.close(); water.close();
