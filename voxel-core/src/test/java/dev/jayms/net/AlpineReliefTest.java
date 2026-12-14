@@ -37,7 +37,7 @@ class AlpineReliefTest {
             var other = new AlpineLandscape(g, settings);
             if (settings.warpStrength() == 0)
                 assertEquals(new AlpineLandscape.Point(-58,-309), other.warp(-58,-309,3));
-            Terrain custom = new Terrain(3, settings), canonical = new Terrain(3, 4);
+            Terrain custom = new Terrain(3, settings), canonical = new Terrain(3, AlpineSettings.DEFAULT);
             assertEquals(canonical.fields(8,24), custom.fields(8,24));
             boolean changed = false;
             for (int x = -2200; x <= 0; x += 20)

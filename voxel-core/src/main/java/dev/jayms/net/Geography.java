@@ -14,6 +14,11 @@ public final class Geography {
     public record Shape(double dx, double dz, double slope, double regionalSlope,
                         double curvature, Landform landform, boolean cliff, boolean scree) {}
 
+    public enum Zone { LOWLAND, WOODLAND, SUBALPINE, MEADOW, BARREN, NIVAL }
+
+    public record Ecology(Zone zone, double sunlight, double rainShadow, double snowline,
+                          double treeline, double treeChance) {}
+
     public record Fields(
             int height,
             int waterLevel,
@@ -23,11 +28,11 @@ public final class Geography {
             double geology,
             boolean rockExposure,
             boolean settlement,
-            Shape shape) {
+            Shape shape, Ecology ecology) {
         public Fields(int height, int waterLevel, double temperature, double moisture,
                       double fertility, double geology, boolean rockExposure, boolean settlement) {
             this(height, waterLevel, temperature, moisture, fertility, geology, rockExposure,
-                    settlement, null);
+                    settlement, null, null);
         }
     }
 
@@ -95,7 +100,7 @@ public final class Geography {
                 b);
     }
 
-    private static double clamp(double v) {
+    static double clamp(double v) {
         return Math.max(0, Math.min(1, v));
     }
 

@@ -74,14 +74,30 @@ final class AlpineLandscape {
                 relief(x,z-r), relief(x,z+r), r);
     }
 
+    private static boolean cliff(double slope, double regional, double geology) {
+        return slope > 1.65 - geology && regional > .52 && geology > .42;
+    }
+
+    boolean rockSource(int x, int z, double dx, double dz) {
+        double slope = Math.hypot(dx,dz);
+        for (int step = 4; step <= 12; step += 4) {
+            int u = x + (int) Math.round(step * dx / slope);
+            int v = z + (int) Math.round(step * dz / slope);
+            if (relief(u,v) > relief(x,z) + 3 && cliff(gradient(u,v,2).slope(),
+                    gradient(u,v,10).slope(), g.noise(u / 110., v / 110., 509))) return true;
+        }
+        return false;
+    }
+
     Shape shape(int x, int z, double geology) {
         Gradient near = gradient(x,z,2), far = gradient(x,z,10);
         double slope = near.slope(), regional = far.slope();
         double curvature = near.curvature * .55 + far.curvature * .45;
         Landform form = curvature < -.08 ? Landform.RIDGE :
                 curvature > .08 ? Landform.HOLLOW : Landform.SLOPE;
-        boolean cliff = slope > 1.65 - geology && regional > .52 && geology > .42;
-        boolean scree = !cliff && regional > .6 && slope > .36 && form == Landform.HOLLOW;
+        boolean cliff = cliff(slope, regional, geology);
+        boolean scree = !cliff && regional > .6 && slope > .36 && form == Landform.HOLLOW
+                && rockSource(x,z,near.dx,near.dz);
         return new Shape(near.dx, near.dz, slope, regional, curvature, form, cliff, scree);
     }
 
@@ -91,13 +107,51 @@ final class AlpineLandscape {
         return h + (curve((phase - .3) / .4) - phase) * 8 * geology;
     }
 
+    // +Z faces the sun. Approximate midday insolation by a normalized dot product.
+    static double sunlight(double dx, double dz) {
+        return Math.max(0, (.8 - .6 * dz) / Math.sqrt(1 + dx*dx + dz*dz));
+    }
+
+    double shadow(int x, int z, double height) {
+        double barrier = 0;
+        for (int d = 24; d <= 192; d *= 2)
+            barrier = Math.max(barrier, relief(x-d,z) - height - .15 * d);
+        return curve(barrier / 60);
+    }
+
     Fields sample(int x, int z) {
         double geology = g.noise(x / 110., z / 110., 509);
         Shape shape = shape(x,z,geology);
         double raw = relief(x,z);
         int h = (int) Math.floor(shape.cliff() ? scarp(raw, geology) : raw);
         boolean settlement = Math.max(Math.abs(x - 8), Math.abs(z - 24)) <= 24;
+        double sun = sunlight(shape.dx(), shape.dz());
+        double shadow = shadow(x,z,h);
+        double climate = g.noise(x / 420., z / 420., 91);
+        double warmth = .48 + .4 * climate + .18 * (sun - .8);
+        double temperature = clamp(warmth - Math.max(0, h - 40) / 150.);
+        double moisture = clamp(.22 + .7 * g.noise(x / 270., z / 270., 173) - shadow * .45);
+        if (h < SEA_LEVEL) moisture = Math.max(.65, moisture);
+        if (settlement) moisture = .48;
+        double fertility = settlement ? .85 : clamp(.32 + moisture - shape.slope() * .35);
+        double season = switch (settings.season()) {
+            case WINTER -> -24;
+            case SPRING -> -6;
+            case SUMMER -> 24;
+            case AUTUMN -> 8;
+        };
+        double snowline = 84 + warmth * 65 - moisture * 12 + season;
+        double treeline = Math.min(snowline - 8, 46 + warmth * 65 + moisture * 10
+                + 14 * (g.noise(x / 28., z / 28., 190) - .5) - shape.regionalSlope() * 8);
+        double chance = .84 * curve((treeline - h) / 22) * curve((moisture - .29) / .28)
+                * curve((1.2 - shape.slope()) / .8);
+        boolean bare = shape.cliff() || shape.scree();
+        if (settlement || bare || h < SEA_LEVEL) chance = 0;
+        Zone zone = bare ? Zone.BARREN : h >= snowline ? Zone.NIVAL :
+                h >= treeline ? Zone.MEADOW : chance > 0 ?
+                (h > treeline - 22 ? Zone.SUBALPINE : Zone.WOODLAND) : Zone.LOWLAND;
+        Ecology ecology = new Ecology(zone, sun, shadow, snowline, treeline, chance);
         return new Fields(h, h < SEA_LEVEL ? SEA_LEVEL : Terrain.MIN_Y,
-                .6, .48, .85, geology, shape.cliff(), settlement, shape);
+                temperature, moisture, fertility, geology, shape.cliff(), settlement, shape, ecology);
     }
 }

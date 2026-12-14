@@ -18,6 +18,7 @@ class AlpineShapeTest {
 
     @Test void classifiedSurfaceBlocks() {
         Terrain t = new Terrain(748291,4);
+        var landscape = new AlpineLandscape(new Geography(748291), t.settings);
         var forms = EnumSet.noneOf(Geography.Landform.class);
         int cliffs = 0, stones = 0, sand = 0;
         for (int x = -1800; x < 1800; x += 31)
@@ -32,6 +33,8 @@ class AlpineShapeTest {
                     cliffs++;
                 }
                 if (shape.scree()) {
+                    assertTrue(landscape.rockSource(x,z,shape.dx(),shape.dz()));
+                    assertEquals(0, f.ecology().treeChance());
                     assertEquals(Geography.Landform.HOLLOW, shape.landform());
                     if (top == Blocks.SAND) sand++;
                     if (top == Blocks.STONE) stones++;

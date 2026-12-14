@@ -38,7 +38,7 @@ public final class Terrain {
     }
 
     public Terrain(long seed, int version) {
-        this(seed, version, AlpineSettings.DEFAULT);
+        this(seed, version, version == ALPINE_VERSION ? AlpineSettings.forSeed(seed) : AlpineSettings.DEFAULT);
     }
 
     /** Custom settings are for standalone sampling. Saved worlds use their version defaults. */
@@ -114,6 +114,15 @@ public final class Terrain {
     private Column sampleColumn(int x,int z) {
                     if (geography != null) {
                         var f = fields(x, z);
+                        if (f.ecology() != null) {
+                            Biome alpine = switch (f.ecology().zone()) {
+                                case NIVAL -> Biome.SNOWY_MOUNTAINS;
+                                case WOODLAND, SUBALPINE -> Biome.FOREST;
+                                case LOWLAND -> f.moisture() < .28 ? Biome.DESERT : Biome.PLAINS;
+                                default -> Biome.PLAINS;
+                            };
+                            return new Column(f.height(), alpine);
+                        }
                         Biome biome =
                                 f.temperature() < .28
                                         ? Biome.SNOWY_MOUNTAINS
@@ -183,7 +192,9 @@ public final class Terrain {
                         && (fields(tx, tz).waterLevel() >= tree.height
                                 || fields(tx, tz).settlement()
                                 || fields(tx, tz).rockExposure())) continue;
-                if (tree.biome != Biome.FOREST || value(a, b, 307) > .78) continue;
+                if (tree.biome != Biome.FOREST) continue;
+                double chance = version == ALPINE_VERSION ? fields(tx,tz).ecology().treeChance() : .78;
+                if (value(a, b, 307) > chance) continue;
                 int base = tree.height + 1, top = base + 4 + (int) (value(a, b, 331) * 2);
                 if (x == tx && z == tz && y >= base && y < top) return Blocks.WOOD;
                 if (y >= top - 2
