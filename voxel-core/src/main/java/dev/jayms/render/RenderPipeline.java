@@ -453,6 +453,8 @@ public final class RenderPipeline implements AutoCloseable {
                         sun.z,
                         daylight <= .01f);
         if (key.equals(shadowRevision)) return;
+        // A failed cascade draw may leave the previous map partially overwritten.
+        shadowRevision = null;
 
         glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
         try {
