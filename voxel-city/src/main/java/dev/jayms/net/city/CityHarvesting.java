@@ -79,7 +79,7 @@ public final class CityHarvesting {
                                         : material == Blocks.DIRT
                                                 ? column.height() - 1
                                                 : column.height();
-                for (int y = Math.max(Terrain.MIN_Y + 3, lo); y <= Math.min(Terrain.MAX_Y, hi); y++)
+                for (int y = Math.max(Terrain.MIN_Y + 3, lo); y <= Math.min(terrain.maxY(), hi); y++)
                     if (terrain.block(x, y, z) == material) pending.add(new Node(x, y, z));
             }
             return pending.pollFirst();

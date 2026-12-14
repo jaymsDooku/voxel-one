@@ -11,7 +11,7 @@ public final class MobileSnapshot {
             Inventory inventory, int health, CityFrame city, String notice, int radius) {
         if(radius<8 || radius>24)throw new IllegalArgumentException("Invalid view radius");
         int cx=(int)Math.floor(pose.x()),cz=(int)Math.floor(pose.z());
-        int low=Math.max(Terrain.MIN_Y,Math.min(Terrain.MAX_Y-8,(int)Math.floor(pose.y())-8)), high=Math.min(Terrain.MAX_Y,(int)Math.floor(pose.y())+36);
+        int low=Math.max(Terrain.MIN_Y,Math.min(terrain.maxY()-8,(int)Math.floor(pose.y())-8)), high=Math.min(terrain.maxY(),(int)Math.floor(pose.y())+36);
         var cells=new ArrayList<List<Integer>>();
         for(int x=cx-radius;x<=cx+radius;x++)for(int z=cz-radius;z<=cz+radius;z++)for(int y=low;y<=high;y++){
             int type=world.type(x,y,z);

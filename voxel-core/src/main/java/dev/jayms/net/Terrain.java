@@ -5,7 +5,7 @@ import java.util.*;
 /** Seeded value noise and deterministic features, independent of chunk generation order. */
 public final class Terrain {
     public static final long DEFAULT_SEED = 748291L;
-    public static final int MIN_Y = -32, MAX_Y = 95, LIMIT = 1_000_000;
+    public static final int MIN_Y = -32, LEGACY_MAX_Y = 95, MAX_Y = 255, LIMIT = 1_000_000;
 
     public enum Biome {
         PLAINS,
@@ -16,9 +16,10 @@ public final class Terrain {
 
     public record Column(int height, Biome biome) {}
 
-    public static final int LEGACY_VERSION = 1, GEOGRAPHY_VERSION = 2, CURRENT_VERSION = 3;
+    public static final int LEGACY_VERSION = 1, GEOGRAPHY_VERSION = 2, CURRENT_VERSION = 3, ALPINE_VERSION = 4;
     public final int version;
     public final long seed;
+    public final AlpineSettings settings;
     private final Geography geography;
     /** Terrain supplied by a game at selected world coordinates. */
     public interface SurfaceOverlay {
@@ -37,11 +38,31 @@ public final class Terrain {
     }
 
     public Terrain(long seed, int version) {
-        if (version < LEGACY_VERSION || version > CURRENT_VERSION)
+        this(seed, version, version == ALPINE_VERSION ? AlpineSettings.forSeed(seed) : AlpineSettings.DEFAULT);
+    }
+
+    /** Custom settings are for standalone sampling. Saved worlds use their version defaults. */
+    public Terrain(long seed, AlpineSettings settings) {
+        this(seed, ALPINE_VERSION, Objects.requireNonNull(settings));
+    }
+
+    public int maxY() {
+        return maxY(version);
+    }
+
+    public static int maxY(int version) {
+        if (version < LEGACY_VERSION || version > ALPINE_VERSION)
+            throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
+        return version == ALPINE_VERSION ? MAX_Y : LEGACY_MAX_Y;
+    }
+
+    private Terrain(long seed, int version, AlpineSettings settings) {
+        if (version < LEGACY_VERSION || version > ALPINE_VERSION)
             throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
         this.seed = seed;
+        this.settings = settings;
         this.version = version;
-        geography = version >= GEOGRAPHY_VERSION ? new Geography(seed, version >= 3) : null;
+        geography = version >= GEOGRAPHY_VERSION ? new Geography(seed, version >= 3, version == ALPINE_VERSION ? settings : null) : null;
     }
 
     private long hash(int x, int z, long salt) {
@@ -93,6 +114,15 @@ public final class Terrain {
     private Column sampleColumn(int x,int z) {
                     if (geography != null) {
                         var f = fields(x, z);
+                        if (f.ecology() != null) {
+                            Biome alpine = switch (f.ecology().zone()) {
+                                case NIVAL -> Biome.SNOWY_MOUNTAINS;
+                                case WOODLAND, SUBALPINE -> Biome.FOREST;
+                                case LOWLAND -> f.moisture() < .28 ? Biome.DESERT : Biome.PLAINS;
+                                default -> Biome.PLAINS;
+                            };
+                            return new Column(f.height(), alpine);
+                        }
                         Biome biome =
                                 f.temperature() < .28
                                         ? Biome.SNOWY_MOUNTAINS
@@ -121,7 +151,7 @@ public final class Terrain {
     }
 
     public int block(int x, int y, int z) {
-        if (y < MIN_Y || y > MAX_Y) return 0;
+        if (y < MIN_Y || y > maxY()) return 0;
         if (stressGrid != null && stressGrid.contains(x,z)) {
             if (y > stressGrid.grade()) return Blocks.AIR;
             return y == stressGrid.grade() ? stressGrid.surface(x,z) : y > stressGrid.grade()-5 ? Blocks.DIRT : Blocks.STONE;
@@ -133,6 +163,10 @@ public final class Terrain {
                     && y > MIN_Y + 2
                     && noise(x / 18.0 + y * .19, z / 18.0 - y * .17, 401) > .82
                     && noise(x / 30.0, z / 30.0 + y * .11, 509) > .60) return 0;
+            if (version == ALPINE_VERSION && y == h && fields(x,z).water().flow() > 0)
+                return fields(x,z).water().deposit() >= .5 ? Blocks.SAND : Blocks.STONE;
+            if (version == ALPINE_VERSION && y >= h - 2 && fields(x, z).shape().scree())
+                return y == h && value(x, z, 932) < .35 ? Blocks.SAND : Blocks.STONE;
             if (geography != null && fields(x, z).rockExposure() && y >= h - 3) return Blocks.STONE;
             if (geography != null
                     && y < h - 4
@@ -160,7 +194,9 @@ public final class Terrain {
                         && (fields(tx, tz).waterLevel() >= tree.height
                                 || fields(tx, tz).settlement()
                                 || fields(tx, tz).rockExposure())) continue;
-                if (tree.biome != Biome.FOREST || value(a, b, 307) > .78) continue;
+                if (tree.biome != Biome.FOREST) continue;
+                double chance = version == ALPINE_VERSION ? fields(tx,tz).ecology().treeChance() : .78;
+                if (value(a, b, 307) > chance) continue;
                 int base = tree.height + 1, top = base + 4 + (int) (value(a, b, 331) * 2);
                 if (x == tx && z == tz && y >= base && y < top) return Blocks.WOOD;
                 if (y >= top - 2

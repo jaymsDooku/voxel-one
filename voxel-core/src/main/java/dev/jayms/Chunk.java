@@ -19,8 +19,18 @@ public class Chunk implements AutoCloseable {
     public boolean hasFractional(){return fractionalCells!=0;}
     private long geometryVersion, meshRevision;
     // Only deterministic generation plus authoritative replay may retain this flag.
-    boolean terrainEquivalent;long terrainSeed;int terrainVersion;Object terrainGrid;ChunkPos terrainPosition;
-    boolean matchesTerrain(dev.jayms.net.Terrain terrain,ChunkPos position){return position.equals(terrainPosition)&&terrainSeed==terrain.seed&&terrainVersion==terrain.version&&terrainGrid==terrain.stressGrid();}
+    boolean terrainEquivalent;
+    long terrainSeed;
+    int terrainVersion;
+    Object terrainGrid;
+    dev.jayms.net.AlpineSettings terrainSettings;
+    ChunkPos terrainPosition;
+
+    boolean matchesTerrain(dev.jayms.net.Terrain terrain, ChunkPos position) {
+        return position.equals(terrainPosition) && terrainSeed == terrain.seed
+                && terrainVersion == terrain.version && terrainGrid == terrain.stressGrid()
+                && terrain.settings.equals(terrainSettings);
+    }
     private long notifiedGeometryVersion=Long.MIN_VALUE;
     boolean takeGeometryChange(){if(notifiedGeometryVersion==geometryVersion)return false;notifiedGeometryVersion=geometryVersion;return true;}
     public long meshRevision(){return meshRevision;}

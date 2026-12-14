@@ -87,7 +87,13 @@ public final class MultiplayerServer implements AutoCloseable {
             GameConfig game,
             ProductionCatalog production)
             throws IOException {
-        terrain = new Terrain(seed);
+        this(bind, port, save, accounts, tls, seed, game, production, Terrain.CURRENT_VERSION);
+    }
+
+    public MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
+            SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
+            int requestedGenerator) throws IOException {
+        terrain = new Terrain(seed, requestedGenerator);
         this.save = save;
         this.accounts = accounts;
         if (save != null && Files.exists(save)) {
@@ -120,7 +126,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                     : fractional
                                             ? Protocol.Edit.readV7(in)
                                             : Protocol.Edit.readLegacy(in);
-                    if (!e.valid() || !models.has(e.type()))
+                    if (!e.validFor(terrain.version) || !models.has(e.type()))
                         throw new IOException("Invalid saved block");
                     edits.put(e.key(), e);
                 }
@@ -457,13 +463,13 @@ public final class MultiplayerServer implements AutoCloseable {
                         peer.pose = request.pose();
                         var e = request.edit();
                         var p = peer.pose;
-                        int current = e.valid() ? voxels.region(e) : 0;
+                        int current = e.validFor(terrain.version) ? voxels.region(e) : 0;
                         double distance =
                                 Math.pow(e.minX() + e.size() / 2 - p.x(), 2)
                                         + Math.pow(e.minY() + e.size() / 2 - p.y() - 1.6, 2)
                                         + Math.pow(e.minZ() + e.size() / 2 - p.z(), 2);
                         boolean accepted =
-                                e.valid()
+                                e.validFor(terrain.version)
                                         && models.has(e.type())
                                         && distance <= 49
                                         && (e.type() != 0 || drops.size() < 100000)
@@ -733,7 +739,7 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private void checkPose(Peer peer, Protocol.Pose pose) throws IOException {
-        if (!pose.valid() || pose.id() != peer.pose.id() || !models.has(pose.heldItem())) {
+        if (!pose.validFor(terrain.version) || pose.id() != peer.pose.id() || !models.has(pose.heldItem())) {
             recordTransportFailure(TransportFailure.INVALID_MOVEMENT);
             throw new IOException("Invalid movement");
         }
@@ -747,12 +753,12 @@ public final class MultiplayerServer implements AutoCloseable {
         for (int x = 8; x < 16; x++)
             for (int z = 24; z < 32; z++) {
                 int surface = -32;
-                for (int y = Terrain.MAX_Y; y >= Terrain.MIN_Y; y--)
+                for (int y = terrain.maxY(); y >= Terrain.MIN_Y; y--)
                     if (block(x, y, z) != 0) {
                         surface = y;
                         break;
                     }
-                if (surface <= Terrain.MAX_Y - 2)
+                if (surface <= terrain.maxY() - 2)
                     return new Protocol.Pose(id, x + .5f, surface + 1.01f, z + .5f, -90, 0);
             }
         throw new IOException("Spawn area is blocked; clear space before joining.");
@@ -1075,6 +1081,7 @@ public final class MultiplayerServer implements AutoCloseable {
         }
         String bind = "0.0.0.0", create = null;
         Integer explicitPort = null;
+        int generator = Terrain.CURRENT_VERSION;
         long seed = Terrain.DEFAULT_SEED;
         boolean cityGame = false, cycle = true;
         double daySeconds = 1200, startHour = 8;
@@ -1101,6 +1108,10 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--atmosphere-haze" -> atmosphereHaze=Double.parseDouble(args[++i]);
                 case "--atmosphere-thickness" -> atmosphereThickness=Double.parseDouble(args[++i]);
                 case "--bind" -> bind = args[++i];
+                case "--terrain-version" -> {
+                    generator = Integer.parseInt(args[++i]);
+                    Terrain.maxY(generator);
+                }
                 case "--seed" -> seed = Long.parseLong(args[++i]);
                 case "--port" -> explicitPort = Integer.parseInt(args[++i]);
                 case "--world" -> save = Path.of(args[++i]);
@@ -1110,7 +1121,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 default ->
                         throw new IllegalArgumentException(
                                 "Usage: --bind ADDRESS --port PORT --world FILE --accounts FILE"
-                                        + " --tls-dir DIRECTORY --seed NUMBER --create-account NAME"
+                                        + " --tls-dir DIRECTORY --seed NUMBER --terrain-version 1|2|3|4 --create-account NAME"
                                         + " --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
         int port = GameIdentity.of(cityGame).launchPort(explicitPort);
@@ -1142,7 +1153,7 @@ public final class MultiplayerServer implements AutoCloseable {
                         new GameConfig(cityGame, cityGame && cycle, daySeconds, startHour,atmosphere),
                         productionFile == null
                                 ? ProductionCatalog.cityGame()
-                                : ProductionCatalog.load(productionFile))) {
+                                : ProductionCatalog.load(productionFile), generator)) {
             Runtime.getRuntime()
                     .addShutdownHook(
                             new Thread(

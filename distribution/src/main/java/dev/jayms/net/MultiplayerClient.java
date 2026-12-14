@@ -86,7 +86,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             if (count < 0 || count > 2000000) throw new IOException("Invalid world snapshot");
             for (int i = 0; i < count; i++) {
                 var e = Protocol.Edit.read(in);
-                if (!e.valid() || !models.has(e.type()))
+                if (!e.validFor(generatorVersion) || !models.has(e.type()))
                     throw new IOException("Invalid snapshot block");
                 initialEdits.add(e);
             }
@@ -330,7 +330,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     var batch = new ArrayList<Protocol.Edit>();
                     for (int i = 0; i < n; i++) {
                         var edit = Protocol.Edit.read(in);
-                        if (!edit.valid() || !models.has(edit.type()))
+                        if (!edit.validFor(generatorVersion) || !models.has(edit.type()))
                             throw new IOException("Invalid city edit");
                         batch.add(edit);
                     }

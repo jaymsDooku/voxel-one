@@ -2236,7 +2236,7 @@ public final class CitySimulation {
 
     private void airportSite(int x, int z, int start, int end, int ignore, boolean entranceRequired) {
         boolean access = false;
-        if (grade + 10 > Terrain.MAX_Y) throw new IllegalArgumentException("Airport exceeds world height");
+        if (grade + 10 > terrain.maxY()) throw new IllegalArgumentException("Airport exceeds world height");
         if (economy.overlaps(x, z + start, Aviation.WIDTH, end - start)) throw new IllegalArgumentException("Airport overlaps an owned plot");
         for (int dx = 0; dx < Aviation.WIDTH; dx++) for (int dz = start; dz < end; dz++) {
             int cx = x + dx, cz = z + dz;
@@ -2249,7 +2249,7 @@ public final class CitySimulation {
                 throw new IllegalArgumentException("Airport overlaps another building or entrance");
             if (dx < 6 && dz == -1 && roadContains(new Cell(cx, cz-1))) access = true;
             if (ground.occupied(cx,grade+1,cz,1,1)) throw new IllegalArgumentException("Airport would intersect a player");
-            for (int y=grade+1; y<=Terrain.MAX_Y; y++) if (ground.type(cx,y,cz)!=0) throw new IllegalArgumentException("Clear the airport site first");
+            for (int y=grade+1; y<=terrain.maxY(); y++) if (ground.type(cx,y,cz)!=0) throw new IllegalArgumentException("Clear the airport site first");
         }
         if (entranceRequired && !access) throw new IllegalArgumentException("Front entrance must touch a road");
     }
@@ -2340,7 +2340,7 @@ public final class CitySimulation {
             }
             if(f.stage()==2) {
                 double progress=Math.min(1,f.clock()/Aviation.duration(a,b));
-                var sample=FlightPath.sample(a.x()+8,a.y()+1,a.z()+18+Aviation.RUNWAY_SPACING*f.originRunway(),b.x()+28,b.y()+1,b.z()+18+Aviation.RUNWAY_SPACING*f.destinationRunway(),progress);
+                var sample=FlightPath.sample(a.x()+8,a.y()+1,a.z()+18+Aviation.RUNWAY_SPACING*f.originRunway(),b.x()+28,b.y()+1,b.z()+18+Aviation.RUNWAY_SPACING*f.destinationRunway(),progress,terrain.maxY());
                 p.x=sample.x();p.y=sample.y();p.z=sample.z();p.yaw=sample.yaw();
                 t.activity="Flying to airport #"+b.id();
                 if(progress>=1) { f=f.stage(3); p.x=b.x()+2.5f;p.y=b.y()+1.01f;p.z=b.z()+1.5f; }
@@ -2389,7 +2389,7 @@ public final class CitySimulation {
             }
         }
         boolean access = false;
-        if (grade + 7 > Terrain.MAX_Y) throw new IllegalArgumentException("Building exceeds world height");
+        if (grade + 7 > terrain.maxY()) throw new IllegalArgumentException("Building exceeds world height");
         if (economy.overlaps(x, z, 6, depth)) throw new IllegalArgumentException("Building overlaps an owned plot");
         for (int dx = 0; dx < 6; dx++) for (int dz = -1; dz <= depth; dz++) {
             int cx = x+dx, cz = z+dz;
@@ -2414,7 +2414,7 @@ public final class CitySimulation {
             if (ground.occupied(cx,grade+1,cz,1,1)) throw new IllegalArgumentException("Building would intersect a player");
             // level() clears the whole column above grade, not just the building height.
             // Validate that entire volume before collecting or applying any placement edits.
-            for (int y = grade + 1; y <= Terrain.MAX_Y; y++) if (ground.type(cx,y,cz)!=0)
+            for (int y = grade + 1; y <= terrain.maxY(); y++) if (ground.type(cx,y,cz)!=0)
                 throw new IllegalArgumentException("Clear the building site first");
         }
         if (!access) throw new IllegalArgumentException("Front entrance must touch a road");
@@ -2601,7 +2601,7 @@ public final class CitySimulation {
             if(specialCell(c.x(),c.z())||buildings.stream().anyMatch(b->c.x()>=b.x()-1&&c.x()<=b.x()+StructureBlueprint.width(b.type())&&c.z()>=b.z()-2&&c.z()<=b.z()+StructureBlueprint.depth(b.type())))throw new IllegalArgumentException("Rail cannot cover buildings or entrances");
             if(economy.overlaps(c.x(),c.z(),1,1)||zones.stream().anyMatch(v->v.polygon().contains(c.x()+.5f,c.z()+.5f)))throw new IllegalArgumentException("Rail cannot cover owned plots or zones");
             if(ground.occupied(c.x(),grade+1,c.z(),1,1))throw new IllegalArgumentException("Rail would intersect a player");
-            for(int y=grade+1;y<=Terrain.MAX_Y;y++)if(ground.type(c.x(),y,c.z())!=0)throw new IllegalArgumentException("Clear the rail site first");
+            for(int y=grade+1;y<=terrain.maxY();y++)if(ground.type(c.x(),y,c.z())!=0)throw new IllegalArgumentException("Clear the rail site first");
         }
         if(!economy.roads((int)fresh*2))return "Mayor budget too low for rail: needs $"+(fresh*8);
         var edits=new ArrayList<Protocol.Edit>();for(var c:cells)if(!railway.contains(c.x(),c.z()))level(c.x(),c.z(),edits);
@@ -2739,7 +2739,7 @@ public final class CitySimulation {
     }
 
     private void level(int x, int z, List<Protocol.Edit> edits) {
-        for (int y = Terrain.MAX_Y; y > grade; y--)
+        for (int y = terrain.maxY(); y > grade; y--)
             if (ground.type(x, y, z) != 0) edits.add(new Protocol.Edit(x, y, z, 0));
         int bottom = grade;
         while (bottom > Terrain.MIN_Y && ground.type(x, bottom, z) == 0) bottom--;

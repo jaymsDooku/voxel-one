@@ -104,7 +104,7 @@ public final class ClusteredLights implements AutoCloseable {
     private final Vector3f origin = new Vector3f();
     private World acceptedWorld, pendingWorld;
     private long revision = Long.MIN_VALUE, pendingRevision;
-    private int centerX, centerZ, pendingX, pendingZ;
+    private int centerX, centerZ, pendingX, pendingY, pendingZ;
     private Stage stage = Stage.IDLE;
     private int minChunkX, minChunkZ, columnsWide, columnCount;
     private int column, chunkY, cell, uploadOffset;
@@ -129,10 +129,12 @@ public final class ClusteredLights implements AutoCloseable {
         int radius = LightGrid.CAPTURE_RADIUS;
         long current =
                 world.localRevision(tx - radius, tx + radius - 1, tz - radius, tz + radius - 1);
-        if (acceptedWorld == world && revision == current && centerX == tx && centerZ == tz)
+        if (acceptedWorld == world && revision == current && centerX == tx && centerZ == tz
+                && origin.y == world.lightingBase())
             return false;
         if (stage == Stage.IDLE
                 || pendingWorld != world
+                || pendingY != world.lightingBase()
                 || pendingX != tx
                 || pendingZ != tz
                 || pendingRevision != current) restart(world, tx, tz, current);
@@ -184,6 +186,7 @@ public final class ClusteredLights implements AutoCloseable {
         pendingWorld = world;
         pendingRevision = stamp;
         pendingX = x;
+        pendingY = world.lightingBase();
         pendingZ = z;
         int radius = LightGrid.CAPTURE_RADIUS;
         minChunkX = Math.floorDiv(x - radius, Chunk.WIDTH);
@@ -193,7 +196,7 @@ public final class ClusteredLights implements AutoCloseable {
         column = cell = uploadOffset = 0;
         chunkY = FIRST_CHUNK_Y;
         edits = Collections.emptyIterator();
-        grid.reset(x, z);
+        grid.reset(x, z, pendingY);
         stage = Stage.CAPTURE;
     }
 
@@ -207,7 +210,7 @@ public final class ClusteredLights implements AutoCloseable {
         } else {
             int x = minChunkX + column % columnsWide;
             int z = minChunkZ + column / columnsWide;
-            edits = pendingWorld.editsInChunk(new ChunkPos(x, chunkY, z)).iterator();
+            edits = pendingWorld.editsInChunk(new ChunkPos(x, chunkY + (pendingY - LightGrid.MIN_Y) / Chunk.HEIGHT, z)).iterator();
             if (++chunkY > LAST_CHUNK_Y) {
                 chunkY = FIRST_CHUNK_Y;
                 column++;
@@ -253,7 +256,7 @@ public final class ClusteredLights implements AutoCloseable {
         centerX = pendingX;
         centerZ = pendingZ;
         revision = pendingRevision;
-        origin.set(centerX - LightGrid.HALF_WIDTH, LightGrid.MIN_Y, centerZ - LightGrid.HALF_WIDTH);
+        origin.set(centerX - LightGrid.HALF_WIDTH, pendingY, centerZ - LightGrid.HALF_WIDTH);
         emitters = grid.snapshot();
         stage = Stage.IDLE;
         edits = Collections.emptyIterator();

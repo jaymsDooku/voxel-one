@@ -106,15 +106,19 @@ public final class IsometricCamera {
     }
 
     public Matrix4f projection(World world, int width, int height) {
-        return projection(WorldBounds.loaded(world), width, height);
+        return projection(WorldBounds.loaded(world), width, height, world.terrain().maxY());
     }
 
     public Matrix4f projection(WorldBounds bounds, int width, int height) {
+        return projection(bounds, width, height, Terrain.MAX_Y);
+    }
+
+    public Matrix4f projection(WorldBounds bounds, int width, int height, int ceiling) {
         float minX = bounds.minX(),
                 minZ = bounds.minZ(),
                 maxX = bounds.maxX(),
                 maxZ = bounds.maxZ();
-        float minY = Terrain.MIN_Y, maxY = Terrain.MAX_Y + 1;
+        float minY = Terrain.MIN_Y, maxY = ceiling + 1;
         Vector3f center = new Vector3f((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
         float radius = new Vector3f(maxX - minX, maxY - minY, maxZ - minZ).length() / 2;
         float distance = radius + 128;

@@ -78,6 +78,10 @@ public final class VehicleAudio implements AutoCloseable {
     }
 
     public void update(Jeep car, CityFrame city, Vector3f listener, boolean muted) {
+        update(car, city, listener, muted, dev.jayms.net.Terrain.LEGACY_MAX_Y);
+    }
+
+    public void update(Jeep car, CityFrame city, Vector3f listener, boolean muted, int ceiling) {
         if (!available) return;
         if (!muted && car != null && car.driving()) {
             alSourcef(engine, AL_GAIN, .28f);
@@ -85,7 +89,7 @@ public final class VehicleAudio implements AutoCloseable {
             if (alGetSourcei(engine, AL_SOURCE_STATE) != AL_PLAYING) alSourcePlay(engine);
         } else alSourceStop(engine);
         Set<Integer> active = new HashSet<>();
-        if (!muted) for (var plane : Aviation.planes(city)) {
+        if (!muted) for (var plane : Aviation.planes(city, ceiling)) {
             var flight = city.aviation().flights().stream().filter(f -> f.id() == plane.id()).findFirst().orElse(null);
             if (flight == null || !takingOff(flight)) continue;
             float distance = listener.distance(plane.x(), plane.y(), plane.z());

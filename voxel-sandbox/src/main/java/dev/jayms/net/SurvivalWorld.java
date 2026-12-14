@@ -20,9 +20,13 @@ public class SurvivalWorld {
     private final Path save;
 
     public SurvivalWorld(Path save, long requestedSeed) throws IOException {
+        this(save, requestedSeed, Terrain.CURRENT_VERSION);
+    }
+
+    public SurvivalWorld(Path save, long requestedSeed, int requestedGenerator) throws IOException {
         this.save = save;
         long worldSeed = requestedSeed;
-        int generator = Terrain.CURRENT_VERSION;
+        int generator = requestedGenerator;
         if (Files.exists(save))
             try (var in = new DataInputStream(Files.newInputStream(save))) {
                 int version = in.readInt();
@@ -31,7 +35,7 @@ public class SurvivalWorld {
                 worldSeed = in.readLong();
                 generator = version >= 7 ? in.readInt() : Terrain.LEGACY_VERSION;
                 try {
-                    new Terrain(worldSeed, generator);
+                    Terrain.maxY(generator);
                 } catch (IllegalArgumentException e) {
                     throw new IOException("Unsupported terrain generator", e);
                 }
@@ -48,7 +52,7 @@ public class SurvivalWorld {
                                     : version == 5
                                             ? Protocol.Edit.readV7(in)
                                             : Protocol.Edit.readLegacy(in);
-                    if (!e.valid()) throw new IOException("Invalid edit");
+                    if (!e.validFor(generator)) throw new IOException("Invalid edit");
                     WorldVoxels.remember(edits, e);
                 }
                 n = in.readInt();
@@ -59,6 +63,7 @@ public class SurvivalWorld {
                     nextDrop = Math.max(nextDrop, d.id());
                 }
             }
+        Terrain.maxY(generator);
         seed = worldSeed;
         generatorVersion = generator;
     }
@@ -75,7 +80,7 @@ public class SurvivalWorld {
     }
 
     public boolean edit(Protocol.Edit e, int old, int slot) {
-        if (!e.valid()) return false;
+        if (!e.validFor(generatorVersion)) return false;
         if (e.type() == 0) {
             if (old == 0 || old == Blocks.PARTIAL) return false;
             ItemDrop d =
@@ -95,7 +100,7 @@ public class SurvivalWorld {
     public String craft(int recipe, Protocol.Pose pose) { return craft(recipe,1,pose); }
 
     public String craft(int recipe,int quantity,Protocol.Pose pose) {
-        if (!pose.valid()) return "Invalid craft position.";
+        if (!pose.validFor(generatorVersion)) return "Invalid craft position.";
         var result=Crafting.prepare(inventory,recipe,quantity,Crafting.MAX_DROPS-drops.size());
         if(!result.accepted()) return result.message();
         int needed=Crafting.dropSlots(result.output(),result.excess());
@@ -114,7 +119,7 @@ public class SurvivalWorld {
     }
 
     public String drop(int slot,Protocol.Pose pose) {
-        if(!pose.valid()||slot<0||slot>=Inventory.HOTBAR||inventory.count(slot)==0) return "Nothing to drop.";
+        if(!pose.validFor(generatorVersion)||slot<0||slot>=Inventory.HOTBAR||inventory.count(slot)==0) return "Nothing to drop.";
         if(drops.size()>=Crafting.MAX_DROPS||nextDrop==Integer.MAX_VALUE) return "Too many ground items.";
         int type=inventory.type(slot);
         // Land beyond automatic pickup range; walk towards the item to collect it.

@@ -13,15 +13,27 @@ public final class ChunkGenerator {
         Chunk c = new Chunk();
         for (int x = 0; x < 16; x++) {
             if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-            for (int z = 0; z < 16; z++)
-                for (int y = 0; y < 16; y++) {
-                    int type =
-                            terrain.block(
-                                    p.chunkX() * 16 + x, p.chunkY() * 16 + y, p.chunkZ() * 16 + z);
+            for (int z = 0; z < 16; z++) {
+                int wx = p.chunkX() * 16 + x, wz = p.chunkZ() * 16 + z;
+                int base = p.chunkY() * 16;
+                int top = base + 15;
+                if (terrain.version == Terrain.ALPINE_VERSION && terrain.stressGrid() == null) {
+                    // Terrain.block permits tree overhangs up to nine blocks above local ground.
+                    var f = terrain.fields(wx,wz);
+                    top = Math.min(top, Math.max(f.height() + 9, f.waterLevel()));
+                }
+                for (int y = 0; y <= top - base; y++) {
+                    int type = terrain.block(wx, base + y, wz);
                     if (type != 0) c.setBlock(x, y, z, type);
                 }
+            }
         }
-        c.terrainPosition=p;c.terrainSeed=terrain.seed;c.terrainVersion=terrain.version;c.terrainGrid=terrain.stressGrid();c.terrainEquivalent=true;
+        c.terrainPosition = p;
+        c.terrainSeed = terrain.seed;
+        c.terrainVersion = terrain.version;
+        c.terrainGrid = terrain.stressGrid();
+        c.terrainSettings = terrain.settings;
+        c.terrainEquivalent = true;
         return c;
     }
 
