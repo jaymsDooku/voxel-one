@@ -24,6 +24,13 @@ public final class TerrainCell {
 
     public static TerrainCell full(int type) { return FULL[type]; }
 
+    /** Takes ownership of sixteen packed quarter stacks. */
+    static TerrainCell columns(int[] stacks) {
+        for (int s : stacks)
+            if (s != stacks[0]) return new TerrainCell(Blocks.PARTIAL,0,stacks);
+        return stack(stacks[0]);
+    }
+
     static TerrainCell stack(int stack) {
         int bottom = stack & 255;
         return stack == bottom * 0x01010101 ? full(bottom) : new TerrainCell(Blocks.PARTIAL, stack, null);

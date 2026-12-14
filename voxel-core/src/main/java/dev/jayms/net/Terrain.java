@@ -212,7 +212,14 @@ public final class Terrain {
                 && (stressGrid == null || !stressGrid.contains(x,z))) {
             var f = fields(x,z);
             if (y > f.snow().ground() && y <= f.height()) return f.snow().cap(y);
-            return TerrainCell.full(uniformBlock(x,y,z,f));
+            int type = uniformBlock(x,y,z,f);
+            int depth = f.snow().ground()-y;
+            if (depth == 0 || f.shape().cliff() && depth > 0 && depth <= 2) {
+                if (f.stand().density() > 0 && forestBlock(x,y+1,z) == Blocks.WOOD)
+                    return TerrainCell.full(type);
+                return AlpineSurface.shape(geography,x,y,z,f,type);
+            }
+            return TerrainCell.full(type);
         }
         return TerrainCell.full(uniformBlock(x,y,z));
     }
