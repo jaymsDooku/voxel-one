@@ -260,54 +260,152 @@ public final class RenderPipeline implements AutoCloseable {
         skyBuildNanos=lightingNanos=sceneNanos=lightingUploadNanos=0;
         try{updateScene(world,x,z,start+Math.max(0,ownerNanos));}finally{lightingUploadNanos=Math.max(0,System.nanoTime()-start-skyBuildNanos-lightingNanos-sceneNanos);sceneNanos+=focusNanos;lightingStoreAllocations=lightingStores.allocations-allocations;lightingStoreNanos=lightingStores.allocationNanos-allocationNanos;focusPrepared=false;}
     }
-    private void updateScene(World world,float x,float z,long deadline) {
-        int trace=dev.jayms.OwnerTrace.begin("render.prepare");try{
-        long stage=System.nanoTime();
-        if(desiredVolume!=volume&&desiredVolume!=null){
-            float cx=desiredVolume.x+48,cz=desiredVolume.z+48;boolean outside=x<desiredVolume.x||x>=desiredVolume.x+desiredVolume.width||z<desiredVolume.z||z>=desiredVolume.z+desiredVolume.length;
-            boolean toward=(cx-x)*motionX+(cz-z)*motionZ>0;boolean oldGood=nearCovered(volume,x,z)&&activeVolumeFence!=null&&activeVolumeFence.valid(world,activeVolumeFence.x,activeVolumeFence.z);
-            if(Math.abs(cx-x)>80||Math.abs(cz-z)>80||(outside&&!toward)||(!toward&&!nearCovered(desiredVolume,x,z)&&oldGood)||(motionX==0&&motionZ==0&&!nearCovered(desiredVolume,x,z)&&oldGood)){
-                if (lightingUpload != null && lightingUpload.replaceVolume) closeMainUpload();
-                desiredVolume=volume;desiredVolumeFence=null;lighting.invalidateAccepted();obsoleteVolumes++;
+    private void updateScene(World world, float x, float z, long deadline) {
+        int trace = OwnerTrace.begin("render.prepare");
+        try {
+            long stage = System.nanoTime();
+            discardObsoleteVolume(world, x, z);
+            if (clusters.update(world, x, z, Math.min(deadline, stage + 250_000L))) {
+                particles.emitters(clusters.emitters());
+                probes.invalidate();
+            }
+            boolean changed = sceneChanged(world) || worldRevision != world.editsVersion();
+            sceneNanos = System.nanoTime() - stage;
+            prepareSky(world, x, z, deadline);
+            if (changed) {
+                hiZ.invalidate();
+                temporal.reset();
+                worldRevision = world.editsVersion();
+            }
+            prepareVolume(world, x, z, deadline);
+            pumpLighting(world, x, z, deadline);
+            if (lightingSettled()) lightingBootstrapped = true;
+        } finally {
+            OwnerTrace.end(trace, 0);
+        }
+    }
+
+    private void discardObsoleteVolume(World world, float x, float z) {
+        if (desiredVolume == null || desiredVolume == volume) return;
+        float dx = desiredVolume.x + 48 - x;
+        float dz = desiredVolume.z + 48 - z;
+        boolean tooFar = Math.abs(dx) > 80 || Math.abs(dz) > 80;
+        if (!tooFar) {
+            if (dx * motionX + dz * motionZ > 0) return;
+            if (canActivateVolume(world, desiredVolume, x, z))
+                return;
+        }
+        if (lightingUpload != null && lightingUpload.replaceVolume) closeMainUpload();
+        desiredVolume = volume;
+        desiredVolumeFence = null;
+        lighting.invalidateAccepted();
+        obsoleteVolumes++;
+    }
+
+    private static boolean insideVolume(LightVolume field, float x, float z) {
+        return field != null
+                && x >= field.x
+                && x < field.x + field.width
+                && z >= field.z
+                && z < field.z + field.length;
+    }
+
+    private long skyAllowance(float x, float z) {
+        if (initialLightingFrame) return 3_000_000L;
+        // Missing camera sky appears as darkness outside the GI volume.
+        if (SkyCoverage.needsUpdate(worldSky, x, z, motionX, motionZ)
+                && SkyCoverage.needsUpdate(
+                        desiredSky == null ? null : desiredSky.data, x, z, motionX, motionZ))
+            return 1_000_000L;
+        if (skyWorkPending()) return 500_000L;
+        if (desiredVolume != volume && pendingRootBuffer() && !nearCovered(volume, x, z))
+            return 250_000L;
+        if (!lightingBootstrapped || !insideVolume(volume, x, z)) return 1_000_000L;
+        return 250_000L;
+    }
+
+    private void prepareSky(World world, float x, float z, long deadline) {
+        if (System.nanoTime() >= deadline) return;
+        long allowance = skyAllowance(x, z);
+        // Reserve half of the remaining time for GI preparation and GPU progress.
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) return;
+        var rebuilt =
+                skyVisibility.update(
+                        world,
+                        SkyCoverage.ahead(x, motionX),
+                        SkyCoverage.ahead(z, motionZ),
+                        Math.min(allowance, remaining / 2),
+                        initialLightingFrame);
+        skyBuildNanos = skyVisibility.ownerNanos;
+        if (rebuilt != null) desiredSky = rebuilt;
+    }
+
+    private void prepareVolume(World world, float x, float z, long deadline) {
+        long stage = System.nanoTime();
+        // Do not bake another replacement while the only staging slot is occupied.
+        boolean slotFree =
+                desiredVolume == volume
+                        && (lightingUpload == null || !lightingUpload.replaceVolume);
+        boolean skyReady =
+                System.nanoTime() < deadline
+                        && SkyVisibilityScheduler.ceilingReady(
+                                desiredSky, world, requestedX, requestedZ);
+        LightVolume next = null;
+        if (System.nanoTime() < deadline)
+            next =
+                    lighting.updatePredicted(
+                            world,
+                            requestedX,
+                            requestedZ,
+                            x,
+                            z,
+                            1,
+                            true,
+                            desiredSky,
+                            Math.min(deadline, stage + 250_000L),
+                            skyReady && slotFree,
+                            slotFree);
+        lightingNanos = System.nanoTime() - stage;
+        if (next != null) {
+            if (sameBounds(volume, next) && currentCapture(activeVolumeFence, world)) {
+                // Keep the GPU data and original capture age when dependencies are unchanged.
+                desiredVolume = volume;
+                desiredVolumeFence = activeVolumeFence;
+                reusedCurrentVolumes++;
+            } else {
+                desiredVolume = next;
+                desiredVolumeFence = lighting.acceptedFence();
             }
         }
-        if (clusters.update(world,x,z,Math.min(deadline,stage+250_000L))) { particles.emitters(clusters.emitters()); probes.invalidate(); }
-        boolean changed=sceneChanged(world) || worldRevision != world.editsVersion();
-        sceneNanos=System.nanoTime()-stage;
-        SkyVisibilityScheduler.Prepared rebuilt=null;
-        boolean uncovered=volume==null||x<volume.x||x>=volume.x+volume.width||z<volume.z||z>=volume.z+volume.length;
-        boolean missingNearGi=desiredVolume!=volume&&pendingRootBuffer()&&!nearCovered(volume,x,z);
-        // Missing camera sky is visible as darkness outside GI. Keep its capture
-        // lane active even while a completed GI bake waits for upload.
-        boolean missingCameraSky=SkyCoverage.needsUpdate(worldSky,x,z,motionX,motionZ);
-        boolean preparedCameraSky=!SkyCoverage.needsUpdate(desiredSky==null?null:desiredSky.data,x,z,motionX,motionZ);
-        long skyAllowance=initialLightingFrame?3_000_000L:missingCameraSky&&!preparedCameraSky?1_000_000L:skyWorkPending()?500_000L:missingNearGi?250_000L:(!lightingBootstrapped||uncovered)?1_000_000L:250_000L;
-        // Reserve half the remaining allowance for GI preparation and GPU progress.
-        if(System.nanoTime()<deadline){rebuilt=skyVisibility.update(world,SkyCoverage.ahead(x,motionX),SkyCoverage.ahead(z,motionZ),Math.min(skyAllowance,Math.max(0,(deadline-System.nanoTime())/2)),initialLightingFrame);skyBuildNanos=skyVisibility.ownerNanos;}
-        if(rebuilt!=null)desiredSky=rebuilt;
-        if (changed) {
-            hiZ.invalidate();temporal.reset();worldRevision = world.editsVersion();
-        }
-        stage=System.nanoTime();
-        // Coalesce changing sky requests while the one available GPU generation uploads.
-        // Baking replacements that cannot be installed only extends readiness latency.
-        boolean volumeSlotFree=desiredVolume==volume&&(lightingUpload==null||!lightingUpload.replaceVolume);
-        boolean localSkyReady=System.nanoTime()<deadline&&SkyVisibilityScheduler.ceilingReady(desiredSky,world,requestedX,requestedZ);
-        LightVolume next = System.nanoTime()<deadline?lighting.updatePredicted(world,requestedX,requestedZ,x,z,1,true,desiredSky,Math.min(deadline,stage+250_000L),localSkyReady&&volumeSlotFree,volumeSlotFree):null;
-        lightingNanos=System.nanoTime()-stage;
-        if(next!=null){
-            // Same origin and unchanged local dependencies produce identical data.
-            // Keep the GPU field and its real capture age, not another full upload.
-            if(volume!=null&&next.x==volume.x&&next.y==volume.y&&next.z==volume.z&&next.width==volume.width&&next.height==volume.height&&next.length==volume.length&&activeVolumeFence!=null&&activeVolumeFence.valid(world,activeVolumeFence.x,activeVolumeFence.z)){
-                desiredVolume=volume;desiredVolumeFence=activeVolumeFence;reusedCurrentVolumes++;
-            }else{desiredVolume=next;desiredVolumeFence=lighting.acceptedFence();}
-        }
-        if(desiredVolume!=volume&&(desiredVolumeFence==null||!desiredVolumeFence.valid(world,desiredVolumeFence.x,desiredVolumeFence.z)))desiredVolume=volume;
-        pumpLighting(world,x,z,deadline);
-        if(hasIrradiance&&skyVisibility.pending()==0&&desiredSky!=null&&desiredSky.data==worldSky&&desiredVolume==volume&&lighting.pendingAgeNanos()==0&&skyLightingUpload==null)lightingBootstrapped=true;
-
-        }finally{dev.jayms.OwnerTrace.end(trace,0);}
+        if (desiredVolume != volume && !currentCapture(desiredVolumeFence, world))
+            desiredVolume = volume;
     }
+
+    private static boolean currentCapture(WorldLighting.Capture capture, World world) {
+        return capture != null && capture.valid(world, capture.x, capture.z);
+    }
+
+    static boolean sameBounds(LightVolume current, LightVolume next) {
+        return current != null
+                && current.x == next.x
+                && current.y == next.y
+                && current.z == next.z
+                && current.width == next.width
+                && current.height == next.height
+                && current.length == next.length;
+    }
+
+    private boolean lightingSettled() {
+        return hasIrradiance
+                && skyVisibility.pending() == 0
+                && desiredSky != null
+                && desiredSky.data == worldSky
+                && desiredVolume == volume
+                && lighting.pendingAgeNanos() == 0
+                && skyLightingUpload == null;
+    }
+
     private boolean pendingRootBuffer(){return separateRootBuffer&&desiredVolume!=null&&desiredVolume.fine.length<=1_048_576;}
     /** Independent sky transfers share the main upload's time, byte budget and atlas pool. */
     private int pumpSky(World world, float x, float z, long deadline, int bytes) {
@@ -480,7 +578,7 @@ public final class RenderPipeline implements AutoCloseable {
 
     private boolean canActivateVolume(World world, LightVolume next, float x, float z) {
         if (next == null) return true;
-        if (x < next.x || x >= next.x + next.width || z < next.z || z >= next.z + next.length)
+        if (!insideVolume(next, x, z))
             return false;
         // Keep a valid volume around the camera until the replacement covers it equally well.
         boolean losesCoverage = !nearCovered(next, x, z) && nearCovered(volume, x, z);
