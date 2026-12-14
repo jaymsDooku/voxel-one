@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T15:51:15+00:00",
+  "updatedAt": "2026-12-14T16:01:35+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5523,11 +5523,27 @@
     {
       "id": "alpine-terrain-v4",
       "title": "Alpine terrain V4 \u00b7 Lessons 01\u201306",
-      "description": "Inventory, generation and runtime plans in progress. Existing worlds retain their version. Independent review pending.",
-      "evidence": [],
+      "description": "Opt-in terrain V4 covers 25 additions across elevation, ridges, warping, landforms, climate and drainage.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Inventory and acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/985095b4ee707a2fa5f2e42a2201239b15610d95/docs/alpine-v4.md"
+        },
+        {
+          "kind": "link",
+          "label": "Alpine PR 145",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/145"
+        },
+        {
+          "kind": "image",
+          "label": "alpine v3 v4 985095b.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-v3-v4-985095b.png"
+        }
+      ],
       "status": "in_progress",
-      "note": "Inventory, generation and runtime plans in progress. Existing worlds retain their version. Independent review pending.",
-      "updatedAt": "2026-12-14T15:51:15+00:00"
+      "note": "PR 145 in independent review and CI. Compared 262,144 columns per generator for seed 748291. The map shows sampled terrain data with illustrative shading. The highest sampled ground rose from Y=66 to Y=224.",
+      "updatedAt": "2026-12-14T16:01:35+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
