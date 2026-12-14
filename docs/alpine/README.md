@@ -6,7 +6,7 @@ How can we make a climb from the valley floor to a summit feel alpine? Start wit
 
 ## Roadmap
 
-Lessons 01 through 09 are available. Each chapter pairs the Java code with an experiment. Change one input and compare the result with a fixed baseline.
+All ten lessons are available. Lessons 01–06 start with V3. Lessons 07–10 use the opt-in V4 generator. Each chapter pairs the Java code with an experiment. Change one input and compare the result with a fixed baseline.
 
 | Lesson | Learn | Experiment and compare |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ Lessons 01 through 09 are available. Each chapter pairs the Java code with an ex
 | 07 | [Vegetation distribution](07-vegetation.md) | Compare tree density and treelines on opposing slopes. |
 | 08 | [Snow accumulation](08-snow-accumulation.md) | Compare wind-scoured ridges, sheltered snowfields and glaciers. |
 | 09 | [Materials and rendering](09-materials.md) | Compare rock, meadow and snow transitions up close and at distance. |
-| 10 | Optimisation and determinism | Measure generation cost, check seams and repeat samples in different orders. |
+| 10 | [Optimisation and determinism](10-determinism.md) | Measure generation cost, check seams and repeat samples in different orders. |
 
 The design target is a progression from foothill woodland through montane pine forest, sparse subalpine trees, alpine meadow, exposed rock and finally persistent snow and ice. These are proposed ecological zones. V3 has one cold biome, `SNOWY_MOUNTAINS`.
 
@@ -156,3 +156,19 @@ echo "$out/materials.html"
 ```
 
 Expect 200 grass, 323 stone, 7 sand and 494 snow blocks. Open the printed file offline. At width 8, the browser should report 349 differences. Use the sliders or tap a map to inspect a cell.
+
+## Build the determinism lab
+
+[Lesson 10](10-determinism.md) uses the same pinned V4 sources. Start in the repository root with Bash, Git and JDK 17+.
+
+```bash
+git fetch origin master
+out=$(mktemp -d)
+git archive 304df788c60579e182687a111574e2cc0b358f07 voxel-core/src/main/java/dev/jayms/net | tar -x -C "$out"
+cd docs/alpine
+javac -d "$out" "$out"/voxel-core/src/main/java/dev/jayms/net/{Blocks,LongLruCache,Geography,Terrain,Alpine*}.java DeterminismLab.java
+java -cp "$out" DeterminismLab "$out/determinism.html"
+echo "$out/determinism.html"
+```
+
+Expect 1,024 sites, three orders and 64 seam checks to pass. Open the printed file offline. Choose **One block short** to see why testing neighbouring heights produces false alarms. Timing results vary by run.
