@@ -222,6 +222,7 @@ public final class Terrain {
         }
         if (geography != null && y <= fields(x, z).waterLevel()) return Blocks.WATER;
         if (y > c.height + (evolution == null ? 9 : 14)) return 0;
+        if (evolution != null) return forestBlock(x,y,z);
         int gx = Math.floorDiv(x, 12), gz = Math.floorDiv(z, 12);
         for (int a = gx - 1; a <= gx + 1; a++)
             for (int b = gz - 1; b <= gz + 1; b++) {
@@ -244,5 +245,24 @@ public final class Terrain {
                     return Blocks.LEAVES;
             }
         return 0;
+    }
+
+    private int forestBlock(int x, int y, int z) {
+        int gx = Math.floorDiv(x, 6), gz = Math.floorDiv(z, 6);
+        int result = Blocks.AIR;
+        for (int a = gx-1; a <= gx+1; a++)
+            for (int b = gz-1; b <= gz+1; b++) {
+                int u = a*6 + 1 + (int)(value(a,b,211)*4);
+                int v = b*6 + 1 + (int)(value(a,b,277)*4);
+                if (Math.abs(u-x)+Math.abs(v-z) > 3 || stressGrid != null && stressGrid.contains(u,v))
+                    continue;
+                var f = fields(u,v);
+                var stand = f.stand();
+                if (value(a,b,307) >= stand.density()) continue;
+                int type = stand.voxel(x-u,y-f.height(),z-v);
+                if (type == Blocks.WOOD) return type;
+                if (type != Blocks.AIR) result = type;
+            }
+        return result;
     }
 }

@@ -31,11 +31,11 @@ public final class Geography {
             double geology,
             boolean rockExposure,
             boolean settlement,
-            Shape shape, Ecology ecology, Water water, AlpineSnow snow) {
+            Shape shape, Ecology ecology, Water water, AlpineSnow snow, AlpineStand stand) {
         public Fields(int height, int waterLevel, double temperature, double moisture,
                       double fertility, double geology, boolean rockExposure, boolean settlement) {
             this(height, waterLevel, temperature, moisture, fertility, geology, rockExposure,
-                    settlement, null, null, null, null);
+                    settlement, null, null, null, null, null);
         }
     }
 

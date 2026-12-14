@@ -159,8 +159,10 @@ final class AlpineEvolution {
         if (pack.depth() > 0 || e.zone() == Zone.NIVAL)
             e = new Ecology(pack.depth() > 0 ? Zone.NIVAL : Zone.BARREN, e.sunlight(),
                     e.rainShadow(),e.snowline(),e.treeline(),0);
+        AlpineStand stand = pack.depth() > 0 ? AlpineStand.EMPTY : AlpineStand.develop(g,x,z,b,years);
+        e = new Ecology(e.zone(),e.sunlight(),e.rainShadow(),e.snowline(),e.treeline(),stand.density());
         result = new Fields(b.height()+pack.depth(),b.waterLevel(),b.temperature(),b.moisture(),
-                b.fertility(),b.geology(),b.rockExposure(),b.settlement(),b.shape(),e,b.water(),pack);
+                b.fertility(),b.geology(),b.rockExposure(),b.settlement(),b.shape(),e,b.water(),pack,stand);
         cache.put(key,result);
         return result;
     }
