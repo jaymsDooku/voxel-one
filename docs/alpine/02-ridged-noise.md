@@ -73,3 +73,5 @@ These results cover X = −800 through 800 at Z = −728, with three extra layer
 A higher total can also mean more stair steps. A single profile cannot establish whether a slope is climbable, or whether the range looks good from above. This experiment offsets the finished ground in a dry sample area. It does not regenerate climate, rivers, caves or world saves.
 
 **Next question.** What if the crest looks good from the side but too straight on a map? In Lesson 03 we will explore bending the sampling coordinates with domain warping.
+
+[Continue to Lesson 03 · Domain warping](03-domain-warping.md)
