@@ -1894,7 +1894,7 @@ public class Main {
         boolean offline = false, cityGame = false, gameExplicit = false, engineWorkspace = false, musicGame = false;
         double daySeconds = 1200, startHour = 8;
         boolean cycle = true;
-        int generator = Terrain.CURRENT_VERSION;
+        var terrainOptions = new TerrainOptions();
         long seed = Terrain.DEFAULT_SEED;
         java.nio.file.Path productionFile = null;
         java.nio.file.Path save = null;
@@ -1924,10 +1924,7 @@ public class Main {
                 case "--server" -> host = args[++i];
                 case "--port" -> explicitPort = Integer.parseInt(args[++i]);
                 case "--fingerprint" -> pin = args[++i];
-                case "--terrain-version" -> {
-                    generator = Integer.parseInt(args[++i]);
-                    Terrain.maxY(generator);
-                }
+                case "--terrain-version", "--alpine-year", "--alpine-season" -> terrainOptions.read(args, i++);
                 case "--seed" -> seed = Long.parseLong(args[++i]);
                 case "--world" -> {
                     String value = args[++i];
@@ -1938,7 +1935,7 @@ public class Main {
                 default ->
                         throw new IllegalArgumentException(
                                 "Usage: --server HOST --port PORT --fingerprint SHA256 --offline"
-                                        + " --editor --game city|sandbox|music --world FILE --seed NUMBER --terrain-version 1|2|3|4 --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
+                                        + " --editor --game city|sandbox|music --world FILE --seed NUMBER --terrain-version 1|2|3|4|5 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
         }
         if (musicGame) {
@@ -1948,6 +1945,7 @@ public class Main {
         }
         if (engineWorkspace && !gameExplicit) cityGame = true;
         LoginDialog.citySelected = cityGame;
+        int generator = terrainOptions.generator(seed);
         int port = GameIdentity.of(cityGame).launchPort(explicitPort);
         Main game = new Main();
         game.engineEditor.open = engineWorkspace;

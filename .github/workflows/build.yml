@@ -39,6 +39,19 @@ jobs:
           java-version: '17'
           cache: maven
       - run: mvn --batch-mode verify
+      - name: Upload deterministic terrain mesh images and CPU samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: terrain-qa-${{ matrix.platform }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            target/terrain-qa/cpu.json
+            target/terrain-qa/parent-*.png
+            target/terrain-qa/children-*.png
+            target/terrain-qa/coarse-join-*.png
+            target/terrain-qa/mixed-join-*.png
       - run: python3 deploy/check_distribution.py
       - name: Check bundled MP3 decoder in shipped client
         run: java -cp target/voxel-one-1.0-SNAPSHOT-client.jar deploy/MusicMp3DecodeSmoke.java

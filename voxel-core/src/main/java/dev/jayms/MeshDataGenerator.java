@@ -65,6 +65,17 @@ public final class MeshDataGenerator {
         // Water needs the opaque floor and walls behind its refracted surface.
         boolean submerged = neighbor == Blocks.WATER && type != Blocks.WATER;
         if (isFullBlock(neighbor) && !submerged) return 0;
+        // Isolate blended top faces in the greedy mask. Bits 8–23 are unused on
+        // ordinary blocks, so decoding still returns the original material.
+        if (face == Face.TOP && dev.jayms.net.Terrain.evolvedVersion(chunk.terrainVersion)
+                && TerrainPalette.ground(type)) {
+            for (Face side : FACES) {
+                if (side.dy() != 0) continue;
+                int other = chunk.paletteNeighbor(x+side.dx(),y,z+side.dz());
+                if (other != type && TerrainPalette.ground(other))
+                    return WorldVoxels.encode(type) | ((1+x+16*z) << 8);
+            }
+        }
         // Compare encoded values so adjacent LEDs of different colours never merge.
         return chunk.value(x * CELLS_PER_BLOCK, y * CELLS_PER_BLOCK, z * CELLS_PER_BLOCK);
     }
@@ -188,11 +199,22 @@ public final class MeshDataGenerator {
                             sampleCell(vertices, base, 1),
                             sampleCell(vertices, base, 2));
             int type = WorldVoxels.decode(raw);
+            if (dev.jayms.net.Terrain.evolvedVersion(chunk.terrainVersion)
+                    && vertices[base+4] == 1 && TerrainPalette.ground(type)) {
+                int y = sampleCell(vertices, base, 1) / CELLS_PER_BLOCK;
+                for (int j = 0; j < 4; j++) {
+                    int offset = base + j * VERTEX_FLOATS;
+                    int dx = (int) Face.TOP.vertices()[j*3], dz = (int) Face.TOP.vertices()[j*3+2];
+                    int x = (int) vertices[offset] - dx, z = (int) vertices[offset+2] - dz;
+                    TerrainPalette.blend(vertices, offset+6, type,
+                            chunk.paletteNeighbor(x+2*dx-1,y,z), chunk.paletteNeighbor(x,y,z+2*dz-1));
+                }
+            }
             boolean led = type == Blocks.LED;
             int rgb = led ? WorldVoxels.lightColor(raw) : 0;
             float roughness =
                     switch (type) {
-                        case Blocks.GLASS -> .12f;
+                        case Blocks.GLASS, Blocks.ICE -> .12f;
                         case Blocks.LED -> .25f;
                         default -> .85f;
                     };

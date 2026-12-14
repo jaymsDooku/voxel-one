@@ -35,6 +35,49 @@ class AlpineRuntimeTest {
         assertFalse(new Protocol.Edit(0, 256, 0, Blocks.STONE).validFor(4));
     }
 
+    @Test void evolvedMaterialsRemainPlaceableAcrossSave(@TempDir Path directory) throws Exception {
+        Path path = directory.resolve("v5.dat");
+        var game = new LocalGame(path, 418, 5);
+        var colors = new java.util.HashSet<Integer>();
+        for (int id = 199; id <= 205; id++) {
+            assertTrue(Items.placeable(id));
+            assertTrue(colors.add(WorldVoxels.color(id)));
+            assertEquals(id, WorldVoxels.decode(WorldVoxels.encode(id)));
+            assertEquals(0, game.inventory.add(id, 2));
+            var edit = new Protocol.Edit(id, 221, 0, id);
+            assertTrue(edit.validFor(5));
+            assertFalse(edit.validFor(4));
+            assertTrue(game.edit(edit, Blocks.AIR, id - 199));
+        }
+        game.save();
+        var loaded = new LocalGame(path, 0, 3);
+        assertEquals(5, loaded.generatorVersion);
+        assertEquals(418, loaded.seed);
+        assertEquals(game.edits, loaded.edits);
+        for (int id = 199; id <= 205; id++) assertEquals(1, loaded.inventory.countType(id));
+    }
+
+    @Test void explicitClimateOverridesSeedOnlyAtCreation(@TempDir Path directory) throws Exception {
+        var options = new TerrainOptions();
+        options.read(new String[]{"--alpine-year", "12"}, 0);
+        assertThrows(IllegalArgumentException.class, () -> options.generator(42));
+        options.read(new String[]{"--terrain-version", "5"}, 0);
+        assertEquals(AlpineSettings.Season.SUMMER, new Terrain(42, options.generator(42)).settings.season());
+        options.read(new String[]{"--alpine-season", "winter"}, 0);
+        Path save = directory.resolve("winter.dat");
+        new LocalGame(save, 42, options.generator(42)).save();
+        var loaded = new LocalGame(save, 0, 5);
+        var terrain = new Terrain(loaded.seed, loaded.generatorVersion);
+        assertEquals(12, terrain.years);
+        assertEquals(AlpineSettings.Season.WINTER, terrain.settings.season());
+        assertThrows(IllegalArgumentException.class, () -> options.read(new String[]{"--alpine-season", "bad"}, 0));
+        assertThrows(IllegalArgumentException.class, () -> options.read(new String[]{"--terrain-version", "512"}, 0));
+        var invalid = new TerrainOptions();
+        invalid.read(new String[]{"--terrain-version", "5"}, 0);
+        invalid.read(new String[]{"--alpine-year", "17"}, 0);
+        assertThrows(IllegalArgumentException.class, () -> invalid.generator(42));
+    }
+
     private void travel(World world, int x, int y) throws Exception {
         long deadline = System.nanoTime() + 15_000_000_000L;
         do {

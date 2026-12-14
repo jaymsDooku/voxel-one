@@ -313,6 +313,8 @@ Every world uses a saved seed. Climate noise selects **plains, forest, desert, a
 
 Use `--seed NUMBER` when creating a server world, or `--offline --world FILE --seed NUMBER` for a new offline world. An existing world keeps its saved seed regardless of the command-line seed. Offline play saves inventory, drops, health, and edits to `~/.voxel-one/offline-world.dat` by default. Saves occur every minute and on normal exit; use the controls menu's Quit button to save before exiting.
 
+For a new alpine world, use `--terrain-version 5`. Choose a starting snapshot with `--alpine-year 0..16` and `--alpine-season winter|spring|summer|autumn`. Defaults are eight simulated years and a seed-derived season. [Compare two snapshots and explore all 63 features from Lessons 06–10](docs/alpine-evolution.md#create-a-v5-world). Existing saves keep their original generator. New worlds without the flag still use V3.
+
 Older server saves are upgraded on the next save: their block edits remain at their original coordinates, over the new default seeded terrain. Make a backup before upgrading if you want to retain the previous terrain with an older server binary. The deployed VPS keeps a pre-upgrade backup.
 
 ## Tiny voxel models and the editor

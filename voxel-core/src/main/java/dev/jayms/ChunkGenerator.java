@@ -17,10 +17,10 @@ public final class ChunkGenerator {
                 int wx = p.chunkX() * 16 + x, wz = p.chunkZ() * 16 + z;
                 int base = p.chunkY() * 16;
                 int top = base + 15;
-                if (terrain.version == Terrain.ALPINE_VERSION && terrain.stressGrid() == null) {
-                    // Terrain.block permits tree overhangs up to nine blocks above local ground.
+                if (terrain.version >= Terrain.ALPINE_VERSION && terrain.stressGrid() == null) {
+                    // Terrain.block permits tree overhangs above local ground.
                     var f = terrain.fields(wx,wz);
-                    top = Math.min(top, Math.max(f.height() + 9, f.waterLevel()));
+                    top = Math.min(top, Math.max(f.height() + (Terrain.evolvedVersion(terrain.version) ? 14 : 9), f.waterLevel()));
                 }
                 for (int y = 0; y <= top - base; y++) {
                     int type = terrain.block(wx, base + y, wz);

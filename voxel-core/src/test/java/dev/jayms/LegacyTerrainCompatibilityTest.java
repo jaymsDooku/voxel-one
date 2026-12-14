@@ -15,6 +15,12 @@ final class LegacyTerrainCompatibilityTest {
         assertEquals(1248677773555644289L, fingerprint(3));
     }
 
+    // Captured from the pre-evolution V4 generator, including high-altitude blocks.
+    @Test
+    void terrainV4RetainsItsGeneratedBlocks() {
+        assertEquals(-7893156130530269795L, fingerprint(4));
+    }
+
     private static long fingerprint(int version) {
         long hash = 17;
         for (long seed : new long[] {748291, -91, 42}) {
@@ -25,7 +31,7 @@ final class LegacyTerrainCompatibilityTest {
                     hash = 31 * hash + column.height();
                     hash = 31 * hash + column.biome().name().hashCode();
                     hash = 31 * hash + terrain.surfaceHeight(x, z);
-                    for (int y = -33; y <= 96; y++) {
+                    for (int y = -33; y <= (version == 4 ? 256 : 96); y++) {
                         hash = 31 * hash + terrain.block(x, y, z);
                     }
                 }

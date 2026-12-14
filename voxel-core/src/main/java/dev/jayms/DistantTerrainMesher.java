@@ -45,29 +45,44 @@ public final class DistantTerrainMesher {
         Builder mesh = new Builder();
         int step = tile.step();
         boolean fine = step == 1;
-        int[][] heights = new int[18][18];
-        for (int a = -1; a <= 16; a++)
-            for (int b = -1; b <= 16; b++)
-                heights[a + 1][b + 1] =
-                        ground(
-                                tile.x() + a * step + step / 2,
-                                tile.z() + b * step + step / 2,
-                                fine);
+        boolean evolved = Terrain.evolvedVersion(terrain.version);
+        int canopy = evolved ? 14 : 9;
+        int[][] heights = new int[18][18], materials = new int[18][18];
+        int[][][] samples = new int[16][16][];
+        for (int a = -1; a <= 16; a++) {
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+            for (int b = -1; b <= 16; b++) {
+                int x = tile.x() + a * step, z = tile.z() + b * step;
+                int cx = x + step / 2, cz = z + step / 2;
+                int h = ground(cx, cz, fine);
+                heights[a+1][b+1] = h;
+                boolean inside = a >= 0 && a < 16 && b >= 0 && b < 16;
+                if (evolved && !fine) {
+                    int[] footprint = TerrainPalette.samples(terrain, x, z, step);
+                    if (inside) samples[a][b] = footprint;
+                    materials[a+1][b+1] = TerrainPalette.majority(footprint);
+                } else if (inside || evolved) {
+                    materials[a+1][b+1] = fine ? block(cx,h-1,cz) : terrain.block(cx,h-1,cz);
+                }
+            }
+        }
         for (int a = 0; a < 16; a++)
             for (int b = 0; b < 16; b++) {
                 int x = tile.x() + a * step, z = tile.z() + b * step;
-                int h = heights[a + 1][b + 1];
-                var c = terrain.column(x + step / 2, z + step / 2);
-                int type =
-                        c.biome() == Terrain.Biome.DESERT
-                                ? Blocks.SAND
-                                : c.biome() == Terrain.Biome.SNOWY_MOUNTAINS
-                                        ? Blocks.SNOW
-                                        : Blocks.GRASS;
-                type = terrain.block(x + step / 2, h - 1, z + step / 2);
-                if (fine && h > Terrain.MIN_Y) type = block(x, h - 1, z);
-                if (h > Terrain.MIN_Y)
+                int h = heights[a + 1][b + 1], type = materials[a+1][b+1];
+                if (h > Terrain.MIN_Y) {
+                    int base = mesh.v;
                     mesh.face(Face.TOP, a * step, h, b * step, step, 0, step, type);
+                    if (evolved) {
+                        for (int j = 0; j < 4; j++) {
+                            int dx = (int)Face.TOP.vertices()[j*3] * 2;
+                            int dz = (int)Face.TOP.vertices()[j*3+2] * 2;
+                            TerrainPalette.blend(mesh.vertices, base+j*9+6, type,
+                                    materials[a+dx][b+1], materials[a+1][b+dz]);
+                        }
+                        if (!fine) TerrainPalette.accent(mesh.vertices, base, type, samples[a][b]);
+                    }
+                }
                 // Border skirts seal joins between different resolutions and unfinished neighbors.
                 int west = a == 0 ? Terrain.MIN_Y : heights[a][b + 1];
                 int east = a == 15 ? Terrain.MIN_Y : heights[a + 2][b + 1];
@@ -84,13 +99,14 @@ public final class DistantTerrainMesher {
                     mesh.face(
                             Face.FRONT, a * step, south, (b + 1) * step, step, h - south, 0, side);
                 if (fine) {
+                    var c = terrain.column(x,z);
                     int base = c.height();
-                    if (c.biome() == Terrain.Biome.FOREST
+                    if (evolved || c.biome() == Terrain.Biome.FOREST
                             || columns.containsKey(new Column(x, z))) {
-                        for (int y = Math.max(h, base + 1); y <= base + 9; y++)
+                        for (int y = Math.max(h, base + 1); y <= base + canopy; y++)
                             addVoxel(mesh, tile, x, y, z);
                         for (var edit : columns.getOrDefault(new Column(x, z), List.of()))
-                            if (edit.y() > base + 9) addVoxel(mesh, tile, x, edit.y(), z);
+                            if (edit.y() > base + canopy) addVoxel(mesh, tile, x, edit.y(), z);
                     }
                 }
             }

@@ -42,10 +42,11 @@ public final class WorldVoxels {
         }
     }
     public static final int RESOLUTION = 16;
-    private static final int[] COLORS = new int[190];
+    private static final int[] COLORS = new int[Blocks.PARTIAL];
 
     static {
         for (int i = 1; i < COLORS.length; i++) {
+            if (!Blocks.valid(i)) continue;
             float[] c = Blocks.color(i);
             COLORS[i] =
                     0xff000000

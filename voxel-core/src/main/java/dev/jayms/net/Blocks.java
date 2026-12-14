@@ -19,6 +19,8 @@ public final class Blocks {
             ASPHALT = 187,
             ROAD_LINE_X = 188,
             ROAD_LINE_Z = 189,
+            FIRN = 199, ICE = 200, PINE_NEEDLES = 201,
+            GRANITE = 202, SHALE = 203, LIMESTONE = 204, GRAVEL = 205,
             PARTIAL = 255;
     private static final String[] NAMES = {
         "Empty", "Grass", "Dirt", "Stone", "Sand", "Snow", "Wood", "Leaves", "Flower pot"
@@ -36,11 +38,18 @@ public final class Blocks {
     };
 
     public static boolean valid(int type) {
-        return type >= 0 && type < 190;
+        return type >= 0 && type < 190 || type >= FIRN && type <= GRAVEL;
     }
 
     public static String name(int type) {
         if (isPiece(type)) return name(material(type)) + " 1/" + (1 << depth(type)) + " cube";
+        if (type == FIRN) return "Firn";
+        if (type == ICE) return "Glacier ice";
+        if (type == PINE_NEEDLES) return "Pine needles";
+        if (type == GRANITE) return "Granite";
+        if (type == SHALE) return "Shale";
+        if (type == LIMESTONE) return "Limestone";
+        if (type == GRAVEL) return "Gravel";
         if (type == ASPHALT) return "Asphalt";
         if (type == ROAD_LINE_X || type == ROAD_LINE_Z) return "Road divider";
         if (type == WATER) return "Water";
@@ -54,6 +63,13 @@ public final class Blocks {
 
     public static float[] color(int type) {
         type = material(type);
+        if (type == FIRN) return new float[] {.78f,.88f,.96f};
+        if (type == ICE) return new float[] {.39f,.71f,.86f};
+        if (type == PINE_NEEDLES) return new float[] {.07f,.29f,.2f};
+        if (type == GRANITE) return new float[] {.55f,.49f,.48f};
+        if (type == SHALE) return new float[] {.29f,.32f,.39f};
+        if (type == LIMESTONE) return new float[] {.76f,.72f,.62f};
+        if (type == GRAVEL) return new float[] {.5f,.45f,.38f};
         if (type >= ASPHALT && type <= ROAD_LINE_Z) return new float[] {.8f, .8f, .8f};
         if (type == WATER) return new float[] {.15f, .43f, .68f};
         if (type == MINERAL) return new float[] {.53f, .39f, .25f};
