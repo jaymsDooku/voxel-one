@@ -44,6 +44,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: terrain-qa-${{ matrix.platform }}
+          if-no-files-found: error
           retention-days: 7
           path: |
             target/terrain-qa/cpu.json
