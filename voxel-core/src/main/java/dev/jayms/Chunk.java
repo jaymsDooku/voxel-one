@@ -1,5 +1,8 @@
 package dev.jayms;
 
+import dev.jayms.net.TerrainCell;
+import java.util.Map;
+
 public class Chunk implements AutoCloseable {
 
     public static final int WIDTH = 16;
@@ -16,6 +19,26 @@ public class Chunk implements AutoCloseable {
             new dev.jayms.net.model.SparseVoxelOctree(256);
     private boolean dirty = true;
     private int fractionalCells;
+    // Only untouched generated partial blocks get the compact meshing path.
+    Map<Integer,TerrainCell> generated = Map.of();
+
+    TerrainCell generatedAt(int x, int y, int z) {
+        return inside(x,y,z) && !generated.isEmpty() ? generated.get(index(x,y,z)) : null;
+    }
+
+    void generate(int x, int y, int z, TerrainCell cell) {
+        if (cell.type() != dev.jayms.net.Blocks.PARTIAL) {
+            if (cell.type() != 0) setBlock(x,y,z,cell.type());
+            return;
+        }
+        if (generated.isEmpty()) generated = new java.util.HashMap<>();
+        generated.put(index(x,y,z), cell);
+        cell.fill(blocks, x*16, y*16, z*16);
+        fractionalCells++;
+        geometryVersion++;
+        markDirty();
+    }
+
     public boolean hasFractional(){return fractionalCells!=0;}
     private long geometryVersion, meshRevision;
     // Only deterministic generation plus authoritative replay may retain this flag.
@@ -96,7 +119,10 @@ public class Chunk implements AutoCloseable {
         // -1 denotes mixed geometry, never a uniform cell (even for an encoded -1).
         if (current != -1 && current == value) return;
 
-        if(current==-1)fractionalCells--;
+        if(current==-1) {
+            fractionalCells--;
+            if (!generated.isEmpty()) generated.remove(index(x,y,z));
+        }
         int i = index(x, y, z);
         terrainEquivalent=false;geometryVersion++;
         blocks.fill(
@@ -149,6 +175,7 @@ public class Chunk implements AutoCloseable {
             setBlock(x, y, z, edit.type());
             return;
         }
+        if (!generated.isEmpty()) generated.remove(index(x,y,z));
         boolean wasFractional=getBlock(x,y,z)==dev.jayms.net.Blocks.PARTIAL;
         int side = 16 >> edit.depth();
         int fx = x * 16 + edit.ix() * side,

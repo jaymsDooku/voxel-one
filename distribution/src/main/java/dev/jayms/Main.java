@@ -1792,6 +1792,7 @@ public class Main {
         int x = edit.x(), y = edit.y(), z = edit.z();
         if (!edit.validFor(world.terrain().version)
                 || !world.isLoaded(x, y, z)
+                || !place && world.region(edit) == Blocks.PARTIAL
                 || place && world.region(edit) != 0
                 || place && player.overlaps(world, edit)
                 || place && CityOccupancy.overlaps(city(), edit)) return;

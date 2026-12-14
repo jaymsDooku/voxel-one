@@ -95,7 +95,7 @@ public final class WorldVoxels {
         var existing = cells.get(x + "," + y + "," + z);
         if (existing != null) return existing;
         var tree = new SparseVoxelOctree(16);
-        tree.fill(0, 0, 0, 16, 16, 16, encode(terrain.block(x, y, z)));
+        terrain.cell(x,y,z).fill(tree,0,0,0);
         return tree;
     }
 
@@ -116,7 +116,7 @@ public final class WorldVoxels {
                                         side));
         return material == Blocks.PARTIAL || material == 0
                 ? material
-                : !Blocks.subdividable(material) && edit.depth() > 0
+                : !Blocks.subdividable(material, terrain.version) && edit.depth() > 0
                         ? Blocks.PARTIAL
                         : Blocks.piece(material, edit.depth());
     }

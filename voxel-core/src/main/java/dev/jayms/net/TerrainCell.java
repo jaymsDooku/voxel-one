@@ -22,7 +22,7 @@ public final class TerrainCell {
         this.columns = columns;
     }
 
-    static TerrainCell full(int type) { return FULL[type]; }
+    public static TerrainCell full(int type) { return FULL[type]; }
 
     static TerrainCell stack(int stack) {
         int bottom = stack & 255;

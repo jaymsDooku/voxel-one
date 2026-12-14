@@ -22,6 +22,12 @@ public final class Blocks {
             FIRN = 199, ICE = 200, PINE_NEEDLES = 201,
             GRANITE = 202, SHALE = 203, LIMESTONE = 204, GRAVEL = 205,
             PARTIAL = 255;
+    // Four byte IDs per material. Only V6 can harvest or place these pieces.
+    private static final int DETAIL_PIECES = 208;
+    public static boolean detailPiece(int type) {
+        return type >= DETAIL_PIECES && type < DETAIL_PIECES + 4*(GRAVEL-FIRN+1);
+    }
+
     private static final String[] NAMES = {
         "Empty", "Grass", "Dirt", "Stone", "Sand", "Snow", "Wood", "Leaves", "Flower pot"
     };
@@ -38,7 +44,7 @@ public final class Blocks {
     };
 
     public static boolean valid(int type) {
-        return type >= 0 && type < 190 || type >= FIRN && type <= GRAVEL;
+        return type >= 0 && type < 190 || type >= FIRN && type <= GRAVEL || detailPiece(type);
     }
 
     public static String name(int type) {
@@ -85,7 +91,7 @@ public final class Blocks {
     }
 
     public static boolean isPiece(int type) {
-        return type >= 137 && type <= 164
+        return detailPiece(type) || type >= 137 && type <= 164
                 || type >= 168 && type <= 179
                 || type >= 181 && type <= 184;
     }
@@ -93,23 +99,29 @@ public final class Blocks {
     public static int depth(int type) {
         return !isPiece(type)
                 ? 0
-                : (type >= 181 ? type - 181 : type >= 168 ? type - 168 : type - 137) % 4 + 1;
+                : (detailPiece(type) ? type - DETAIL_PIECES : type >= 181 ? type - 181 : type >= 168 ? type - 168 : type - 137) % 4 + 1;
     }
 
     public static int material(int type) {
         return !isPiece(type)
                 ? type
+                : detailPiece(type) ? FIRN + (type-DETAIL_PIECES)/4
                 : type >= 181 ? LED : type >= 168 ? 165 + (type - 168) / 4 : 1 + (type - 137) / 4;
     }
 
     public static boolean subdividable(int type) {
         int base = material(type);
-        return base >= GRASS && base <= LEAVES || base >= PLANKS && base <= GLASS || base == LED;
+        return base >= FIRN && base <= GRAVEL || base >= GRASS && base <= LEAVES || base >= PLANKS && base <= GLASS || base == LED;
+    }
+
+    public static boolean subdividable(int type, int version) {
+        return subdividable(type) && (material(type) < FIRN || Terrain.detailedVersion(version));
     }
 
     public static int piece(int material, int depth) {
         if (depth == 0) return material;
         if (depth < 1 || depth > 4) throw new IllegalArgumentException("Invalid piece depth");
+        if (material >= FIRN && material <= GRAVEL) return DETAIL_PIECES + 4*(material-FIRN) + depth-1;
         if (material == LED) return 181 + depth - 1;
         if (material >= 1 && material <= 7) return 137 + (material - 1) * 4 + depth - 1;
         if (material >= 165 && material <= 167) return 168 + (material - 165) * 4 + depth - 1;

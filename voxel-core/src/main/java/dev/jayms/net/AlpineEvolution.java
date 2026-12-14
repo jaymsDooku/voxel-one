@@ -5,6 +5,7 @@ import static dev.jayms.net.Geography.*;
 /** V5 integrates a bounded number of seasons over immutable, world-coordinate ground. */
 final class AlpineEvolution {
     private final Geography g;
+    private final boolean detailed;
     private final int years, lastSeason;
     private final LongLruCache<Fields> cache = new LongLruCache<>(32768);
     private final LongLruCache<Site> sites = new LongLruCache<>(16384);
@@ -12,7 +13,8 @@ final class AlpineEvolution {
     private static final double[] PRECIP = {.62,.26,.04,.22};
     private static final double[] THAW = {0,.24,1.25,.09};
 
-    AlpineEvolution(Geography g, int years, AlpineSettings.Season season) {
+    AlpineEvolution(Geography g, int years, AlpineSettings.Season season, boolean detailed) {
+        this.detailed = detailed;
         this.g = g;
         this.years = years;
         this.lastSeason = season.ordinal();
@@ -177,13 +179,14 @@ final class AlpineEvolution {
         Fields b = g.fields(x,z);
         AlpineSnow pack = dry(b) ? site(x,z).pack(b.height())
                 : new AlpineSnow(b.height(),0,0,0,0,0,0,0,0,0,0,0,0,0,0);
+        int depth = detailed ? (pack.quarters() + 3) / 4 : pack.depth();
         Ecology e = b.ecology();
-        if (pack.depth() > 0 || e.zone() == Zone.NIVAL)
-            e = new Ecology(pack.depth() > 0 ? Zone.NIVAL : Zone.BARREN, e.sunlight(),
+        if (depth > 0 || e.zone() == Zone.NIVAL)
+            e = new Ecology(depth > 0 ? Zone.NIVAL : Zone.BARREN, e.sunlight(),
                     e.rainShadow(),e.snowline(),e.treeline(),0);
-        AlpineStand stand = pack.depth() > 0 ? AlpineStand.EMPTY : AlpineStand.develop(g,x,z,b,years);
+        AlpineStand stand = depth > 0 ? AlpineStand.EMPTY : AlpineStand.develop(g,x,z,b,years);
         e = new Ecology(e.zone(),e.sunlight(),e.rainShadow(),e.snowline(),e.treeline(),stand.density());
-        result = new Fields(b.height()+pack.depth(),b.waterLevel(),b.temperature(),b.moisture(),
+        result = new Fields(b.height()+depth,b.waterLevel(),b.temperature(),b.moisture(),
                 b.fertility(),b.geology(),b.rockExposure(),b.settlement(),b.shape(),e,b.water(),pack,stand);
         cache.put(key,result);
         return result;

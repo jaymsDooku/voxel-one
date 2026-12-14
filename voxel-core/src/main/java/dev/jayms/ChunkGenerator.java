@@ -23,8 +23,7 @@ public final class ChunkGenerator {
                     top = Math.min(top, Math.max(f.height() + (Terrain.evolvedVersion(terrain.version) ? 14 : 9), f.waterLevel()));
                 }
                 for (int y = 0; y <= top - base; y++) {
-                    int type = terrain.block(wx, base + y, wz);
-                    if (type != 0) c.setBlock(x, y, z, type);
+                    c.generate(x, y, z, terrain.cell(wx, base + y, wz));
                 }
             }
         }

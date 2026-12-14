@@ -4,6 +4,8 @@ import static dev.jayms.MeshData.SURFACE_FLOATS;
 import static dev.jayms.MeshData.VERTEX_FLOATS;
 
 import dev.jayms.net.Blocks;
+import dev.jayms.net.Terrain;
+import dev.jayms.net.TerrainCell;
 import dev.jayms.net.WorldVoxels;
 import dev.jayms.net.model.ModelMesher;
 import dev.jayms.render.MaterialTextures;
@@ -31,7 +33,7 @@ public final class MeshDataGenerator {
             int axis = face.dx() != 0 ? 0 : face.dy() != 0 ? 1 : 2;
             for (int slice = 0; slice < SIDE; slice++) {
                 if (Thread.currentThread().isInterrupted()) throw new CancellationException();
-                fillMask(chunk, face, axis, slice, out.mask);
+                fillMask(chunk, face, axis, slice, out);
                 mergeFaces(out, face, axis, slice);
             }
         }
@@ -40,14 +42,15 @@ public final class MeshDataGenerator {
     }
 
     // Each slice uses the two remaining axes in cyclic order: X -> YZ, Y -> ZX, Z -> XY.
-    private static void fillMask(Chunk chunk, Face face, int axis, int slice, int[] mask) {
+    private static void fillMask(Chunk chunk, Face face, int axis, int slice, Scratch out) {
+        int[] mask = out.mask;
         for (int row = 0; row < SIDE; row++) {
             for (int col = 0; col < SIDE; col++) {
                 mask[row * SIDE + col] =
                         switch (axis) {
-                            case 0 -> visibleValue(chunk, face, slice, col, row);
-                            case 1 -> visibleValue(chunk, face, row, slice, col);
-                            case 2 -> visibleValue(chunk, face, col, row, slice);
+                            case 0 -> visibleValue(out, chunk, face, slice, col, row);
+                            case 1 -> visibleValue(out, chunk, face, row, slice, col);
+                            case 2 -> visibleValue(out, chunk, face, col, row, slice);
                             default -> throw new IllegalArgumentException("Unknown face axis");
                         };
             }
@@ -58,10 +61,14 @@ public final class MeshDataGenerator {
         return type != Blocks.AIR && type != Blocks.PARTIAL && !Blocks.isModel(type);
     }
 
-    private static int visibleValue(Chunk chunk, Face face, int x, int y, int z) {
+    private static int visibleValue(Scratch out, Chunk chunk, Face face, int x, int y, int z) {
         int type = chunk.getBlock(x, y, z);
         if (!isFullBlock(type)) return 0;
         int neighbor = chunk.neighbor(x + face.dx(), y + face.dy(), z + face.dz());
+        if (neighbor == Blocks.PARTIAL && Terrain.detailedVersion(chunk.terrainVersion)) {
+            strips(out, chunk, x, y, z, TerrainCell.full(type), face, neighbor);
+            return 0;
+        }
         // Water needs the opaque floor and walls behind its refracted surface.
         boolean submerged = neighbor == Blocks.WATER && type != Blocks.WATER;
         if (isFullBlock(neighbor) && !submerged) return 0;
@@ -148,8 +155,77 @@ public final class MeshDataGenerator {
             for (int z = 0; z < SIDE; z++) {
                 for (int x = 0; x < SIDE; x++) {
                     if (chunk.getBlock(x, y, z) == Blocks.PARTIAL) {
-                        appendPartial(out, chunk, x, y, z);
+                        var cell = chunk.generatedAt(x,y,z);
+                        if (cell == null) appendPartial(out, chunk, x, y, z);
+                        else for (Face face : FACES)
+                            strips(out,chunk,x,y,z,cell,face,
+                                    chunk.neighbor(x+face.dx(),y+face.dy(),z+face.dz()));
                     }
+                }
+            }
+        }
+    }
+
+    /**
+     * Emit one block's exposed strips. Interior planes use the compact quarter stacks.
+     * Only a boundary touching an edited shape needs the sixteen-sample mask.
+     */
+    private static void strips(Scratch out, Chunk chunk, int x, int y, int z,
+                               TerrainCell own, Face face, int neighbor) {
+        int dx = face.dx(), dy = face.dy(), dz = face.dz();
+        int axis = dx != 0 ? 0 : dy != 0 ? 1 : 2;
+        int sign = dx + dy + dz;
+        int u = (axis+1)%3, v = (axis+2)%3;
+        out.block[0] = x;
+        out.block[1] = y;
+        out.block[2] = z;
+        TerrainCell other = neighbor == Blocks.PARTIAL
+                ? chunk.generatedAt(x+dx,y+dy,z+dz) : null;
+        int boundary = sign > 0 ? 3 : 0;
+        for (int plane = 0; plane < 4; plane++) {
+            boolean edge = plane == boundary;
+            if (!edge && (own.type() != Blocks.PARTIAL || own.flat() && dy == 0)) continue;
+            if (edge && isFullBlock(neighbor) && neighbor != Blocks.WATER) continue;
+            boolean edited = edge && neighbor == Blocks.PARTIAL && other == null;
+            boolean flat = !edited && own.flat() && (!edge || other == null || other.flat());
+            int du = edited ? 1 : flat && u != 1 ? 16 : 4;
+            int dv = edited ? 1 : flat && v != 1 ? 16 : 4;
+            int width = 16/du, height = 16/dv;
+            int[] p = out.local;
+            p[axis] = plane*4 + (sign > 0 ? 3 : 0);
+            for (int row = 0; row < height; row++) {
+                p[v] = row*dv;
+                for (int col = 0; col < width; col++) {
+                    p[u] = col*du;
+                    int type = own.material(p[0],p[1],p[2]);
+                    int adjacent;
+                    if (!edge) adjacent = own.material(p[0]+dx,p[1]+dy,p[2]+dz);
+                    else if (other != null) adjacent = other.material((p[0]+dx)&15,(p[1]+dy)&15,(p[2]+dz)&15);
+                    else if (edited) adjacent = WorldVoxels.decode(chunk.value(
+                            x*16+p[0]+dx, y*16+p[1]+dy, z*16+p[2]+dz));
+                    else adjacent = neighbor;
+                    out.strips[row*width+col] = isFullBlock(adjacent)
+                            && !(adjacent == Blocks.WATER && type != Blocks.WATER) ? 0 : type;
+                }
+            }
+            out.origin[axis] = out.block[axis] + plane*.25f;
+            out.scale[axis] = .25f;
+            for (int row = 0; row < height; row++) {
+                for (int col = 0; col < width;) {
+                    int start = row*width+col, type = out.strips[start];
+                    if (type == 0) { col++; continue; }
+                    int w = 1, h = 1;
+                    while (col+w < width && out.strips[start+w] == type) w++;
+                    while (row+h < height && matchesRow(out.strips,start+h*width,w,type)) {
+                        Arrays.fill(out.strips, start+h*width, start+h*width+w, 0);
+                        h++;
+                    }
+                    out.origin[u] = out.block[u] + col*du/16f;
+                    out.origin[v] = out.block[v] + row*dv/16f;
+                    out.scale[u] = w*du/16f;
+                    out.scale[v] = h*dv/16f;
+                    appendQuad(out,face,type);
+                    col += w;
                 }
             }
         }
@@ -241,6 +317,7 @@ public final class MeshDataGenerator {
     private static final class Scratch {
         final FloatBuilder vertices = new FloatBuilder();
         final IntBuilder indices = new IntBuilder();
+        final int[] strips = new int[256], local = new int[3], block = new int[3];
         final int[] mask = new int[SIDE * SIDE];
         final float[] origin = new float[3];
         final float[] scale = new float[3];

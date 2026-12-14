@@ -107,7 +107,7 @@ public final class Terrain {
         this.years = years;
         geography = version >= GEOGRAPHY_VERSION ? new Geography(seed, version >= 3,
                 version >= ALPINE_VERSION ? settings : null, years, evolvedVersion(version)) : null;
-        evolution = evolvedVersion(version) ? new AlpineEvolution(geography, years, settings.season()) : null;
+        evolution = evolvedVersion(version) ? new AlpineEvolution(geography, years, settings.season(), detailedVersion(version)) : null;
     }
 
     private long hash(int x, int z, long salt) {
@@ -208,10 +208,19 @@ public final class Terrain {
     }
 
     public TerrainCell cell(int x, int y, int z) {
-        return TerrainCell.full(block(x,y,z));
+        if (detailedVersion(version) && y >= MIN_Y && y <= MAX_Y
+                && (stressGrid == null || !stressGrid.contains(x,z))) {
+            var f = fields(x,z);
+            if (y > f.snow().ground() && y <= f.height()) return f.snow().cap(y);
+        }
+        return TerrainCell.full(uniformBlock(x,y,z));
     }
 
     public int block(int x, int y, int z) {
+        return detailedVersion(version) ? cell(x,y,z).type() : uniformBlock(x,y,z);
+    }
+
+    private int uniformBlock(int x, int y, int z) {
         if (y < MIN_Y || y > maxY()) return 0;
         if (stressGrid != null && stressGrid.contains(x,z)) {
             if (y > stressGrid.grade()) return Blocks.AIR;
