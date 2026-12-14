@@ -41,20 +41,19 @@ class LightingPriorityTest {
                 for (int z = -2; z <= 2; z++)
                     world.addChunk(new dev.jayms.ChunkPos(x, 4, z), new dev.jayms.Chunk());
             var sky = WorldSkyVisibility.build(world);
-            assertFalse(RenderPipeline.needsSkyCoverage(sky, 8, 8, 0, 0));
+            assertFalse(SkyCoverage.needsUpdate(sky, 8, 8, 0, 0));
             assertTrue(
-                    RenderPipeline.needsSkyCoverage(sky, 8, 8, .5f, 0),
+                    SkyCoverage.needsUpdate(sky, 8, 8, .5f, 0),
                     "Complete current coverage must not hide a missing forward tile");
             assertFalse(
-                    RenderPipeline.needsSkyCoverage(sky, 8, 8, -.5f, 0),
+                    SkyCoverage.needsUpdate(sky, 8, 8, -.5f, 0),
                     "A covered reversal does not need speculative work");
             for (int z = -2; z <= 2; z++)
                 world.addChunk(new dev.jayms.ChunkPos(3, 4, z), new dev.jayms.Chunk());
-            assertFalse(
-                    RenderPipeline.needsSkyCoverage(WorldSkyVisibility.build(world), 8, 8, .5f, 0));
+            assertFalse(SkyCoverage.needsUpdate(WorldSkyVisibility.build(world), 8, 8, .5f, 0));
             world.unloadChunk(new dev.jayms.ChunkPos(3, 4, 2));
             assertTrue(
-                    RenderPipeline.needsSkyCoverage(WorldSkyVisibility.build(world), 8, 8, .5f, 0),
+                    SkyCoverage.needsUpdate(WorldSkyVisibility.build(world), 8, 8, .5f, 0),
                     "The forward corner is a real dependency");
         }
     }
@@ -69,19 +68,19 @@ class LightingPriorityTest {
             world.unloadChunk(new dev.jayms.ChunkPos(0, 4, 0));
             var hole = WorldSkyVisibility.build(world);
             assertTrue(
-                    RenderPipeline.needsSkyCoverage(hole, 8, 8, 0, 0),
+                    SkyCoverage.needsUpdate(hole, 8, 8, 0, 0),
                     "Interior missing tile must not pass a corner-only test");
-            assertTrue(RenderPipeline.shouldRetargetSky(hole, complete, 8, 8, 1, 0, false));
+            assertTrue(SkyCoverage.shouldRetarget(hole, complete, 8, 8, 1, 0, false));
             assertFalse(
-                    RenderPipeline.shouldRetargetSky(complete, hole, 8, 8, 1, 0, false),
+                    SkyCoverage.shouldRetarget(complete, hole, 8, 8, 1, 0, false),
                     "Never trade current coverage away");
             assertFalse(
-                    RenderPipeline.shouldRetargetSky(hole, complete, 8, 8, 1, 0, true),
+                    SkyCoverage.shouldRetarget(hole, complete, 8, 8, 1, 0, true),
                     "One rebase per transfer bounds churn");
             world.addChunk(new dev.jayms.ChunkPos(0, 4, 0), new dev.jayms.Chunk());
             world.addChunk(new dev.jayms.ChunkPos(20, 4, 20), new dev.jayms.Chunk());
             assertFalse(
-                    RenderPipeline.shouldRetargetSky(
+                    SkyCoverage.shouldRetarget(
                             complete, WorldSkyVisibility.build(world), 8, 8, 1, 0, false),
                     "Unrelated arrivals cannot restart a transfer");
         }
@@ -97,5 +96,33 @@ class LightingPriorityTest {
     void coveredCameraDoesNotTakePriorityFromSky() {
         for (int turn = -16; turn <= 16; turn++)
             assertFalse(LightingPriority.urgentGi(false, false, turn));
+    }
+
+    @Test
+    void earlierGainCannotHideALaterLoss() throws Exception {
+        try (var world = new dev.jayms.World(42)) {
+            var left = new dev.jayms.ChunkPos(-1, 4, 0);
+            var right = new dev.jayms.ChunkPos(1, 4, 0);
+            world.addChunk(right, new dev.jayms.Chunk());
+            var pending = WorldSkyVisibility.build(world);
+            world.unloadChunk(right);
+            world.addChunk(left, new dev.jayms.Chunk());
+            var latest = WorldSkyVisibility.build(world);
+            assertTrue(SkyCoverage.losesCoverage(pending, latest, 0, 0));
+            assertFalse(SkyCoverage.shouldRetarget(pending, latest, 0, 0, -1, 0, false));
+        }
+    }
+
+    @Test
+    void onlyForwardGainsBreakCurrentCoverageTies() throws Exception {
+        try (var world = new dev.jayms.World(42)) {
+            world.addChunk(new dev.jayms.ChunkPos(0, 4, 0), new dev.jayms.Chunk());
+            var pending = WorldSkyVisibility.build(world);
+            world.addChunk(new dev.jayms.ChunkPos(2, 4, 0), new dev.jayms.Chunk());
+            var latest = WorldSkyVisibility.build(world);
+            assertTrue(SkyCoverage.shouldRetarget(pending, latest, 0, 0, 1, 0, false));
+            assertFalse(SkyCoverage.shouldRetarget(pending, latest, 0, 0, 0, 0, false));
+            assertFalse(SkyCoverage.shouldRetarget(pending, latest, 0, 0, -1, 0, false));
+        }
     }
 }
