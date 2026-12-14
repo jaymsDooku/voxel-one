@@ -69,7 +69,9 @@ class QuarterSnowTest {
         var t = new Terrain(SEED,VERSION);
         var c = new Chunk();
         c.terrainVersion = VERSION;
-        c.generate(0,0,0,t.cell(56,213,-480));
+        var cells = new TerrainCell[4096];
+        cells[0] = t.cell(56,213,-480);
+        c.generate(cells);
         assertEquals(6,MeshDataGenerator.generate(c).indices().length/6);
         c.setBlock(1,0,0,Blocks.STONE);
         var mesh = MeshDataGenerator.generate(c);

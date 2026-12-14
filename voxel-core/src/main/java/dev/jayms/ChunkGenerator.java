@@ -1,6 +1,7 @@
 package dev.jayms;
 
 import dev.jayms.net.Terrain;
+import dev.jayms.net.TerrainCell;
 
 public final class ChunkGenerator {
     public static final int AIR = 0, STONE = 3;
@@ -11,6 +12,7 @@ public final class ChunkGenerator {
 
     public static Chunk generate(ChunkPos p, Terrain terrain) {
         Chunk c = new Chunk();
+        TerrainCell[] cells = Terrain.detailedVersion(terrain.version) ? new TerrainCell[4096] : null;
         for (int x = 0; x < 16; x++) {
             if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
             for (int z = 0; z < 16; z++) {
@@ -23,10 +25,15 @@ public final class ChunkGenerator {
                     top = Math.min(top, Math.max(f.height() + (Terrain.evolvedVersion(terrain.version) ? 14 : 9), f.waterLevel()));
                 }
                 for (int y = 0; y <= top - base; y++) {
-                    c.generate(x, y, z, terrain.cell(wx, base + y, wz));
+                    if (cells != null) cells[c.index(x,y,z)] = terrain.cell(wx,base+y,wz);
+                    else {
+                        int type = terrain.block(wx,base+y,wz);
+                        if (type != AIR) c.setBlock(x,y,z,type);
+                    }
                 }
             }
         }
+        if (cells != null) c.generate(cells);
         c.terrainPosition = p;
         c.terrainSeed = terrain.seed;
         c.terrainVersion = terrain.version;

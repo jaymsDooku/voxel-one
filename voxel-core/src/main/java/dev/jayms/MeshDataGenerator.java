@@ -28,6 +28,12 @@ public final class MeshDataGenerator {
     public static MeshData generate(Chunk chunk) {
         Scratch out = SCRATCH.get();
         out.reset();
+        out.detailed = Terrain.detailedVersion(chunk.terrainVersion);
+        if (out.detailed) {
+            // Cache one material per whole block, never a dense fine voxel array.
+            for (int i = 0; i < out.types.length; i++)
+                out.types[i] = chunk.getBlock(i&15, i>>8, (i>>4)&15);
+        }
         if (chunk.hasFractional()) appendFractionalBlocks(chunk, out);
         for (Face face : FACES) {
             int axis = face.dx() != 0 ? 0 : face.dy() != 0 ? 1 : 2;
@@ -62,9 +68,11 @@ public final class MeshDataGenerator {
     }
 
     private static int visibleValue(Scratch out, Chunk chunk, Face face, int x, int y, int z) {
-        int type = chunk.getBlock(x, y, z);
+        int type = out.detailed ? out.types[chunk.index(x,y,z)] : chunk.getBlock(x,y,z);
         if (!isFullBlock(type)) return 0;
-        int neighbor = chunk.neighbor(x + face.dx(), y + face.dy(), z + face.dz());
+        int nx = x + face.dx(), ny = y + face.dy(), nz = z + face.dz();
+        int neighbor = out.detailed && (nx|ny|nz) >= 0 && (nx|ny|nz) < 16
+                ? out.types[chunk.index(nx,ny,nz)] : chunk.neighbor(nx,ny,nz);
         if (neighbor == Blocks.PARTIAL && Terrain.detailedVersion(chunk.terrainVersion)) {
             strips(out, chunk, x, y, z, TerrainCell.full(type), face, neighbor);
             return 0;
@@ -317,6 +325,8 @@ public final class MeshDataGenerator {
     private static final class Scratch {
         final FloatBuilder vertices = new FloatBuilder();
         final IntBuilder indices = new IntBuilder();
+        boolean detailed;
+        final int[] types = new int[4096];
         final int[] strips = new int[256], local = new int[3], block = new int[3];
         final int[] mask = new int[SIDE * SIDE];
         final float[] origin = new float[3];

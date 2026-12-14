@@ -212,6 +212,7 @@ public final class Terrain {
                 && (stressGrid == null || !stressGrid.contains(x,z))) {
             var f = fields(x,z);
             if (y > f.snow().ground() && y <= f.height()) return f.snow().cap(y);
+            return TerrainCell.full(uniformBlock(x,y,z,f));
         }
         return TerrainCell.full(uniformBlock(x,y,z));
     }
@@ -221,14 +222,18 @@ public final class Terrain {
     }
 
     private int uniformBlock(int x, int y, int z) {
+        return uniformBlock(x,y,z,null);
+    }
+
+    private int uniformBlock(int x, int y, int z, Geography.Fields detail) {
         if (y < MIN_Y || y > maxY()) return 0;
         if (stressGrid != null && stressGrid.contains(x,z)) {
             if (y > stressGrid.grade()) return Blocks.AIR;
             return y == stressGrid.grade() ? stressGrid.surface(x,z) : y > stressGrid.grade()-5 ? Blocks.DIRT : Blocks.STONE;
         }
-        Column c = column(x, z);
-        int h = c.height;
-        if (evolution != null) {
+        Column c = detail == null ? column(x,z) : null;
+        int h = detail == null ? c.height : detail.snow().ground();
+        if (detail == null && evolution != null) {
             var pack = fields(x,z).snow();
             if (y <= h && y > pack.ground()) return pack.block(y);
             h = pack.ground();
@@ -238,19 +243,19 @@ public final class Terrain {
                     && y > MIN_Y + 2
                     && noise(x / 18.0 + y * .19, z / 18.0 - y * .17, 401) > .82
                     && noise(x / 30.0, z / 30.0 + y * .11, 509) > .60) return 0;
-            if (evolution != null && y >= h - 4) return alpineMaterial(x,y,z,fields(x,z));
+            if (evolution != null && y >= h - 4) return alpineMaterial(x,y,z,detail == null ? fields(x,z) : detail);
             if (version == ALPINE_VERSION && y == h && fields(x,z).water().flow() > 0)
                 return fields(x,z).water().deposit() >= .5 ? Blocks.SAND : Blocks.STONE;
             if (version == ALPINE_VERSION && y >= h - 2 && fields(x, z).shape().scree())
                 return y == h && value(x, z, 932) < .35 ? Blocks.SAND : Blocks.STONE;
-            if (geography != null && fields(x, z).rockExposure() && y >= h - 3) return Blocks.STONE;
+            if (geography != null && y >= h - 3 && fields(x, z).rockExposure()) return Blocks.STONE;
             if (geography != null
                     && y < h - 4
                     && y > MIN_Y + 2
-                    && fields(x, z).geology() > .58
+                    && (detail == null ? fields(x,z) : detail).geology() > .58
                     && value(Math.floorDiv(x, 5), Math.floorDiv(z, 5), 719 + Math.floorDiv(y, 4))
                             > .78) return Blocks.MINERAL;
-            if (evolution != null) return stratum(x,y,z,fields(x,z).geology());
+            if (evolution != null) return stratum(x,y,z,(detail == null ? fields(x,z) : detail).geology());
             if (y == h)
                 return c.biome == Biome.DESERT
                         ? Blocks.SAND
@@ -258,8 +263,8 @@ public final class Terrain {
             if (y >= h - 3) return c.biome == Biome.DESERT ? Blocks.SAND : Blocks.DIRT;
             return Blocks.STONE;
         }
-        if (geography != null && y <= fields(x, z).waterLevel()) return Blocks.WATER;
-        if (y > c.height + (evolution == null ? 9 : 14)) return 0;
+        if (geography != null && y <= (detail == null ? fields(x,z) : detail).waterLevel()) return Blocks.WATER;
+        if (y > (detail == null ? c.height : detail.height()) + (evolution == null ? 9 : 14)) return 0;
         if (evolution != null) return forestBlock(x,y,z);
         int gx = Math.floorDiv(x, 12), gz = Math.floorDiv(z, 12);
         for (int a = gx - 1; a <= gx + 1; a++)

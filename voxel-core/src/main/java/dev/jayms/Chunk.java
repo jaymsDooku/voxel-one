@@ -15,7 +15,7 @@ public class Chunk implements AutoCloseable {
         return java.util.Collections.unmodifiableMap(models);
     }
 
-    private final dev.jayms.net.model.SparseVoxelOctree blocks =
+    private dev.jayms.net.model.SparseVoxelOctree blocks =
             new dev.jayms.net.model.SparseVoxelOctree(256);
     private boolean dirty = true;
     private int fractionalCells;
@@ -26,16 +26,18 @@ public class Chunk implements AutoCloseable {
         return inside(x,y,z) && !generated.isEmpty() ? generated.get(index(x,y,z)) : null;
     }
 
-    void generate(int x, int y, int z, TerrainCell cell) {
-        if (cell.type() != dev.jayms.net.Blocks.PARTIAL) {
-            if (cell.type() != 0) setBlock(x,y,z,cell.type());
-            return;
+    void generate(TerrainCell[] cells) {
+        blocks = dev.jayms.net.model.SparseVoxelOctree.generated(cells);
+        for (int i = 0; i < cells.length; i++) {
+            var cell = cells[i];
+            if (cell == null || cell.type() == 0) continue;
+            if (cell.type() == dev.jayms.net.Blocks.PARTIAL) {
+                if (generated.isEmpty()) generated = new java.util.HashMap<>();
+                generated.put(i,cell);
+                fractionalCells++;
+            } else if (dev.jayms.net.Blocks.isModel(cell.type())) models.put(i,cell.type());
+            geometryVersion++;
         }
-        if (generated.isEmpty()) generated = new java.util.HashMap<>();
-        generated.put(index(x,y,z), cell);
-        cell.fill(blocks, x*16, y*16, z*16);
-        fractionalCells++;
-        geometryVersion++;
         markDirty();
     }
 
