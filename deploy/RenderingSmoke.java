@@ -296,6 +296,25 @@ public class RenderingSmoke {
                 require(
                         glGetTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER) == GL_LINEAR,
                         "Linear magnification filter");
+                require(
+                        glGetTexLevelParameteri(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_DEPTH)
+                                == MaterialTextures.layer(Blocks.ASPHALT) + 1,
+                        "Texture array ends at the asphalt layer");
+                textures.configure(true, true, 1);
+                require(
+                        glGetTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER)
+                                == GL_NEAREST_MIPMAP_NEAREST,
+                        "Pixel mode samples the nearest mipmap");
+                textures.configure(true, false, 1);
+                require(
+                        glGetTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER) == GL_NEAREST
+                                && glGetTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER)
+                                        == GL_NEAREST,
+                        "Pixel mode without mipmaps");
+                textures.configure(false, false, 1);
+                require(
+                        glGetTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER) == GL_LINEAR,
+                        "Linear sampling without mipmaps");
             }
             // Conservative Hi-Z integration: a synthetic depth plane fully hides a rear AABB.
             int testDepth=glGenTextures();glBindTexture(GL_TEXTURE_2D,testDepth);
