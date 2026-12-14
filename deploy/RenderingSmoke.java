@@ -162,6 +162,12 @@ public class RenderingSmoke {
         clean("Initial lit capture");
         var shader=(ShaderProgram)field(probe,"voxel");int id=(int)field(shader,"programId");
         for(String uniform:new String[]{"uHasIrradiance","uShadowEnabled","uTransportReady","uClusterReady"})require(glGetUniformi(id,glGetUniformLocation(id,uniform))==1,"Probe lighting enabled: "+uniform);
+        String[] samplers = {"uEnvironment", "uShadow", "uMaterials", "uIrradiance", "uFineRoots", "uFineLight"};
+        for (int unit = 0; unit < samplers.length; unit++) {
+            int location = glGetUniformLocation(id, samplers[unit]);
+            require(location >= 0 && glGetUniformi(id, location) == unit,
+                    "Probe sampler binding for " + samplers[unit]);
+        }
         require(glGetUniformi(id,glGetUniformLocation(id,"uProbeReady"))==0,"Probe capture does not sample itself");
         var binder=RenderPipeline.class.getDeclaredMethod("bindSceneLighting",ShaderProgram.class);binder.setAccessible(true);
         float[] lit=probeFace(probe);clean("Uniform and face readback");int shadows,clusters;
