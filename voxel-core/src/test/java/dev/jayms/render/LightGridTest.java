@@ -13,6 +13,17 @@ class LightGridTest {
     private final LightGrid grid = new LightGrid();
 
     @Test
+    void alpineWindowKeepsOnlyHighLed() {
+        grid.reset(0, 0, 128);
+        grid.capture(new Edit(0, 30, 0, Blocks.LED));
+        grid.capture(new Edit(0, 255, 0, Blocks.LED));
+        assertEquals(1, grid.snapshot().size());
+        buildGrid();
+        int top = (6 * 16 + 15) * 12 + 6;
+        assertEquals(1, grid.ranges[2 * top + 1]);
+    }
+
+    @Test
     void fractionalLedPacksPositionRadiusAndColorIntoTwoTexels() {
         grid.reset(-16, 32);
         grid.capture(new Edit(-17, 10, 30, Blocks.piece(Blocks.LED, 2), 2, 1, 2, 3, 0xff8000));

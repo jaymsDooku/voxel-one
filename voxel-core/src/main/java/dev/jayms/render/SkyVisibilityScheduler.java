@@ -74,7 +74,7 @@ public final class SkyVisibilityScheduler implements AutoCloseable {
         }finally{dev.jayms.OwnerTrace.end(trace,checks);}
     }
     }
-    /** GI samples sky at y96; below-boundary natural tiles are not dependencies. */
+    /** GI samples sky above its local volume; below-boundary natural tiles are not dependencies. */
     public static boolean ceilingReady(Prepared prepared,World world,float x,float z){
         int cx=Math.floorDiv((int)Math.floor(x),16),cz=Math.floorDiv((int)Math.floor(z),16);
         for(int a=-3;a<3;a++)for(int b=-3;b<3;b++)if(world.requiresSkyCeiling(cx+a,cz+b)){

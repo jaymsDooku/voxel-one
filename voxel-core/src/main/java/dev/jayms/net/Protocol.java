@@ -134,6 +134,10 @@ public final class Protocol {
                     in.readInt());
         }
 
+        public boolean validFor(int generatorVersion) {
+            return valid() && y <= Terrain.maxY(generatorVersion) + 32;
+        }
+
         public boolean valid() {
             return heldColor >= 0
                     && heldColor <= 0xffffff
@@ -261,6 +265,10 @@ public final class Protocol {
 
         public static Edit readLegacy(DataInputStream in) throws IOException {
             return new Edit(in.readInt(), in.readInt(), in.readInt(), in.readInt());
+        }
+
+        public boolean validFor(int generatorVersion) {
+            return valid() && y <= Terrain.maxY(generatorVersion);
         }
 
         public boolean valid() {

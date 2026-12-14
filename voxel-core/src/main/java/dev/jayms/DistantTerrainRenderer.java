@@ -162,7 +162,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                     Terrain.MIN_Y,
                     tile.z(),
                     tile.x() + tile.size(),
-                    Terrain.MAX_Y + 1,
+                    terrain.maxY() + 1,
                     tile.z() + tile.size())) continue;
             shader.setMatrix4("uModel", modelScratch.translation(tile.x(), 0, tile.z()));
             Float fade=fadingParents.get(tile);

@@ -23,6 +23,9 @@ public final class Aviation {
         return 12 + Math.hypot(a.x() - b.x(), a.z() - b.z()) / 12;
     }
     public static List<Plane> planes(CityFrame frame) {
+        return planes(frame, Terrain.LEGACY_MAX_Y);
+    }
+    public static List<Plane> planes(CityFrame frame, int ceiling) {
         var result = new ArrayList<Plane>();
         for (var f : frame.aviation().flights()) {
             var a = frame.buildings().stream().filter(b -> b.id() == f.origin()).findFirst().orElse(null);
@@ -30,7 +33,7 @@ public final class Aviation {
             if (a == null || b == null) continue;
             double t = f.stage() < 2 ? 0 : f.stage() == 3 ? 1 : Math.min(1, f.clock() / duration(a, b));
             var p = FlightPath.sample(a.x() + 8, a.y() + 1, a.z() + 18 + RUNWAY_SPACING * f.originRunway(),
-                    b.x() + 28, b.y() + 1, b.z() + 18 + RUNWAY_SPACING * f.destinationRunway(), t);
+                    b.x() + 28, b.y() + 1, b.z() + 18 + RUNWAY_SPACING * f.destinationRunway(), t, ceiling);
             boolean airborne = f.stage() == 2;
             result.add(new Plane(f.id(), p.x(), p.y(), p.z(), airborne ? p.yaw() : 0,
                     airborne ? p.pitch() : 0, airborne));

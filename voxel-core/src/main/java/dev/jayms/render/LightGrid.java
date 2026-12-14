@@ -32,8 +32,14 @@ final class LightGrid {
     final float[] lightData = new float[MAX_LIGHTS * FLOATS_PER_LIGHT];
     private final ArrayList<Light> lights = new ArrayList<>(MAX_LIGHTS);
     private int centerX, centerZ, indexCount;
+    private int baseY = MIN_Y;
 
     void reset(int centerX, int centerZ) {
+        reset(centerX, centerZ, MIN_Y);
+    }
+
+    void reset(int centerX, int centerZ, int baseY) {
+        this.baseY = baseY;
         this.centerX = centerX;
         this.centerZ = centerZ;
         lights.clear();
@@ -64,8 +70,8 @@ final class LightGrid {
         float z = edit.z() + (edit.iz() + .5f) * side;
         if (x < centerX - CAPTURE_RADIUS
                 || x > centerX + CAPTURE_RADIUS
-                || y < CAPTURE_MIN_Y
-                || y > CAPTURE_MAX_Y
+                || y < baseY - RADIUS
+                || y > baseY + HEIGHT * CELL_SIZE + RADIUS
                 || z < centerZ - CAPTURE_RADIUS
                 || z > centerZ + CAPTURE_RADIUS) return;
         int rgb = edit.color();
@@ -87,7 +93,7 @@ final class LightGrid {
     /** Append one cell in texture order, keeping the first 32 overlapping lights. */
     void buildCell(int cell) {
         int x = centerX - HALF_WIDTH + (cell % WIDTH) * CELL_SIZE + HALF_CELL;
-        int y = MIN_Y + (cell / WIDTH % HEIGHT) * CELL_SIZE + HALF_CELL;
+        int y = baseY + (cell / WIDTH % HEIGHT) * CELL_SIZE + HALF_CELL;
         int z = centerZ - HALF_WIDTH + (cell / (WIDTH * HEIGHT)) * CELL_SIZE + HALF_CELL;
         int start = indexCount;
         for (int id = 0; id < lights.size() && indexCount - start < LIGHTS_PER_CELL; id++) {

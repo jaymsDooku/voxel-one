@@ -163,7 +163,7 @@ public final class MobileGateway implements AutoCloseable {
             }
             float x=(float)Json.number(request,"x"),y=(float)Json.number(request,"y"),z=(float)Json.number(request,"z");
             float yaw=(float)Json.number(request,"yaw"),pitch=(float)Json.number(request,"pitch");
-            if(Math.abs(x)>Terrain.LIMIT || Math.abs(z)>Terrain.LIMIT || y<Terrain.MIN_Y || y>Terrain.MAX_Y+32 || Math.abs(pitch)>Math.toRadians(89) || !Float.isFinite(yaw) || !Float.isFinite(pitch))throw new IllegalArgumentException("Invalid pose");
+            if(Math.abs(x)>Terrain.LIMIT || Math.abs(z)>Terrain.LIMIT || y<Terrain.MIN_Y || y>terrain.maxY()+32 || Math.abs(pitch)>Math.toRadians(89) || !Float.isFinite(yaw) || !Float.isFinite(pitch))throw new IllegalArgumentException("Invalid pose");
             synchronized(poseLock){pose=new Protocol.Pose(client.id,x,y,z,(float)Math.toDegrees(yaw),(float)Math.toDegrees(pitch),0,0,false,0,0,false);}
         }
         Map<String,Object> state(Map<String,Object> request){
@@ -187,7 +187,7 @@ public final class MobileGateway implements AutoCloseable {
                 case "edit" -> {
                     int x=Json.integer(request,"blockX"),y=Json.integer(request,"blockY"),z=Json.integer(request,"blockZ"),type=Json.integer(request,"type"),slot=Json.integer(request,"slot");
                     if(slot<0 || slot>=9 || type!=0 && type!=client.inventory.type(slot))throw new IllegalArgumentException("Invalid hotbar selection");
-                    var edit=new Protocol.Edit(x,y,z,type);if(!edit.valid())throw new IllegalArgumentException("Invalid edit");
+                    var edit=new Protocol.Edit(x,y,z,type);if(!edit.validFor(terrain.version))throw new IllegalArgumentException("Invalid edit");
                     sent=client.edit(edit,pose,slot);
                     long end=System.nanoTime()+Duration.ofSeconds(2).toNanos();
                     while(client.pending(edit) && client.connected() && System.nanoTime()<end){Thread.sleep(10);poll();}

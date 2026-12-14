@@ -38,7 +38,7 @@ public final class WorldLighting implements AutoCloseable {
     private long acceptedModels=-1,submittedModels;
     static final class Capture {
         final long created=System.nanoTime();
-        final World world;final int x,z;final long stamp,modelsRevision;
+        final World world;final int x,y,z;final long stamp,modelsRevision;
         final ModelLibrary models;final Object terrainGrid;
         final long[] geometry=new long[36];final boolean[] ceilings=new boolean[36];
         SparseVoxelOctree[] chunks=new SparseVoxelOctree[288];
@@ -46,19 +46,19 @@ public final class WorldLighting implements AutoCloseable {
         int capturedCells,editing;
         int index;Iterator<World.EditedCell> cells=Collections.emptyIterator();
         Capture(World world,int x,int z) {
-            this.world=world;this.x=x;this.z=z;terrainGrid=world.terrain().stressGrid();
+            this.world=world;this.y=world.lightingBase();this.x=x;this.z=z;terrainGrid=world.terrain().stressGrid();
             stamp=stamp(world,x,z);modelsRevision=world.models().revision();models=world.models().copy();
             for(int i=0;i<36;i++){int a=Math.floorDiv(x-48,16)+i%6,b=Math.floorDiv(z-48,16)+i/6;geometry[i]=world.geometryRevision(a,b);ceilings[i]=world.requiresSkyCeiling(a,b);}
         }
         static long stamp(World w,int x,int z){return w.localRevision(x-48,x+47,z-48,z+47);}
         boolean valid(World w,int x,int z){
-            if(world!=w||w.isClosed()||terrainGrid!=w.terrain().stressGrid()||this.x!=x||this.z!=z||modelsRevision!=w.models().revision()||stamp!=stamp(w,x,z))return false;
+            if(world!=w||y!=w.lightingBase()||w.isClosed()||terrainGrid!=w.terrain().stressGrid()||this.x!=x||this.z!=z||modelsRevision!=w.models().revision()||stamp!=stamp(w,x,z))return false;
             for(int i=0;i<36;i++)if(geometry[i]!=w.geometryRevision(Math.floorDiv(x-48,16)+i%6,Math.floorDiv(z-48,16)+i/6))return false;
             return true;
         }
-        int slot(int px,int py,int pz){return (px-x+48)/16+6*((py+32)/16+8*((pz-z+48)/16));}
+        int slot(int px,int py,int pz){return (px-x+48)/16+6*((py-y)/16+8*((pz-z+48)/16));}
         SparseVoxelOctree overrideAt(int px,int py,int pz){
-            if(px<x-48||px>x+47||py< -32||py>95||pz<z-48||pz>z+47)return null;
+            if(px<x-48||px>x+47||py<y||py>=y+128||pz<z-48||pz>z+47)return null;
             var cells=overrides[slot(px,py,pz)];return cells==null?null:cells[Math.floorMod(px,16)+16*(Math.floorMod(py,16)+16*Math.floorMod(pz,16))];
         }
         void releasePayload(){chunks=null;overrides=null;}
@@ -71,7 +71,7 @@ public final class WorldLighting implements AutoCloseable {
                     overrides[editing][Math.floorMod(c.x(),16)+16*(Math.floorMod(c.y(),16)+16*Math.floorMod(c.z(),16))]=c.voxels();capturedCells++;continue;
                 }
                 if(index==288)return true;
-                int i=index++,cx=Math.floorDiv(x-48,16)+i%6,cy=-2+i/6%8,cz=Math.floorDiv(z-48,16)+i/48;
+                int i=index++,cx=Math.floorDiv(x-48,16)+i%6,cy=y/16+i/6%8,cz=Math.floorDiv(z-48,16)+i/48;
                 var p=new ChunkPos(cx,cy,cz);var chunk=world.getLoadedChunks().get(p);
                 if(chunk!=null)chunks[i]=chunk.snapshot();else{editing=i;cells=world.editedCellsInChunk(p).iterator();}
             }
@@ -156,6 +156,7 @@ public final class WorldLighting implements AutoCloseable {
             submittedX = cx;
             submittedZ = cz;
             submittedRevision = prepared.stamp;submittedModels=prepared.modelsRevision;
+            int baseY=prepared.y;
             var chunks=prepared.chunks;
             var overrides=prepared.overrides;var ceilings=prepared.ceilings;
             var timing=finishedWorkerTiming;long workerTicket=submitted;
@@ -173,7 +174,7 @@ public final class WorldLighting implements AutoCloseable {
 
                                 var bakedField=LightVolume.bake(
                                         cx - 48,
-                                        -32,
+                                        baseY,
                                         cz - 48,
                                         96,
                                         128,
@@ -185,7 +186,7 @@ public final class WorldLighting implements AutoCloseable {
                                                     new HashMap<>();
 
                                             private SparseVoxelOctree cell(int x, int y, int z) {
-                                                int slot=(x-cx+48)/16+6*((y+32)/16+8*((z-cz+48)/16));
+                                                int slot=(x-cx+48)/16+6*((y-baseY)/16+8*((z-cz+48)/16));
                                                 var octree=chunks[slot];var cells=overrides[slot];
                                                 var override=cells==null?null:cells[Math.floorMod(x,16)+16*(Math.floorMod(y,16)+16*Math.floorMod(z,16))];
                                                 return octree == null
@@ -198,7 +199,7 @@ public final class WorldLighting implements AutoCloseable {
                                             }
 
                                             public int value(int x, int y, int z) {
-                                                int slot=(x-cx+48)/16+6*((y+32)/16+8*((z-cz+48)/16));
+                                                int slot=(x-cx+48)/16+6*((y-baseY)/16+8*((z-cz+48)/16));
                                                 var root=chunks[slot];var cells=overrides[slot];var override=cells==null?null:cells[Math.floorMod(x,16)+16*(Math.floorMod(y,16)+16*Math.floorMod(z,16))];
                                                 int value=root!=null?root.uniform(Math.floorMod(x,16)*16,Math.floorMod(y,16)*16,Math.floorMod(z,16)*16,16):override!=null?override.uniform(0,0,0,16):WorldVoxels.encode(terrain.block(x,y,z));
                                                 return Blocks.isModel(WorldVoxels.decode(value))

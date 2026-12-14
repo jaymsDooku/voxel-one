@@ -104,11 +104,15 @@ class SpecialBuildingsTest {
         assertEquals(before,loaded.buildings());
     }
     @Test void overheadObstructionsRejectAtomicallyAcrossBuildingAndEntranceVolume() {
-        var terrain = new Terrain(Terrain.DEFAULT_SEED);
+        checkOverheadObstructions(new Terrain(Terrain.DEFAULT_SEED));
+        checkOverheadObstructions(new Terrain(Terrain.DEFAULT_SEED, Terrain.ALPINE_VERSION));
+    }
+
+    private void checkOverheadObstructions(Terrain terrain) {
         int grade = terrain.column(8, 24).height();
         var config = GameConfig.cityGame();
         // Include the reported grade+10 case, the first unchecked layer, and world ceiling.
-        for (int height : new int[] {grade + 8, grade + 10, Terrain.MAX_Y}) {
+        for (int height : new int[] {grade + 8, grade + 10, terrain.maxY()}) {
             for (var cell : List.of(new Polygon.Cell(52, 55),
                     new Polygon.Cell(50, 51), new Polygon.Cell(55, 59))) {
                 var blocks = new HashMap<List<Integer>, Integer>();

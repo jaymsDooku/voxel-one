@@ -55,9 +55,12 @@ public final class CitySaves {
         return slot;
     }
     public Path create(String name, Path source, long seed) throws IOException {
+        return create(name, source, seed, Terrain.CURRENT_VERSION);
+    }
+    public Path create(String name, Path source, long seed, int generator) throws IOException {
         Path slot = reserve(name), target = slot.resolve("world.dat");
         try {
-            if (source == null) new LocalGame(target, seed).save();
+            if (source == null) new LocalGame(target, seed, generator).save();
             else {
                 for (String suffix : List.of("", ".city", ".jeep")) {
                     Path from = sidecar(source, suffix);

@@ -10,7 +10,11 @@ public final class LocalGame extends SurvivalWorld {
     private final Path cityFile;
 
     public LocalGame(Path save, long requestedSeed) throws IOException {
-        super(save, requestedSeed);
+        this(save, requestedSeed, Terrain.CURRENT_VERSION);
+    }
+
+    public LocalGame(Path save, long requestedSeed, int generator) throws IOException {
+        super(save, requestedSeed, generator);
         cityFile = save.resolveSibling(save.getFileName() + ".city");
     }
 

@@ -132,6 +132,27 @@ class MultiplayerTest {
     }
 
     @Test
+    void alpineServerAdvertisesStoredGeneratorAfterRestart() throws Exception {
+        Path save = temp.resolve("alpine.dat");
+        for (int generator : new int[] {4, 3}) {
+            try (var server = new MultiplayerServer("127.0.0.1", 0, save, accounts,
+                    identity.context(), 42, dev.jayms.net.city.GameConfig.sandbox(),
+                    dev.jayms.net.city.ProductionCatalog.cityGame(), generator)) {
+                Thread thread = run(server);
+                try (var client = client(server, "alice", "correct-password-a", false)) {
+                    assertEquals(4, client.generatorVersion);
+                    assertEquals(new Terrain(42, 4).column(8, 24).height() + 1.01f, client.spawn.y(), .001f);
+                } finally {
+                    server.close();
+                    thread.join(5000);
+                    assertFalse(thread.isAlive());
+                }
+            }
+        }
+        assertTrue(serverErrors.isEmpty());
+    }
+
+    @Test
     void legacyServerSaveFormatsMigrateAndKeepGeneratorOnClientAndRestart() throws Exception {
         for (int marker : new int[] {-3, -4, -5, -6}) {
             Path save = temp.resolve("terrain-legacy-" + (-marker) + ".dat");

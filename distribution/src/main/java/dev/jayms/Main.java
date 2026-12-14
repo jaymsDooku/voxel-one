@@ -112,6 +112,7 @@ public class Main {
     private World world;
     private InventoryHud inventoryHud = new InventoryHud();
     private LocalGame local;
+    private int requestedGenerator = Terrain.CURRENT_VERSION;
     private long seed = Terrain.DEFAULT_SEED;
     private java.nio.file.Path offlineSave = Controls.directory().resolve("offline-world.dat");
     private double nextSave;
@@ -140,7 +141,7 @@ public class Main {
         Vector3f target;
         if (isometric) {
             int x=(int)Math.floor(overview.focusX()), z=(int)Math.floor(overview.focusZ());
-            int y=world.getLoadedChunks().keySet().stream().filter(p -> p.chunkX()==Math.floorDiv(x,16) && p.chunkZ()==Math.floorDiv(z,16)).mapToInt(p -> p.chunkY()*16+15).max().orElse(Terrain.MAX_Y);
+            int y=world.getLoadedChunks().keySet().stream().filter(p -> p.chunkX()==Math.floorDiv(x,16) && p.chunkZ()==Math.floorDiv(z,16)).mapToInt(p -> p.chunkY()*16+15).max().orElse(world.terrain().maxY());
             while(y>Terrain.MIN_Y && (world.sample(x,y,z)==Blocks.AIR || world.sample(x,y,z)==Blocks.WATER)) y--;
             target=new Vector3f(x+.5f,y+1,z+.5f);
         } else {
@@ -255,6 +256,7 @@ public class Main {
             next.offlineSave = active.requestedSave;
             next.citySaves = active.citySaves;
             next.seed = active.seed;
+            next.requestedGenerator = active.requestedGenerator;
             next.gameConfig = active.local.city.frame().config();
             next.productionCatalog = active.productionCatalog;
             active = next;
@@ -389,7 +391,7 @@ public class Main {
         shipModel = new ShipModel();
         farmModels = new FarmModels();
         if (network == null) {
-            local = new LocalGame(offlineSave, seed);
+            local = new LocalGame(offlineSave, seed, requestedGenerator);
             String assetNotice = dev.jayms.assets.AssetIntake.apply(Controls.directory(), GameIdentity.of(gameConfig.city()), offlineSave, local);
             if (!assetNotice.isEmpty()) notice = assetNotice;
             seed = local.seed;
@@ -422,7 +424,7 @@ public class Main {
                         camera);
         awaitInitialTerrain(spawn.x(),spawn.y(),spawn.z());
         if (network == null) {
-            int surface = Terrain.MAX_Y;
+            int surface = world.terrain().maxY();
             while (surface > Terrain.MIN_Y && world.sample(8, surface, 24) == 0) surface--;
             player = new Player(new Vector3f(8.5f, surface + 1.01f, 24.5f), -90, -20, camera);
         }
@@ -489,7 +491,7 @@ public class Main {
                 }
                 public void create(String name, boolean copy) throws Exception {
                     saveCurrentSimulation();
-                    java.nio.file.Path path = citySaves.create(name, copy ? offlineSave : null, seed);
+                    java.nio.file.Path path = citySaves.create(name, copy ? offlineSave : null, seed, requestedGenerator);
                     load(path);
                 }
             });
@@ -1227,7 +1229,7 @@ public class Main {
             Vector3f audioListener = new Vector3f(player.position());
             if (isometric && overview.focused()) audioListener.set(overview.focusX(), overview.focusY(), overview.focusZ());
             vehicleAudio.update(jeep, city(), audioListener, engineEditor.open || menu.open || editor.open
-                    || framebufferWidth == 0 || framebufferHeight == 0);
+                    || framebufferWidth == 0 || framebufferHeight == 0, world.terrain().maxY());
             if (framebufferWidth > 0 && framebufferHeight > 0) {
                 renderCity = network == null ? local.city.frame() : network.city;
                 updateNanos=System.nanoTime()-frameStart-streamNanos;
@@ -1260,7 +1262,7 @@ public class Main {
         distant.update(world, location.x, location.z);
         if (isometric)
             projection.set(
-                    overview.projection(distant.bounds(), framebufferWidth, framebufferHeight));
+                    overview.projection(distant.bounds(), framebufferWidth, framebufferHeight, world.terrain().maxY()));
         else
             projection
                     .identity()
@@ -1349,7 +1351,7 @@ public class Main {
                 pose = network.cows.get(cow.id()).sample(System.nanoTime());
             if (pose != null) farmModels.cow(cow, pose, shader);
         }
-        for (var plane : Aviation.planes(city())) planeModel.render(plane, shader);
+        for (var plane : Aviation.planes(city(), world.terrain().maxY())) planeModel.render(plane, shader);
         roadMarkingModel.render(city(), detailed, shader);
         railwayModel.render(city(), shader);
         for (var ship : shippingRoutes.ships(city(), world)) shipModel.render(ship, shader);
@@ -1609,7 +1611,7 @@ public class Main {
                 && !menu.open && !lightColors.open)
         {
             cityTools.surface(world, world.editsVersion(), (x, z) -> {
-                for (int y = Terrain.MAX_Y; y >= Terrain.MIN_Y; y--)
+                for (int y = world.terrain().maxY(); y >= Terrain.MIN_Y; y--)
                     if (world.sample(x, y, z) != 0) return y;
                 return Terrain.MIN_Y;
             });
@@ -1787,7 +1789,7 @@ public class Main {
         if (place && Blocks.material(type) == Blocks.LED)
             edit = edit.withColor(lightColors.color());
         int x = edit.x(), y = edit.y(), z = edit.z();
-        if (!edit.valid()
+        if (!edit.validFor(world.terrain().version)
                 || !world.isLoaded(x, y, z)
                 || place && world.region(edit) != 0
                 || place && player.overlaps(world, edit)
@@ -1891,11 +1893,12 @@ public class Main {
         boolean offline = false, cityGame = false, gameExplicit = false, engineWorkspace = false, musicGame = false;
         double daySeconds = 1200, startHour = 8;
         boolean cycle = true;
+        int generator = Terrain.CURRENT_VERSION;
         long seed = Terrain.DEFAULT_SEED;
         java.nio.file.Path productionFile = null;
         java.nio.file.Path save = null;
         for (int i = 0; i < args.length; i++) {
-            if (Set.of("--game", "--server", "--port", "--fingerprint", "--seed", "--world",
+            if (Set.of("--game", "--server", "--port", "--fingerprint", "--seed", "--terrain-version", "--world",
                     "--production-config", "--pedestrian-spacing", "--mounted-spacing",
                     "--day-seconds", "--start-hour").contains(args[i])
                     && (i + 1 >= args.length || args[i + 1].startsWith("--")))
@@ -1920,6 +1923,10 @@ public class Main {
                 case "--server" -> host = args[++i];
                 case "--port" -> explicitPort = Integer.parseInt(args[++i]);
                 case "--fingerprint" -> pin = args[++i];
+                case "--terrain-version" -> {
+                    generator = Integer.parseInt(args[++i]);
+                    Terrain.maxY(generator);
+                }
                 case "--seed" -> seed = Long.parseLong(args[++i]);
                 case "--world" -> {
                     String value = args[++i];
@@ -1930,7 +1937,7 @@ public class Main {
                 default ->
                         throw new IllegalArgumentException(
                                 "Usage: --server HOST --port PORT --fingerprint SHA256 --offline"
-                                        + " --editor --game city|sandbox|music --world FILE --seed NUMBER --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
+                                        + " --editor --game city|sandbox|music --world FILE --seed NUMBER --terrain-version 1|2|3|4 --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
         }
         if (musicGame) {
@@ -1945,6 +1952,7 @@ public class Main {
         game.engineEditor.open = engineWorkspace;
         if (productionFile != null) game.productionCatalog = ProductionCatalog.load(productionFile);
         game.seed = seed;
+        game.requestedGenerator = generator;
         try {
             if (!offline) {
                 try {

@@ -313,7 +313,8 @@ public final class CityTools {
             float nearest = Float.POSITIVE_INFINITY;
             Vector3f selected = null;
             // Test every column-top elevation, retaining the first surface along the ray.
-            for (int level = Terrain.MIN_Y; level <= Terrain.MAX_Y; level++) {
+            int ceiling = surfaceWorld instanceof dev.jayms.World active ? active.terrain().maxY() : Terrain.MAX_Y;
+            for (int level = Terrain.MIN_Y; level <= ceiling; level++) {
                 float candidate = (level + 1.04f - a.y) / (b.y - a.y);
                 if (!Float.isFinite(candidate) || candidate < 0 || candidate > 1 || candidate >= nearest) continue;
                 var point = new Vector3f(a).lerp(b, candidate);

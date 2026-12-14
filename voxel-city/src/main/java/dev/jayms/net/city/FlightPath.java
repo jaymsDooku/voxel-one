@@ -36,8 +36,8 @@ public final class FlightPath {
         return new double[]{lon*WORLD_RADIUS, Math.atan2(v[2], Math.hypot(v[0],v[1]))*WORLD_RADIUS};
     }
     private static double smooth(double t) { return t*t*(3-2*t); }
-    private static double[] position(float ax, float ay, float az, float bx, float by, float bz, double t) {
-        double cruise = Math.max(110, Math.max(ay, by) + 50);
+    private static double[] position(float ax, float ay, float az, float bx, float by, float bz, double t, int ceiling) {
+        double cruise = Math.max(ceiling + 15, Math.max(ay, by) + 50);
         // Climb and descend over cleared runway land. Traverse all intervening terrain
         // at cruise height; a single low arc could cut into a nearby mountain.
         if (t < .2) {
@@ -52,14 +52,18 @@ public final class FlightPath {
         return new double[]{p[0], cruise, p[1]};
     }
     public static Sample sample(float ax, float ay, float az, float bx, float by, float bz, double progress) {
+        return sample(ax, ay, az, bx, by, bz, progress, dev.jayms.net.Terrain.MAX_Y);
+    }
+    public static Sample sample(float ax, float ay, float az, float bx, float by, float bz,
+            double progress, int ceiling) {
         for (double n : new double[]{ax,ay,az,bx,by,bz,progress})
             if (!Double.isFinite(n)) throw new IllegalArgumentException("Invalid flight coordinates");
         if (Math.abs(az) > Math.PI*WORLD_RADIUS/2 || Math.abs(bz) > Math.PI*WORLD_RADIUS/2)
             throw new IllegalArgumentException("Flight latitude outside world");
         double t = Math.max(0,Math.min(1,progress));
-        var p = position(ax,ay,az,bx,by,bz,t);
-        var prev = position(ax,ay,az,bx,by,bz,Math.max(0,t-.001));
-        var next = position(ax,ay,az,bx,by,bz,Math.min(1,t+.001));
+        var p = position(ax,ay,az,bx,by,bz,t,ceiling);
+        var prev = position(ax,ay,az,bx,by,bz,Math.max(0,t-.001),ceiling);
+        var next = position(ax,ay,az,bx,by,bz,Math.min(1,t+.001),ceiling);
         return new Sample((float)p[0], (float)p[1], (float)p[2],
                 (float)Math.toDegrees(Math.atan2(next[2]-prev[2],next[0]-prev[0])),
                 (float)Math.toDegrees(Math.atan2(next[1]-prev[1],Math.hypot(next[0]-prev[0],next[2]-prev[2]))));
