@@ -157,6 +157,5 @@ final class SceneLightingUpload implements AutoCloseable {
     private static final int[] EMPTY={0};
     boolean ready(){return phase==4;}
     Resources take(){if(!ready())throw new IllegalStateException("Lighting upload incomplete");var result=new Resources(atlas,irradiance,fineTexture,fineBuffer,transport);atlas=irradiance=fineTexture=fineBuffer=0;transport=null;return result;}
-    long estimatedBytes(){return width*(long)height*depth*4+(replaceVolume&&volume!=null?volume.rgba.length+volume.fine.length*4L+VoxelTransport.bytes(volume.transport):0);}
     @Override public void close(){if(stores==null){if(atlas!=0)glDeleteTextures(atlas);if(irradiance!=0)glDeleteTextures(irradiance);if(fineTexture!=0)glDeleteTextures(fineTexture);if(fineBuffer!=0)glDeleteBuffers(fineBuffer);}else{stores.releaseTexture(atlas);stores.releaseTexture(irradiance);stores.releaseTexture(fineTexture);stores.releaseBuffer(fineBuffer);}atlas=irradiance=fineTexture=fineBuffer=0;if(transport!=null){transport.close();transport=null;}if(transportUpload!=null){transportUpload.close();transportUpload=null;}if(integers!=null){if(stores==null)MemoryUtil.memFree(integers);integers=null;}if(pixels!=null){if(stores==null)MemoryUtil.memFree(pixels);pixels=null;}}
 }

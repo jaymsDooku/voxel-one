@@ -97,40 +97,6 @@ public final class MeshDataGenerator {
         return new MeshData(v, toIntArray(indices), surface);
     }
 
-    private static void addFace(
-            FloatBuilder vertices,
-            IntBuilder indices,
-            Face face,
-            float blockX,
-            float blockY,
-            float blockZ,
-            int vertexOffset,
-            int type,
-            float scale) {
-        float[] faceVertices = face.vertices();
-
-        for (int i = 0; i < 4; i++) {
-            int positionOffset = i * 3;
-
-            vertices.add(blockX + faceVertices[positionOffset] * scale);
-
-            vertices.add(blockY + faceVertices[positionOffset + 1] * scale);
-
-            vertices.add(blockZ + faceVertices[positionOffset + 2] * scale);
-
-            vertices.add((float) face.dx());
-            vertices.add((float) face.dy());
-            vertices.add((float) face.dz());
-            float[] color = dev.jayms.net.Blocks.color(type);
-            if (type == 1 && face.dy() < 1) color = dev.jayms.net.Blocks.color(2);
-            for (float component : color) vertices.add(component);
-        }
-
-        for (int index : FACE_INDICES) {
-            indices.add(vertexOffset + index);
-        }
-    }
-
     private static int addPartial(
             FloatBuilder vertices,
             IntBuilder indices,
