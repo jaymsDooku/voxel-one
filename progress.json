@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T11:50:21+00:00",
+  "updatedAt": "2026-12-14T11:54:36+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5444,10 +5444,21 @@
       "id": "alpine-field-guide-03",
       "title": "Alpine field guide \u00b7 Domain warping",
       "description": "Building a top-down comparison of fixed and displaced V3 ridge samples.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Lesson 03 review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/135"
+        },
+        {
+          "kind": "report",
+          "label": "alpine field guide 03.html",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-field-guide-03.html"
+        }
+      ],
       "status": "in_progress",
-      "note": "Building a top-down comparison of fixed and displaced V3 ridge samples.",
-      "updatedAt": "2026-12-14T11:50:21+00:00"
+      "note": "Two seeds, 18 configurations, Java reference checksums and Chromium controls at 390 and 1250 pixels verified. Independent review pending.",
+      "updatedAt": "2026-12-14T11:54:36+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
