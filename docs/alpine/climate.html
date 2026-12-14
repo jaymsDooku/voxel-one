@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Climate lab · Voxel One</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #101e27;
+      color: #edf6f5;
+      max-width: 1100px;
+      margin: auto;
+      padding: 3vw;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    small,
+    b,
+    output {
+      color: #98eacc;
+    }
+    small {
+      display: block;
+      font: 600 12px monospace;
+      letter-spacing: 1.5px;
+      margin-bottom: 12px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0 0 12px;
+    }
+    h1 {
+      font-size: clamp(30px, 5vw, 48px);
+      line-height: 1.1;
+      letter-spacing: -0.04em;
+    }
+    h2 {
+      font-size: 19px;
+    }
+    p {
+      max-width: 78ch;
+      color: #bdd0db;
+    }
+    .row,
+    nav,
+    .key {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    nav {
+      margin: 16px 0 10px;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      padding: 8px 11px;
+      background: #234455;
+      border: 1px solid #547485;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    button:hover,
+    button[aria-pressed="true"] {
+      background: #9ceccc;
+      color: #112f35;
+    }
+    #reset {
+      margin-left: auto;
+    }
+    section {
+      background: #192e3a;
+      padding: clamp(12px, 2vw, 20px);
+      border-radius: 14px;
+      margin: 16px 0;
+    }
+    .row > * {
+      flex: 1 1 195px;
+    }
+    input,
+    select {
+      display: block;
+      width: 100%;
+      margin: 8px 0;
+      accent-color: #94ebca;
+    }
+    .key {
+      font-size: 14px;
+      color: #b7cdd9;
+      margin-bottom: 8px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 340px;
+      cursor: crosshair;
+      background: #10232f;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      font-size: 14px;
+      color: #bdd0db;
+    }
+    .stats b {
+      font-size: clamp(17px, 2.4vw, 24px);
+      display: block;
+      font-variant-numeric: tabular-nums;
+    }
+    #explain {
+      margin: 14px 0 0;
+    }
+    #count {
+      font-size: 16px;
+      color: #f6fbf9;
+      margin: 10px 0;
+    }
+    @media (max-width: 600px) {
+      nav {
+        gap: 6px;
+      }
+      button {
+        font-size: 14px;
+        padding: 7px;
+      }
+      .stats {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      body {
+        padding: 14px;
+      }
+      .key {
+        gap: 7px;
+        font-size: 12px;
+      }
+      .row {
+        gap: 2px;
+      }
+    }
+  </style>
+  <body>
+    <small
+      >VOXEL ONE &nbsp; / &nbsp; LESSON 05 &nbsp; / &nbsp; SEED 748291</small
+    >
+    <h1>Where does the snowline fall?</h1>
+    <p>
+      Compare the two ridge points at Y = 64. Then select Coast and switch the
+      cooling height to final ground. Watch the white snow cover and the
+      temperature curve change together.
+    </p>
+    <nav>
+      <button>West ridge</button><button>East ridge</button
+      ><button>Coast</button><button>Valley crest</button
+      ><button id="reset">Reset V3</button>
+    </nav>
+    <section class="row">
+      <label
+        >Regional shift <output id="deltaOut"></output
+        ><input
+          id="delta"
+          type="range"
+          min="-0.15"
+          max="0.15"
+          step="0.01"
+          value="0"
+      /></label>
+      <label
+        >Cooling strength <output id="factorOut"></output
+        ><input id="factor" type="range" min="0" max="2" step="0.1" value="1"
+      /></label>
+      <label
+        >Cooling height<select id="mode">
+          <option value="v3">V3 · before ocean shaping</option>
+          <option value="final">Final ground · experiment</option>
+        </select></label
+      >
+    </section>
+    <section id="profile">
+      <h2 id="title"></h2>
+      <div class="key">
+        <span style="color: #fff">━ Snow</span
+        ><span style="color: #8ace97">━ Other ground</span
+        ><span style="color: #8bb9fa">━ Water</span
+        ><span style="color: #ffe2a5">┄ V3 temperature</span
+        ><span style="color: #8ceacb">━ Trial</span
+        ><span style="color: #ff9d85">┄ 0.28</span>
+      </div>
+      <canvas
+        id="plot"
+        aria-label="Ground and temperature along a fixed profile. Inspect exact values with the position slider."
+      ></canvas>
+      <p id="count"></p>
+      <label
+        >Inspect X <output id="coord"></output
+        ><input type="range" id="x" min="-800" max="800" value="-661"
+      /></label>
+    </section>
+    <section aria-live="polite">
+      <h2 id="point"></h2>
+      <div class="stats">
+        <div>Ground height<b id="height"></b></div>
+        <div>Regional warmth<b id="warm"></b></div>
+        <div>Cooling subtracted<b id="cool"></b></div>
+        <div>V3 temperature<b id="original"></b></div>
+        <div>Trial temperature<b id="trial"></b></div>
+        <div>Local snow threshold<b id="line"></b></div>
+      </div>
+      <p id="explain"></p>
+    </section>
+    <p>
+      Temperatures use the game's 0–1 scale. Snowy Mountains requires a
+      temperature strictly below 0.28. The local threshold holds regional warmth
+      fixed and ignores water and exposed rock. White marks dry ground with a
+      snow block, regardless of overhead foliage.
+    </p>
+    <p>
+      Only the climate calculation changes here. V3 uses fractional height
+      before ocean shaping. Final ground uses integer height, so it also changes
+      rounding inland. No edits are written to the world.
+    </p>
+    <script>
+      const profiles = /*CLIMATE*/ null;
+      if (!profiles)
+        throw Error("Build the standalone exercise with ClimateLab.java first");
+      const $ = (id) => document.getElementById(id);
+      const stops = [
+        [0, -661],
+        [0, -300],
+        [1, 181],
+        [2, 210],
+      ];
+      const buttons = [...document.querySelectorAll("nav button:not(#reset)")];
+      const zs = [-728, 232, -72];
+      const clamp = (t) => Math.max(0, Math.min(1, t));
+      function validate() {
+        for (const profile of profiles)
+          for (const [h, b, c, t, w, r, biome, snow] of profile) {
+            const cold = clamp(b - c) < 0.28;
+            if (
+              Math.abs(clamp(b - c) - t) > 1e-12 ||
+              cold !== biome ||
+              (cold && !r) !== snow
+            )
+              throw Error("V3 sample mismatch");
+          }
+      }
+      validate();
+      let slice = 0;
+      const plot = $("plot"),
+        g = plot.getContext("2d");
+      function draw() {
+        const a = profiles[slice],
+          offset = +$("delta").value,
+          f = +$("factor").value,
+          final = $("mode").value === "final",
+          x = +$("x").value,
+          index = x + 800;
+        $("deltaOut").value = (offset > 0 ? "+" : "") + offset.toFixed(2);
+        $("factorOut").value = f.toFixed(1) + "×";
+        $("coord").value = x;
+        $("title").textContent =
+          ["High ridge", "Coast", "Starting valley"][slice] +
+          " · Z = " +
+          zs[slice];
+        buttons.forEach((b, i) =>
+          b.setAttribute(
+            "aria-pressed",
+            stops[i][0] === slice && stops[i][1] === x,
+          ),
+        );
+        const width = plot.clientWidth;
+        plot.width = width * 2;
+        plot.height = 680;
+        g.scale(2, 2);
+        const X = (i) => 36 + (i * (width - 56)) / 1600,
+          H = (y) => 156 - 1.9 * y,
+          T = (t) => 310 - 116 * t;
+        g.font = "12px system-ui";
+        function guide(y, label, color = "#304c59") {
+          g.fillStyle = color;
+          g.fillRect(36, y, width - 55, 1);
+          g.fillStyle = "#c1d5de";
+          g.fillText(label, 4, y + 4);
+        }
+        for (const h of [0, 20, 40, 60]) guide(H(h), h);
+        for (const t of [0, 0.5, 1]) guide(T(t), t);
+        g.fillText("Ground Y", 36, 16);
+        g.fillText("Temperature", 36, 180);
+        for (let i = 0; i <= 1600; i += 400)
+          g.fillText(i - 800, X(i) - 13, 330);
+        let old = 0,
+          now = 0;
+        const points = a.map(([h, b, c, t, w, r, biome, snow], i) => {
+          const regional = b + offset,
+            cooling = (final ? Math.max(0, h - 40) / 90 : c) * f;
+          const temp = clamp(regional - cooling),
+            cold = temp < 0.28,
+            visible = cold && !r && w <= h;
+          old += snow && w <= h;
+          now += visible;
+          const dx = X(1) - X(0) + 0.7;
+          g.fillStyle = "#355750";
+          g.fillRect(X(i), H(h), dx, H(0) - H(h));
+          g.fillStyle =
+            w > h ? "#5285b9" : visible ? "#ffffff" : r ? "#92a5b0" : "#8ace97";
+          g.fillRect(
+            X(i),
+            H(Math.max(w, h)) - 3,
+            dx,
+            Math.max(0, w - h) * 1.9 + 4,
+          );
+          if (i === index) {
+            $("point").textContent =
+              "X " +
+              x +
+              " · Z " +
+              zs[slice] +
+              " · " +
+              (cold ? "Snowy Mountains" : "Above or at cutoff");
+            $("height").textContent = "Y = " + h;
+            $("warm").textContent = regional.toFixed(4);
+            $("cool").textContent = cooling.toFixed(4);
+            $("original").textContent = t.toFixed(5);
+            $("trial").textContent = temp.toFixed(5);
+            $("line").textContent =
+              regional < 0.28
+                ? "All heights"
+                : f === 0
+                  ? "No heights"
+                  : "Y > " + (40 + (90 * (regional - 0.28)) / f).toFixed(2);
+            const elevation = final ? h : c > 0 ? 40 + 90 * c : null;
+            $("explain").textContent =
+              (elevation === null
+                ? "The V3 height was at or below 40."
+                : "Cooling uses Y ≈ " + elevation.toFixed(2) + ".") +
+              " " +
+              (w > h
+                ? "Water covers this ground."
+                : r
+                  ? "Exposed rock takes priority here."
+                  : visible
+                    ? "This ground receives snow."
+                    : "This ground is too warm for snow.") +
+              " The threshold shown is rounded.";
+          }
+          return temp;
+        });
+        function curve(fn, color, dash) {
+          g.beginPath();
+          g.setLineDash(dash);
+          g.strokeStyle = color;
+          g.lineWidth = 2;
+          points.forEach((v, i) => g.lineTo(X(i), T(fn(v, i))));
+          g.stroke();
+        }
+        curve(() => 0.28, "#ff9d85", [4, 4]);
+        curve((v) => v, "#8ceacb", []);
+        curve((v, i) => a[i][3], "#ffe2a5", [5, 6]);
+        g.fillStyle = "#ff9d85";
+        g.fillText("0.28", 3, T(0.28) + 4);
+        g.fillStyle = "#f8c065";
+        g.fillRect(X(index), 23, 1, 288);
+        g.beginPath();
+        g.arc(X(index), T(points[index]), 4, 0, 2 * Math.PI);
+        g.fill();
+        $("count").textContent =
+          "Dry snow columns · V3 " +
+          old +
+          " → trial " +
+          now +
+          " of 1,601 total columns";
+      }
+      function jump(i) {
+        slice = stops[i][0];
+        $("x").value = stops[i][1];
+        draw();
+      }
+      buttons.forEach((b, i) => (b.onclick = () => jump(i)));
+      $("reset").onclick = () => {
+        $("mode").value = "v3";
+        $("delta").value = 0;
+        $("factor").value = 1;
+        draw();
+      };
+      plot.onclick = (e) => {
+        $("x").value =
+          Math.round(((e.offsetX - 36) * 1600) / (plot.clientWidth - 56)) - 800;
+        draw();
+      };
+      for (const id of ["mode", "delta", "factor", "x"]) $(id).oninput = draw;
+      window.onresize = draw;
+      draw();
+    </script>
+  </body>
+</html>
