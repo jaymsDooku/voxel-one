@@ -48,3 +48,20 @@ The IDs correspond to the [per-feature plans](alpine-v4-plans.md). See the [runt
 | 25 | 06 | Procedural waterfalls | Generate a continuous water drop between connected reaches. |
 
 The coastal temperature correction is covered under climate. The broader material work is covered by scree, cliffs, vegetation and snow. Neither is counted twice. These counts describe scope, not estimates of engineering effort.
+
+## Try V4
+
+Use a fresh save path with a build that includes V4.
+
+```sh
+java -jar voxel-one-1.0-SNAPSHOT-client.jar --game sandbox --offline --world alpine-v4.dat --seed 748291 --terrain-version 4
+```
+
+The dedicated server accepts the same `--terrain-version 4` option for world creation. Connect with a V4-capable client. Existing saves retain their seed and generator version. New worlds default to V3. V4 raises the maximum block coordinate from Y=95 to Y=255.
+
+## Follow a column through the generator
+
+1. Start with [the 25 implementation plans](alpine-v4-plans.md) and [the runtime integration plan](alpine-v4-integration.md). For a reproducible example, sample X=−735, Z=−238 with seed 748291.
+2. In [Terrain](../voxel-core/src/main/java/dev/jayms/net/Terrain.java), compare `new Terrain(748291L, 3).fields(-735, -238)` with `new Terrain(748291L, 4).fields(-735, -238)`. Inspect the V4 shape, water and ecology fields alongside the final ground height. Use `block(x, y, z)` to see what actually occupies a position.
+3. For controlled experiments, construct `new Terrain(748291L, new AlpineSettings(6, .52, 2.03, 92, AlpineSettings.Season.SUMMER))`. The arguments set octave count, persistence, lacunarity, warp strength in blocks and season. Change one at a time. These are Java sampling controls. Saved worlds use [seed-based settings](../voxel-core/src/main/java/dev/jayms/net/AlpineSettings.java) to keep clients and servers in sync. The seed modulo four selects winter, spring, summer or autumn for the world's lifetime.
+4. Follow [drainage](../voxel-core/src/main/java/dev/jayms/net/AlpineDrainage.java) to see how water cuts the ground. Each column uses a bounded upstream area, a local slope transfer and one downstream sediment step. These operations run during generation. Time spent playing does not advance erosion or the season.
