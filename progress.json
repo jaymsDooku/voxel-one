@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T16:01:35+00:00",
+  "updatedAt": "2026-12-14T16:12:02+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5539,11 +5539,16 @@
           "kind": "image",
           "label": "alpine v3 v4 985095b.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-v3-v4-985095b.png"
+        },
+        {
+          "kind": "link",
+          "label": "PR checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49329106591"
         }
       ],
-      "status": "in_progress",
-      "note": "PR 145 in independent review and CI. Compared 262,144 columns per generator for seed 748291. The map shows sampled terrain data with illustrative shading. The highest sampled ground rose from Y=66 to Y=224.",
-      "updatedAt": "2026-12-14T16:01:35+00:00"
+      "status": "complete",
+      "note": "Merged PR 145 after independent review. Linux, Windows and browser checks passed. Local Maven verified 970 passing tests with one optional skip. Three seeds yielded 134 continuous falls and no bank or water overlap failures across 1,837,773 sampled columns.",
+      "updatedAt": "2026-12-14T16:12:02+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
