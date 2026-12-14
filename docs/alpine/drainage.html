@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Drainage lab · Voxel One</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #101e27;
+      color: #edf6f5;
+      max-width: 1100px;
+      margin: auto;
+      padding: 3vw;
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+    }
+    small,
+    b,
+    output {
+      color: #98eacc;
+    }
+    small {
+      display: block;
+      font: 600 12px monospace;
+      letter-spacing: 1.5px;
+      margin-bottom: 12px;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0 0 12px;
+    }
+    h1 {
+      font-size: clamp(30px, 5vw, 48px);
+      line-height: 1.1;
+      letter-spacing: -0.04em;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    p {
+      color: #bdd0db;
+      max-width: 80ch;
+    }
+    nav,
+    .key,
+    .stats {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    nav {
+      margin: 18px 0;
+    }
+    button,
+    select {
+      background: #234455;
+      color: inherit;
+      font: inherit;
+      padding: 8px 11px;
+      border-radius: 7px;
+      border: 1px solid #587485;
+      cursor: pointer;
+    }
+    button:hover,
+    button[aria-pressed="true"] {
+      background: #9ceccc;
+      color: #112f35;
+    }
+    label {
+      display: block;
+    }
+    select {
+      margin-left: 4px;
+    }
+    input {
+      display: block;
+      width: 100%;
+      accent-color: #98eacc;
+      margin: 10px 0 16px;
+    }
+    section {
+      background: #192e3a;
+      padding: clamp(12px, 2vw, 20px);
+      border-radius: 14px;
+      margin: 16px 0;
+    }
+    #lab {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px;
+    }
+    #lab > div {
+      min-width: 0;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      background: #10232f;
+    }
+    #map {
+      aspect-ratio: 1;
+      cursor: crosshair;
+    }
+    #map:focus-visible {
+      outline: 3px solid #ffc468;
+    }
+    #profile {
+      height: 185px;
+    }
+    .key {
+      font-size: 13px;
+      color: #b7cdd9;
+      margin: 10px 0;
+    }
+    .stats {
+      justify-content: space-between;
+      font-size: 14px;
+      color: #bed2df;
+    }
+    .stats b {
+      display: block;
+      font-size: 21px;
+    }
+    #readout {
+      font-variant-numeric: tabular-nums;
+      color: #f0f9fa;
+    }
+    #route {
+      color: #fce0a8;
+    }
+    #jump {
+      font-size: 14px;
+    }
+    @media (max-width: 720px) {
+      body {
+        padding: 14px;
+      }
+      #lab {
+        grid-template-columns: 1fr;
+        gap: 8px;
+      }
+      nav {
+        gap: 7px;
+      }
+      button,
+      select {
+        font-size: 14px;
+        padding: 7px;
+      }
+      .stats b {
+        font-size: 18px;
+      }
+    }
+  </style>
+  <body>
+    <small
+      >VOXEL ONE &nbsp; / &nbsp; LESSON 06 &nbsp; / &nbsp; SEED 748291</small
+    >
+    <h1>Follow a drop of rain</h1>
+    <p>
+      Choose a starting point or click the map. Compare the two routing rules,
+      then follow the gold path one step at a time. The blue river comes from
+      the game. The runoff and erosion are experiments.
+    </p>
+    <nav>
+      <button>Steep bank</button><button>High ledge</button
+      ><button>Crest</button><button>Riverbed</button>
+      <label
+        >Routing
+        <select id="mode">
+          <option value="flats">Cross flats</option>
+          <option value="strict">Downhill only</option>
+        </select></label
+      >
+    </nav>
+    <section id="lab">
+      <div>
+        <h2 id="start"></h2>
+        <canvas
+          id="map"
+          width="579"
+          height="579"
+          tabindex="0"
+          aria-label="Select a rain source with the arrow keys or pointer"
+        ></canvas>
+        <div class="key">
+          <span style="color: #73baff">■ V3 water</span
+          ><span style="color: #65efe0">■ Runoff ≥ 25</span
+          ><span style="color: #ffcd62">━ Path</span
+          ><span>○ Selected step</span>
+        </div>
+        <p id="route"></p>
+      </div>
+      <div>
+        <h2>Along the path</h2>
+        <canvas
+          id="profile"
+          aria-label="Elevation in blocks by step along the path"
+        ></canvas>
+        <div class="key">
+          <span style="color: #ffe2a5">┄ Original surface</span
+          ><span style="color: #8ceacb">━ After one cut</span>
+        </div>
+        <label
+          >Inspect step <output id="at"></output
+          ><input id="step" type="range" min="0" value="0"
+        /></label>
+        <button id="jump">Find largest drop</button>
+        <p id="readout" aria-live="polite"></p>
+        <label
+          >Cut strength <output id="amt"></output
+          ><input
+            id="strength"
+            type="range"
+            min="0"
+            max="2"
+            step=".1"
+            value="1"
+        /></label>
+      </div>
+    </section>
+    <section>
+      <h2>Where did the rain go?</h2>
+      <p>
+        One unit falls on every dry column. Each unit ends at V3 water, a map
+        edge or a cell without an outlet under the selected rule.
+      </p>
+      <div class="stats">
+        <div>Dry columns<b id="rain"></b></div>
+        <div>Reached water<b id="river"></b></div>
+        <div>Reached edge<b id="edge"></b></div>
+        <div>Stopped inland<b id="sink"></b></div>
+      </div>
+    </section>
+    <p>
+      Map bounds are X 120–312 and Z 8–200. X increases right and Z down. Use
+      arrow keys on the map to move the source. The graph uses step number, so a
+      diagonal and a straight step occupy the same width.
+    </p>
+    <p>
+      Each cut is strength × grade × √(runoff / 100), capped at the local drop.
+      The lab keeps the original route and flow fixed. It does not transport
+      sediment, reroute water or change the game. A steep drop is a place to
+      investigate a potential waterfall, not evidence of one.
+    </p>
+    <script>
+      const data = /*RUNOFF*/ null;
+      if (!data) throw Error("Build the offline lab with DrainageLab.java");
+      const [height, water, strict, strictFlow, flats, flatFlow] = data;
+      const $ = (id) => document.getElementById(id),
+        N = 193;
+      const spots = [
+        [205, 49],
+        [209, 21],
+        [209, 108],
+        [284, 19],
+      ];
+      const buttons = [...document.querySelectorAll("nav button")];
+      const coord = (i) => [120 + (i % N), 8 + Math.floor(i / N)];
+      const cell = (x, z) => x - 120 + N * (z - 8);
+      const wet = (i) => water[i] > height[i],
+        surface = (i) => Math.max(height[i], water[i]);
+      const outlet = (i) =>
+        wet(i)
+          ? "river"
+          : i % N === 0 || i % N === N - 1 || i < N || i >= N * (N - 1)
+            ? "edge"
+            : "sink";
+      let source = cell(...spots[0]),
+        next,
+        flow,
+        path,
+        largest;
+      const layer = document.createElement("canvas");
+      layer.width = layer.height = N;
+      function route() {
+        const flatsOn = $("mode").value === "flats";
+        next = flatsOn ? flats : strict;
+        flow = flatsOn ? flatFlow : strictFlow;
+        const ctx = layer.getContext("2d"),
+          img = ctx.createImageData(N, N);
+        const totals = { river: 0, edge: 0, sink: 0, rain: 0 };
+        for (let i = 0; i < height.length; i++) {
+          if (!wet(i)) totals.rain++;
+          if (next[i] === -1) totals[outlet(i)] += flow[i];
+          const h = height[i],
+            light =
+              i > N && i % N ? (height[i - 1] + height[i - N] - 2 * h) * 10 : 0;
+          const color = wet(i)
+            ? [55, 144, 233]
+            : flow[i] >= 25
+              ? [62, 225, 209]
+              : [h * 2.6 + light, 53 + h * 2 + light, 60 + h * 1.25 + light];
+          img.data.set([...color, 255], 4 * i);
+        }
+        if (totals.rain !== totals.river + totals.edge + totals.sink)
+          throw Error("Runoff imbalance");
+        for (const [key, n] of Object.entries(totals))
+          $(key).textContent = n.toLocaleString("en-US");
+        ctx.putImageData(img, 0, 0);
+        trace();
+      }
+      const drop = (i) => (next[i] < 0 ? 0 : surface(i) - surface(next[i]));
+      function cut(i) {
+        if (next[i] < 0) return 0;
+        const [x, z] = coord(i),
+          [u, v] = coord(next[i]);
+        return Math.min(
+          drop(i),
+          ((+$("strength").value * drop(i)) / Math.hypot(x - u, z - v)) *
+            Math.sqrt(flow[i] / 100),
+        );
+      }
+      function trace() {
+        path = [];
+        largest = 0;
+        for (let i = source; i >= 0; i = next[i]) {
+          if (path.length >= height.length) throw Error("Cyclic route");
+          path.push(i);
+          if (drop(i) > drop(path[largest])) largest = path.length - 1;
+        }
+        const end = path[path.length - 1];
+        $("start").textContent = "Source · X, Z = " + coord(source).join(", ");
+        buttons.forEach((b, j) =>
+          b.setAttribute("aria-pressed", source === cell(...spots[j])),
+        );
+        $("route").textContent =
+          path.length -
+          1 +
+          " steps · " +
+          (surface(source) - surface(end)) +
+          " blocks down · " +
+          { river: "V3 water", edge: "Map boundary", sink: "No outlet" }[
+            outlet(end)
+          ] +
+          " at (" +
+          coord(end).join(", ") +
+          ")";
+        $("step").max = path.length - 1;
+        $("step").disabled = path.length === 1;
+        $("step").value = 0;
+        $("jump").disabled = drop(path[largest]) === 0;
+        draw();
+      }
+      function draw() {
+        const t = +$("step").value,
+          i = path[t];
+        const g = $("map").getContext("2d");
+        g.imageSmoothingEnabled = false;
+        g.drawImage(layer, 0, 0, 579, 579);
+        const xy = (j) => [3 * (j % N) + 1.5, 3 * Math.floor(j / N) + 1.5];
+        g.beginPath();
+        path.forEach((j) => g.lineTo(...xy(j)));
+        g.strokeStyle = "#122b32";
+        g.lineWidth = 9;
+        g.stroke();
+        g.strokeStyle = "#ffcc58";
+        g.lineWidth = 5;
+        g.stroke();
+        function marker(j, r, col) {
+          g.beginPath();
+          g.arc(...xy(j), r, 0, 2 * Math.PI);
+          g.lineWidth = 7;
+          g.strokeStyle = "#10252d";
+          g.stroke();
+          g.lineWidth = 4;
+          g.strokeStyle = col;
+          g.stroke();
+        }
+        marker(source, 6, "#ffcc58");
+        marker(i, 12, "#fff");
+        const c = $("profile"),
+          p = c.getContext("2d"),
+          width = c.clientWidth;
+        c.width = width * 2;
+        c.height = 370;
+        p.scale(2, 2);
+        const lo = surface(path[path.length - 1]) - 2,
+          hi = surface(source) + 2;
+        const X = (k) =>
+            path.length === 1
+              ? width / 2
+              : 35 + (k * (width - 49)) / (path.length - 1),
+          Y = (h) => 165 - ((h - lo) * 148) / (hi - lo);
+        p.font = "12px system-ui";
+        for (const y of [lo, Math.round((lo + hi) / 2), hi]) {
+          p.fillStyle = "#31505b";
+          p.fillRect(32, Y(y), width - 43, 1);
+          p.fillStyle = "#d6e3e8";
+          p.fillText(y, 4, Y(y) + 4);
+        }
+        function profile(after, color, dash) {
+          p.beginPath();
+          path.forEach((j, k) =>
+            p.lineTo(X(k), Y(surface(j) - (after ? cut(j) : 0))),
+          );
+          p.setLineDash(dash);
+          p.strokeStyle = color;
+          p.lineWidth = 2.5;
+          p.stroke();
+        }
+        profile(true, "#8ceacb", []);
+        profile(false, "#ffe2a5", [4, 5]);
+        p.fillStyle = "#fff";
+        p.fillRect(X(t), 12, 1, 158);
+        p.beginPath();
+        p.arc(X(t), Y(surface(i)), 4, 0, 2 * Math.PI);
+        p.fill();
+        $("at").value = t + " / " + (path.length - 1);
+        $("amt").value = (+$("strength").value).toFixed(1) + "×";
+        $("readout").textContent =
+          "(" +
+          coord(i).join(", ") +
+          ") · Y " +
+          surface(i) +
+          " · Runoff " +
+          flow[i] +
+          " units. " +
+          (next[i] === -1
+            ? "Route ends here."
+            : "Next drop " +
+              drop(i) +
+              " · Cut " +
+              cut(i).toFixed(2) +
+              " blocks → Y " +
+              (surface(i) - cut(i)).toFixed(2) +
+              ".");
+      }
+      buttons.forEach(
+        (b, j) =>
+          (b.onclick = () => {
+            source = cell(...spots[j]);
+            trace();
+          }),
+      );
+      $("jump").onclick = () => {
+        $("step").value = largest;
+        draw();
+      };
+      $("mode").onchange = route;
+      $("step").oninput = $("strength").oninput = draw;
+      const clamp = (v) => Math.max(0, Math.min(N - 1, v));
+      $("map").onclick = (e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        source =
+          clamp(Math.floor((e.offsetX * N) / rect.width)) +
+          N * clamp(Math.floor((e.offsetY * N) / rect.height));
+        trace();
+      };
+      $("map").onkeydown = (e) => {
+        const move = {
+          ArrowUp: [0, -1],
+          ArrowDown: [0, 1],
+          ArrowLeft: [-1, 0],
+          ArrowRight: [1, 0],
+        }[e.key];
+        if (!move) return;
+        e.preventDefault();
+        source =
+          clamp((source % N) + move[0]) +
+          N * clamp(Math.floor(source / N) + move[1]);
+        trace();
+      };
+      window.onresize = draw;
+      route();
+    </script>
+  </body>
+</html>
