@@ -52,19 +52,12 @@ public final class RenderPipeline implements AutoCloseable {
             fineRoots = glGenTextures(),
             fineLight = glGenTextures(),
             fineBuffer = glGenBuffers();
-    private int hdrFbo, hdrColor, hdrDepth, resolveFbo, resolveTexture, resolveDepth, width, height;
+    private SceneTargets targets;
     private final boolean software =
             glGetString(GL_RENDERER)
                     .toLowerCase(java.util.Locale.ROOT)
                     .matches(".*(llvmpipe|softpipe|swrast|software).*");
-    public int samples =
-            Math.max(
-                    1,
-                    Math.min(
-                            Math.min(4, Integer.getInteger("voxel.msaa", settings.taa ? 1 : software ? 1 : 4)),
-                            Math.min(
-                                    glGetInteger(GL_MAX_SAMPLES),
-                                    glGetInteger(GL_MAX_COLOR_TEXTURE_SAMPLES))));
+    public int samples;
     private int shadowResolution = software ? 1024 : 2048;
     private boolean hasIrradiance,activeRootBuffer;
     // Reuse the existing integer-buffer sampler; all16 fragment units stay supported.
@@ -139,9 +132,8 @@ public final class RenderPipeline implements AutoCloseable {
     public long skyUploadPreemptions,obsoleteVolumes,reusedCurrentVolumes;
     private final LightingStores lightingStores=new LightingStores();
     public long lightingUploadBytes,lightingStoreAllocations,lightingStoreNanos;
-    private Vector3f sun = new Vector3f(SUN);
+    private final Vector3f sun = new Vector3f(SUN);
     private float daylight = 1, ambient = 1;
-    private int environmentPhase = -1;
 
     public void time(SkyEnvironment config, double elapsed) {
         atmosphere.profile(config.atmosphere());
@@ -149,30 +141,70 @@ public final class RenderPipeline implements AutoCloseable {
         sun.set(light.sun());
         daylight = light.intensity();
         ambient = light.ambient();
-        int phase = (int) (config.hour(elapsed) * 4);
-        if (config.cycle() && phase != environmentPhase) {
-            environmentPhase = phase;
-            // Environment follows the next complete atmosphere view table.
-        }
     }
 
     private final Matrix4f[] shadowMatrices = { new Matrix4f(), new Matrix4f(), new Matrix4f() };
 
-    public RenderPipeline(){this(null);}
-    public RenderPipeline(GraphicsProfile profile) {this(profile,null);}
-    public RenderPipeline(GraphicsProfile profile,ShaderProgram sharedVoxel) {
-        this.sharedVoxel=sharedVoxel;
-        probes=new ReflectionProbes(sharedVoxel);
+    public RenderPipeline() {
+        this(null);
+    }
+
+    public RenderPipeline(GraphicsProfile profile) {
+        this(profile, null);
+    }
+
+    public RenderPipeline(GraphicsProfile profile, ShaderProgram sharedVoxel) {
+        this.sharedVoxel = sharedVoxel;
+        probes = new ReflectionProbes(sharedVoxel);
         try {
-        lightingStores.warmDefaults();
-        if(profile==null){var defaults=GraphicsProfile.launchDefaults().profile();settings.apply(defaults);samples=Math.max(1,Math.min(defaults.samples(),glGetInteger(GL_MAX_SAMPLES)));}
-        if(profile!=null){settings.apply(profile);samples=profile.samples();shadowResolution=profile.shadowSize();materials.configure(profile.get(GraphicsProfile.Key.TEXTURE).equals("PIXEL"),profile.on(GraphicsProfile.Key.MIPMAP),profile.number(GraphicsProfile.Key.ANISOTROPY));}
-        atmosphere.quality(settings.atmosphereQuality);
-        atmosphere.update(new Vector3f(0,26,0),sun);
-        updateEnvironment();
+            lightingStores.warmDefaults();
+            configure(profile);
+            atmosphere.quality(settings.atmosphereQuality);
+            atmosphere.update(new Vector3f(0, 26, 0), sun);
+            updateEnvironment();
+            initializeShadowMap();
+            initializeIrradiance();
+            System.out.println(
+                    "Rendering: "
+                            + (settings.taa
+                                    ? "TAA"
+                                    : samples > 1 ? samples + "x MSAA" : "native resolve")
+                            + ", HDR, cascaded shadows, voxel/screen GI, local reflections");
+        } catch (RuntimeException failure) {
+            close();
+            throw failure;
+        }
+    }
+
+    private void configure(GraphicsProfile profile) {
+        if (profile == null) {
+            var defaults = GraphicsProfile.launchDefaults().profile();
+            settings.apply(defaults);
+            samples = Math.max(1, Math.min(defaults.samples(), glGetInteger(GL_MAX_SAMPLES)));
+            return;
+        }
+        settings.apply(profile);
+        samples = profile.samples();
+        shadowResolution = profile.shadowSize();
+        materials.configure(
+                profile.get(GraphicsProfile.Key.TEXTURE).equals("PIXEL"),
+                profile.on(GraphicsProfile.Key.MIPMAP),
+                profile.number(GraphicsProfile.Key.ANISOTROPY));
+    }
+
+    private void initializeShadowMap() {
         glBindTexture(GL_TEXTURE_2D_ARRAY, shadowTexture);
-        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_DEPTH_COMPONENT24, shadowResolution,
-                shadowResolution, 3, 0, GL_DEPTH_COMPONENT, GL_FLOAT, (ByteBuffer)null);
+        glTexImage3D(
+                GL_TEXTURE_2D_ARRAY,
+                0,
+                GL_DEPTH_COMPONENT24,
+                shadowResolution,
+                shadowResolution,
+                3,
+                0,
+                GL_DEPTH_COMPONENT,
+                GL_FLOAT,
+                (ByteBuffer) null);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -181,19 +213,17 @@ public final class RenderPipeline implements AutoCloseable {
         glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowTexture, 0, 0);
         glDrawBuffer(GL_NONE);
         glReadBuffer(GL_NONE);
-        check();
+        TextureTarget.checkComplete("lighting");
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    }
+
+    private void initializeIrradiance() {
         glBindTexture(GL_TEXTURE_3D, irradiance);
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
-        System.out.println(
-                "Rendering: "
-                        + (settings.taa ? "TAA" : samples > 1 ? samples + "x MSAA" : "native resolve")
-                        + ", HDR, cascaded shadows, voxel/screen GI, local reflections");
-        } catch(RuntimeException e) { close(); throw e; }
     }
 
     private long atmosphereEnvironmentRevision;
@@ -393,12 +423,16 @@ public final class RenderPipeline implements AutoCloseable {
             FrustumIntersection f = new FrustumIntersection(shadowMatrices[cascade]);
             glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowTexture, 0, cascade);
             glClear(GL_DEPTH_BUFFER_BIT);
-            shadow.setMatrix4("uProjection", lightProjection); shadow.setMatrix4("uView", lightView);
+            shadow.setMatrix4("uProjection", lightProjection);
+            shadow.setMatrix4("uView", lightView);
             for (var entry : world.getLoadedChunks().entrySet()) {
                 var p = entry.getKey();
                 if (entry.getValue().getMesh()==null || !f.testAab(p.chunkX()*16,p.chunkY()*16,p.chunkZ()*16,
                         p.chunkX()*16+16,p.chunkY()*16+16,p.chunkZ()*16+16)) continue;
-                shadow.setMatrix4("uModel",new Matrix4f().translation(p.chunkX()*16,p.chunkY()*16,p.chunkZ()*16));
+                shadow.setMatrix4(
+                        "uModel",
+                        new Matrix4f()
+                                .translation(p.chunkX() * 16, p.chunkY() * 16, p.chunkZ() * 16));
                 entry.getValue().getMesh().render();
             }
             models.render(world, f, shadow);
@@ -427,31 +461,59 @@ public final class RenderPipeline implements AutoCloseable {
             Vector3f camera,
             boolean isometric,
             ShaderProgram voxel) {
-        temporal.atmosphereComposed=true;
+        temporal.atmosphereComposed = true;
         frameBudget.begin(settings);
-        frameBudget.atmosphereMark(0);
-        atmosphere.view(view,isometric,settings.overviewHaze);
-        atmosphere.quality(settings.atmosphereQuality);
-        atmosphere.update(camera,sun);
-        if(atmosphereEnvironmentRevision!=atmosphere.revision) { updateEnvironment(); probes.invalidate(); temporal.reset(); }
-        frameBudget.atmosphereMark(1);
+        updateAtmosphere(view, camera, isometric);
         viewProjection.set(projection).mul(view);
         visibleChunks = occludedChunks = 0;
-        int rw = Math.max(1, Math.round(w * settings.renderScale));
-        int rh = Math.max(1, Math.round(h * settings.renderScale));
-        if (rw != width || rh != height) { resize(rw, rh); temporal.reset(); }
+        int width = scaled(w);
+        int height = scaled(h);
+        if (width != actualWidth() || height != actualHeight()) {
+            resize(width, height);
+            temporal.reset();
+        }
         temporal.begin(projection, view, camera, width, height, w, h);
-        glBindFramebuffer(GL_FRAMEBUFFER, hdrFbo);
-        glViewport(0, 0, width, height);
+        targets.bind();
+        float jitterX = temporal.jitterX(width);
+        float jitterY = temporal.jitterY(height);
+        drawSky(projection, view, camera, isometric, jitterX, jitterY);
+        frameBudget.terrainBegin();
+        bindDistantTerrain(projection, view, camera, jitterX, jitterY);
+        bindVoxels(voxel, projection, view, camera, jitterX, jitterY);
+    }
+
+    private void updateAtmosphere(Matrix4f view, Vector3f camera, boolean isometric) {
+        frameBudget.atmosphereMark(0);
+        atmosphere.view(view, isometric, settings.overviewHaze);
+        atmosphere.quality(settings.atmosphereQuality);
+        atmosphere.update(camera, sun);
+        if (atmosphereEnvironmentRevision != atmosphere.revision) {
+            updateEnvironment();
+            probes.invalidate();
+            temporal.reset();
+        }
+        frameBudget.atmosphereMark(1);
+    }
+
+    private void drawSky(
+            Matrix4f projection,
+            Matrix4f view,
+            Vector3f camera,
+            boolean isometric,
+            float jitterX,
+            float jitterY) {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
         frameBudget.atmosphereMark(2);
         sky.bind();
         atmosphere.bind(sky);
-        sky.setMatrix4("uInverseViewProjection", new Matrix4f().translation(temporal.jitterX(width), temporal.jitterY(height), 0).mul(projection).mul(view).invert());
-        sky.setMatrix4("uInverseProjection",new Matrix4f().translation(temporal.jitterX(width),temporal.jitterY(height),0).mul(projection).invert());
-        sky.setMatrix4("uInverseView",new Matrix4f(view).invert());
+        Matrix4f jitteredProjection =
+                new Matrix4f().translation(jitterX, jitterY, 0).mul(projection);
+        sky.setMatrix4(
+                "uInverseViewProjection", new Matrix4f(jitteredProjection).mul(view).invert());
+        sky.setMatrix4("uInverseProjection", jitteredProjection.invert());
+        sky.setMatrix4("uInverseView", new Matrix4f(view).invert());
         sky.setVector3("uCameraPosition", camera.x, camera.y, camera.z);
         sky.setVector3("uSunDirection", sun.x, sun.y, sun.z);
         sky.setFloat("uDaylight", daylight);
@@ -459,11 +521,15 @@ public final class RenderPipeline implements AutoCloseable {
         sky.setInt("uIsometric", isometric ? 1 : 0);
         sky.setInt("uClouds", settings.clouds ? 1 : 0);
         sky.setFloat("uCloudCoverage", settings.cloudCoverage);
-        sky.setFloat("uTime", (float)(System.nanoTime()/1e9 % 10000));
-        draw();frameBudget.atmosphereMark(3);
+        sky.setFloat("uTime", (float) (System.nanoTime() / 1e9 % 10000));
+        draw();
+        frameBudget.atmosphereMark(3);
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_CULL_FACE);
-        frameBudget.terrainBegin();
+    }
+
+    private void bindDistantTerrain(
+            Matrix4f projection, Matrix4f view, Vector3f camera, float jitterX, float jitterY) {
         far.bind();
         far.setMatrix4("uProjection", projection);
         far.setMatrix4("uView", view);
@@ -474,21 +540,33 @@ public final class RenderPipeline implements AutoCloseable {
         far.setInt("uFog", 1);
         atmosphere.bind(far);
         far.setInt("uEnvironment", 0);
-        far.setFloat("uJitterX", temporal.jitterX(width));
-        far.setFloat("uJitterY", temporal.jitterY(height));
+        far.setFloat("uJitterX", jitterX);
+        far.setFloat("uJitterY", jitterY);
+    }
+
+    private void bindVoxels(
+            ShaderProgram voxel,
+            Matrix4f projection,
+            Matrix4f view,
+            Vector3f camera,
+            float jitterX,
+            float jitterY) {
         voxel.bind();
         // Reflection capture may share this program. Restore the camera and draw
         // modes before the main pass instead of relying on pre-capture uniforms.
-        voxel.setMatrix4("uProjection",projection);voxel.setMatrix4("uView",view);
-        voxel.setInt("uVertexColor",1);voxel.setInt("uInstanced",0);
-        voxel.setInt("uDistantTerrain",0);voxel.setInt("uFog",1);
-        voxel.setFloat("uTransparency",0);
-        voxel.setFloat("uJitterX", temporal.jitterX(width));
-        voxel.setFloat("uJitterY", temporal.jitterY(height));
+        voxel.setMatrix4("uProjection", projection);
+        voxel.setMatrix4("uView", view);
+        voxel.setInt("uVertexColor", 1);
+        voxel.setInt("uInstanced", 0);
+        voxel.setInt("uDistantTerrain", 0);
+        voxel.setInt("uFog", 1);
+        voxel.setFloat("uTransparency", 0);
+        voxel.setFloat("uJitterX", jitterX);
+        voxel.setFloat("uJitterY", jitterY);
         voxel.setVector3("uCameraPosition", camera.x, camera.y, camera.z);
         bindSceneLighting(voxel);
         probes.bind(voxel);
-        if(!settings.reflections)voxel.setInt("uProbeReady",0);
+        if (!settings.reflections) voxel.setInt("uProbeReady", 0);
         glActiveTexture(GL_TEXTURE0);
     }
 
@@ -498,11 +576,22 @@ public final class RenderPipeline implements AutoCloseable {
         shader.setFloat("uAmbient", ambient);
         shader.setInt("uLightingEnabled", 1);
         shader.setInt("uVoxelAO",settings.ao?1:0);shader.setInt("uVoxelGI",settings.screenGi?1:0);
-        shader.setInt("uContactTransport",settings.contactShadows?1:0);shader.setInt("uLocalReflection",settings.reflections?1:0);
+        shader.setInt("uContactTransport", settings.contactShadows ? 1 : 0);
+        shader.setInt("uLocalReflection", settings.reflections ? 1 : 0);
         shader.setInt("uHasIrradiance", hasIrradiance ? 1 : 0);
-        shader.setInt("uRootBuffer",activeRootBuffer?(volume!=null&&volume.uniformRoots()?2:1):0);shader.setInt("uFineOffset",activeRootBuffer&&volume!=null&&!volume.uniformRoots()?volume.roots.length:0);
-        shader.setInt("uSkyColumns",worldSky==null?0:worldSky.columns);shader.setInt("uSkyOffset",skyBufferOffset);
-        shader.setInt("uSkyIndexOrigin",worldSky==null?0:worldSky.indexOrigin);shader.setInt("uSkyIndexSpan",worldSky==null?0:worldSky.indexSpan);shader.setInt("uSkyIndexOffset",worldSky==null?0:worldSky.indexOffset);
+        shader.setInt(
+                "uRootBuffer",
+                activeRootBuffer ? (volume != null && volume.uniformRoots() ? 2 : 1) : 0);
+        shader.setInt(
+                "uFineOffset",
+                activeRootBuffer && volume != null && !volume.uniformRoots()
+                        ? volume.roots.length
+                        : 0);
+        shader.setInt("uSkyColumns", worldSky == null ? 0 : worldSky.columns);
+        shader.setInt("uSkyOffset", skyBufferOffset);
+        shader.setInt("uSkyIndexOrigin", worldSky == null ? 0 : worldSky.indexOrigin);
+        shader.setInt("uSkyIndexSpan", worldSky == null ? 0 : worldSky.indexSpan);
+        shader.setInt("uSkyIndexOffset", worldSky == null ? 0 : worldSky.indexOffset);
         shader.setInt("uShadowEnabled",settings.shadows?1:0);
         shader.setInt("uShadowCascades",settings.shadowCascades);
         shader.setInt("uHeld", 0);shader.setInt("uOutputTone",0);
@@ -538,32 +627,64 @@ public final class RenderPipeline implements AutoCloseable {
         voxel.bind();
     }
 
-    public void water(World world,VoxelModelRenderer models,Matrix4f projection,Matrix4f view,Vector3f eye) {
-        frameBudget.terrainEnd();frameBudget.waterBegin();
+    public void water(
+            World world,
+            VoxelModelRenderer models,
+            Matrix4f projection,
+            Matrix4f view,
+            Vector3f eye) {
+        frameBudget.terrainEnd();
+        frameBudget.waterBegin();
+        int width = targets.width, height = targets.height;
         water.optics(settings.water);
-        water.capture(world,models,projection,view,eye,width,height,environment,sun,ambient,daylight,this::bindSceneLighting);
-        if (!water.found()){frameBudget.waterEnd();return;}
-        if(settings.water){glBindFramebuffer(GL_READ_FRAMEBUFFER,hdrFbo);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,resolveFbo);
-        glBlitFramebuffer(0,0,width,height,0,0,width,height,GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);}
-        glBindFramebuffer(GL_FRAMEBUFFER,hdrFbo);glViewport(0,0,width,height);
-        glEnable(GL_DEPTH_TEST);glEnable(GL_CULL_FACE);
-        water.render(world,projection,view,eye,resolveTexture,resolveDepth,environment,width,height,temporal.jitterX(width),temporal.jitterY(height),this::bindSceneLighting);
+        water.capture(
+                world,
+                models,
+                projection,
+                view,
+                eye,
+                width,
+                height,
+                environment,
+                sun,
+                ambient,
+                daylight,
+                this::bindSceneLighting);
+        if (!water.found()) {
+            frameBudget.waterEnd();
+            return;
+        }
+        if (settings.water) targets.resolve();
+        targets.bind();
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_CULL_FACE);
+        water.render(
+                world,
+                projection,
+                view,
+                eye,
+                targets.resolved.color,
+                targets.resolved.depth,
+                environment,
+                width,
+                height,
+                temporal.jitterX(width),
+                temporal.jitterY(height),
+                this::bindSceneLighting);
         frameBudget.waterEnd();
     }
 
     public void finish() {
-        frameBudget.terrainEnd();frameBudget.postBegin();
-        if (settings.particles) particles.render(viewProjection,height);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, hdrFbo);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, resolveFbo);
-        glBlitFramebuffer(
-                0, 0, width, height, 0, 0, width, height,
-                GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+        frameBudget.terrainEnd();
+        frameBudget.postBegin();
+        if (settings.particles) particles.render(viewProjection, targets.height);
+        targets.resolve();
         // Mixed opaque/transparent depth cannot be a safe occluder. The measured CPU
         // readback is kept in the diagnostic fixture only; production uses frustum culling.
         hiZ.invalidate();
-        temporal.finish(resolveTexture, resolveDepth, sun, daylight, ambient);
-        frameBudget.postEnd();frameBudget.end();
+        temporal.finish(targets.resolved.color, targets.resolved.depth, sun, daylight, ambient);
+        frameBudget.postEnd();
+        frameBudget.end();
     }
 
     public void setColourLut(ColourLut lut) { temporal.setLut(lut); temporal.reset(); }
@@ -584,9 +705,43 @@ public final class RenderPipeline implements AutoCloseable {
     public float terrainGpuMillis(){return frameBudget.terrainMilliseconds();}
     public float waterGpuMillis(){return frameBudget.waterMilliseconds();}
     public float postGpuMillis(){return frameBudget.postMilliseconds();}
-    public int actualWidth(){return width;}public int actualHeight(){return height;}
-    public long estimatedTargetBytes(){return lightingStores.retainedBytes()+(long)width*height*(samples*12+12)+(long)width*height*24+(long)shadowResolution*shadowResolution*3*4+settings.atmosphereQuality.bytes();}
-    public void prepareTargets(int w,int h){int rw=Math.max(1,Math.round(w*settings.renderScale)),rh=Math.max(1,Math.round(h*settings.renderScale));resize(rw,rh);temporal.prepare(w,h);}
+
+    public int actualWidth() {
+        return targets == null ? 0 : targets.width;
+    }
+
+    public int actualHeight() {
+        return targets == null ? 0 : targets.height;
+    }
+
+    public long estimatedTargetBytes() {
+        long pixels = (long) actualWidth() * actualHeight();
+        long scene = pixels * (samples + 1L) * 12;
+        long history = pixels * 2 * 12;
+        long shadows = (long) shadowResolution * shadowResolution * 3 * 4;
+        return lightingStores.retainedBytes()
+                + scene
+                + history
+                + shadows
+                + settings.atmosphereQuality.bytes();
+    }
+
+    private int scaled(int dimension) {
+        return Math.max(1, Math.round(dimension * settings.renderScale));
+    }
+
+    public void prepareTargets(int w, int h) {
+        resize(scaled(w), scaled(h));
+        temporal.prepare(w, h);
+    }
+
+    private void resize(int width, int height) {
+        // Keep the live surface until both new framebuffers are complete.
+        SceneTargets previous = targets;
+        targets = new SceneTargets(width, height, samples);
+        if (previous != null) previous.close();
+    }
+
     public boolean gpuDriven() { return gpuDraw.enabled(); }
     public void chunk(Chunk chunk, ChunkPos p) {
         if (chunk.getMesh() == null) return;
@@ -622,75 +777,13 @@ public final class RenderPipeline implements AutoCloseable {
         glBindTexture(target, texture);
     }
 
-    private static void check() {
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-            throw new IllegalStateException("Incomplete lighting framebuffer");
-    }
-
-    private void resize(int w,int h){
-        int limit=Math.min(glGetInteger(GL_MAX_TEXTURE_SIZE),glGetInteger(GL_MAX_RENDERBUFFER_SIZE));
-        if(w<=0||h<=0||w>limit||h>limit)throw new IllegalArgumentException("Render target exceeds device limits");
-        int[] old={hdrFbo,hdrColor,hdrDepth,resolveFbo,resolveTexture,resolveDepth,width,height};
-        hdrFbo=hdrColor=hdrDepth=resolveFbo=resolveTexture=resolveDepth=0;
-        try{allocateTargets(w,h);}catch(RuntimeException e){deleteTargets();hdrFbo=old[0];hdrColor=old[1];hdrDepth=old[2];resolveFbo=old[3];resolveTexture=old[4];resolveDepth=old[5];width=old[6];height=old[7];glBindFramebuffer(GL_FRAMEBUFFER,0);throw e;}
-        glDeleteFramebuffers(old[0]);glDeleteRenderbuffers(old[1]);glDeleteRenderbuffers(old[2]);glDeleteFramebuffers(old[3]);glDeleteTextures(old[4]);glDeleteTextures(old[5]);
-    }
-    private void allocateTargets(int w, int h) {
-        width = w;
-        height = h;
-        hdrFbo = glGenFramebuffers();
-        hdrColor = glGenRenderbuffers();
-        hdrDepth = glGenRenderbuffers();
-        glBindFramebuffer(GL_FRAMEBUFFER, hdrFbo);
-        glBindRenderbuffer(GL_RENDERBUFFER, hdrColor);
-        if (samples > 1)
-            glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA16F, w, h);
-        else glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA16F, w, h);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, hdrColor);
-        glBindRenderbuffer(GL_RENDERBUFFER, hdrDepth);
-        if (samples > 1)
-            glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, w, h);
-        else glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, hdrDepth);
-        check();
-        resolveFbo = glGenFramebuffers();
-        resolveTexture = glGenTextures();
-        glBindTexture(GL_TEXTURE_2D, resolveTexture);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_FLOAT, (ByteBuffer) null);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glBindFramebuffer(GL_FRAMEBUFFER, resolveFbo);
-        glFramebufferTexture2D(
-                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, resolveTexture, 0);
-        resolveDepth = glGenTextures();
-        glBindTexture(GL_TEXTURE_2D, resolveDepth);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, w, h, 0, GL_DEPTH_COMPONENT, GL_FLOAT, (ByteBuffer)null);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, resolveDepth, 0);
-        check();
-    }
-
-    private void deleteTargets() {
-        glDeleteFramebuffers(hdrFbo);
-        glDeleteFramebuffers(resolveFbo);
-        glDeleteRenderbuffers(hdrColor);
-        glDeleteRenderbuffers(hdrDepth);
-        glDeleteTextures(resolveTexture);
-        glDeleteTextures(resolveDepth);
-    }
-
     @Override
     public void close() {
         if(lightingUpload!=null){lightingUpload.close();lightingUpload=null;}
         if(skyLightingUpload!=null){skyLightingUpload.close();skyLightingUpload=null;}activeSky=null;skyVisibility.close();desiredSky=null;desiredVolume=null;volume=null;worldSky=null;desiredVolumeFence=activeVolumeFence=null;lightingBootstrapped=false;initialLightingUpdates=0;initialLightingFrame=false;hasIrradiance=false;activeRootBuffer=false;focusPrepared=false;focusWorld=null;previousFocusTime=lastVolumeLatency=0;
         lighting.close();
         hiZ.close(); gpuDraw.close(); frameBudget.close(); transport.close(); clusters.close(); particles.close(); probes.close(); water.close();
-        deleteTargets();
+        if (targets != null) targets.close();
         glDeleteTextures(environment);
         lightingStores.releaseTexture(irradiance);
         lightingStores.releaseTexture(fineRoots);

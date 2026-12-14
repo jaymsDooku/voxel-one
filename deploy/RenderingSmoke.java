@@ -22,6 +22,30 @@ import javax.imageio.ImageIO;
 public class RenderingSmoke {
     private static final int WIDTH = 640, HEIGHT = 400;
 
+    static void checkTargetResize(RenderPipeline renderer) {
+        float previousScale = renderer.settings.renderScale;
+        try {
+            renderer.settings.renderScale = .5f;
+            renderer.prepareTargets(333, 271);
+            require(renderer.actualWidth() == 167 && renderer.actualHeight() == 136,
+                    "Odd scene dimensions round at the configured scale");
+            long bytes = renderer.estimatedTargetBytes();
+            renderer.settings.renderScale = 1;
+            int limit = Math.min(glGetInteger(GL_MAX_TEXTURE_SIZE), glGetInteger(GL_MAX_RENDERBUFFER_SIZE));
+            try {
+                renderer.prepareTargets(limit + 1, 271);
+                throw new AssertionError("Oversized target accepted");
+            } catch (IllegalArgumentException expected) {
+                require(renderer.actualWidth() == 167 && renderer.actualHeight() == 136
+                                && renderer.estimatedTargetBytes() == bytes,
+                        "Rejected resize retains the previous targets");
+            }
+            clean("Rejected target resize");
+        } finally {
+            renderer.settings.renderScale = previousScale;
+        }
+    }
+
     static BufferedImage capture() {
         ByteBuffer bytes = MemoryUtil.memAlloc(WIDTH * HEIGHT * 3);
         BufferedImage image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
@@ -117,6 +141,17 @@ public class RenderingSmoke {
         }
     }
 
+    // Cluster capture and GPU uploads advance in bounded slices, even for a single LED edit.
+    static void awaitLighting(RenderPipeline renderer, World world, Vector3f eye,
+                              java.util.concurrent.Callable<Boolean> ready, String message) throws Exception {
+        long deadline = System.nanoTime() + 20_000_000_000L;
+        while (!ready.call()) {
+            require(System.nanoTime() < deadline, message);
+            renderer.update(world, eye.x, eye.z);
+            Thread.sleep(10);
+        }
+    }
+
     static void probeChecks(World world,Chunk chunk,RenderPipeline rendering,VoxelModelRenderer models,Vector3f eye,Path output)throws Exception{
         var probe=(ReflectionProbes)field(rendering,"probes");var testEye=new Vector3f(11.5f,75,9.5f);
         probe.invalidate();for(int i=0;i<6;i++)rendering.renderShadows(world,models,testEye);require(probe.ready(),"Lit reflection probe completes");clean("Initial lit capture");
@@ -132,8 +167,13 @@ public class RenderingSmoke {
             clean("Cluster reference capture");clusters=probeDifferences(lit,probeFace(reference));clean("Cluster face readback");require(clusters>4,"Clustered LEDs change reflected receiver pixels: "+clusters);
         }
         clean("Reference close");probeImage(lit,output.resolve("rendering-probe-lit.png"));
-        world.apply(new Protocol.Edit(11,74,4,Blocks.LED).withColor(0xff5030));chunk.checkMesh();Object oldVolume=field(rendering,"volume");rendering.update(world,eye.x,eye.z);require(!probe.ready(),"LED edit invalidates reflection capture");
-        long end=System.nanoTime()+20_000_000_000L;while(field(rendering,"volume")==oldVolume&&System.nanoTime()<end){rendering.update(world,eye.x,eye.z);Thread.sleep(25);}require(field(rendering,"volume")!=oldVolume,"Edited LED GI bake accepted");
+        world.apply(new Protocol.Edit(11,74,4,Blocks.LED).withColor(0xff5030));
+        chunk.checkMesh();
+        Object oldVolume = field(rendering, "volume");
+        awaitLighting(rendering, world, eye, () -> !probe.ready(),
+                "LED edit invalidates reflection capture");
+        awaitLighting(rendering, world, eye, () -> field(rendering, "volume") != oldVolume,
+                "Edited LED GI bake accepted");
         for(int i=0;i<6;i++)rendering.renderShadows(world,models,testEye);clean("Edited probe capture");float[] edited=probeFace(probe);int editPixels=probeDifferences(lit,edited);require(editPixels>4,"LED edit changes reflected receiver pixels: "+editPixels);probeImage(edited,output.resolve("rendering-probe-led-edit.png"));
         Files.writeString(output.resolve("probe-checks.txt"),"Playtest: PASS. Real reflection cubemap receiver face; irradiance/shadow/transport/cluster switches=1; recursive probe switch=0. Occluder shadow pixels="+shadows+"; clustered LED pixels="+clusters+"; LED edit pixels="+editPixels+". Accepted GI bake and six fresh faces after edit; no stale-ready cube.\n");
         probe.invalidate();for(int i=0;i<6;i++)rendering.renderShadows(world,models,eye);
@@ -273,7 +313,9 @@ public class RenderingSmoke {
             require(rendering.reflectionProbeReady(),"Six-face local reflection probe completes");
             probeChecks(world,chunk,rendering,models,eye,output);clean("Probe checks");
             require(rendering.particleCount()==48,"Three emissive GPU particle sources");
-            require(rendering.gpuDriven()==(!Boolean.getBoolean("voxel.gl33")&&GL.getCapabilities().OpenGL43),"Compute backend or baseline indexed fallback");
+            boolean expectCompute = Boolean.getBoolean("voxel.experimentalGpuDraw")
+                    && !Boolean.getBoolean("voxel.gl33") && GL.getCapabilities().OpenGL43;
+            require(rendering.gpuDriven() == expectCompute, "Compute backend or baseline indexed fallback");
             rendering.resetHistory();
             rendering.begin(WIDTH,HEIGHT,projection,view,eye,false,shader);camera(shader,projection,view);drawWorld(world,shader,rendering);rendering.finish();glFinish();
             BufferedImage beforeDecal=capture();
@@ -323,9 +365,16 @@ public class RenderingSmoke {
             }
             require(rendering.settings.renderScale<originalScale,"GPU-time dynamic resolution lowers scale under measured load");
             rendering.settings.dynamicResolution=false;
-            world.apply(new Protocol.Edit(5,74,4,0));world.apply(new Protocol.Edit(8,74,4,0));world.apply(new Protocol.Edit(11,74,4,0));rendering.update(world,eye.x,eye.z);
-            require(rendering.particleCount()==0,"Removing emissive sources removes their GPU particles");
+            world.apply(new Protocol.Edit(5,74,4,0));world.apply(new Protocol.Edit(8,74,4,0));world.apply(new Protocol.Edit(11,74,4,0));
+            awaitLighting(rendering, world, eye, () -> rendering.particleCount() == 0,
+                    "Removing emissive sources removes their GPU particles");
             rendering.settings.renderScale=1;
+            checkTargetResize(rendering);
+            rendering.settings.renderScale = .5f;
+            rendering.begin(333, 271, projection, view, eye, true, shader);
+            rendering.finish();
+            clean("Render with retained targets after rejected resize");
+            rendering.settings.renderScale = 1;
             rendering.begin(333, 271, projection, view, eye, true, shader);
             rendering.finish();
             glFinish();

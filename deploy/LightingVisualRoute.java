@@ -55,16 +55,26 @@ public class LightingVisualRoute {
         javax.imageio.ImageIO.write(image,"png",out.resolve("visual-"+sample+".png").toFile());
 
     }
+    // This route also runs against earlier builds for baseline comparisons.
+    static int resolvedTexture(RenderPipeline renderer, boolean depth) throws Exception {
+        try {
+            Object resolved = field(field(renderer, "targets"), "resolved");
+            return (int) field(resolved, depth ? "depth" : "color");
+        } catch (NoSuchFieldException legacy) {
+            return (int) field(renderer, depth ? "resolveDepth" : "resolveTexture");
+        }
+    }
+
     static void depthCoverage(int sample)throws Exception {
         var renderer=(RenderPipeline)get("rendering");var v=(LightVolume)field(renderer,"volume");var temporal=field(renderer,"temporal");
         var inverse=new Matrix4f((Matrix4f)field(temporal,"current")).invert();var eye=new Vector3f((Vector3f)field(temporal,"camera"));
-        var sky=(WorldSkyVisibility)field(renderer,"worldSky");int texture=(int)field(renderer,"resolveDepth");
+        var sky=(WorldSkyVisibility)field(renderer,"worldSky");int texture=resolvedTexture(renderer, true);
         int prior=glGetInteger(GL_TEXTURE_BINDING_2D),pack=glGetInteger(GL_PIXEL_PACK_BUFFER_BINDING);glBindBuffer(GL_PIXEL_PACK_BUFFER,0);glBindTexture(GL_TEXTURE_2D,texture);
         int w=glGetTexLevelParameteri(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH),h=glGetTexLevelParameteri(GL_TEXTURE_2D,0,GL_TEXTURE_HEIGHT);if(w<=0||h<=0)throw new AssertionError("Resolved depth texture missing");
         var depth=org.lwjgl.system.MemoryUtil.memAllocFloat(w*h);var colors=org.lwjgl.system.MemoryUtil.memAllocFloat(w*h*3);var probes=new StringBuilder("pixel,x,y,z,range,r,g,b,gi,sky\n");int surface=0,covered=0,near=0,eligible=0,nearCovered=0,nearSkyKnown=0,detailed=0,detailedCovered=0,detailedSkyKnown=0,detailedSourcePresent=0,nearSourcePresent=0,surfaceSkyKnown=0,surfaceSourcePresent=0;
         try {
             glGetTexImage(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT,GL_FLOAT,depth);
-            glBindTexture(GL_TEXTURE_2D,(int)field(renderer,"resolveTexture"));glGetTexImage(GL_TEXTURE_2D,0,GL_RGB,GL_FLOAT,colors);
+            glBindTexture(GL_TEXTURE_2D,resolvedTexture(renderer, false));glGetTexImage(GL_TEXTURE_2D,0,GL_RGB,GL_FLOAT,colors);
             for(int py=6;py<h;py+=12)for(int px=6;px<w;px+=12){
                 float d=depth.get(px+py*w);if(d>=1||d<=0)continue;
                 var p=new org.joml.Vector4f((px+.5f)*2/w-1,(py+.5f)*2/h-1,d*2-1,1).mul(inverse);p.div(p.w);
