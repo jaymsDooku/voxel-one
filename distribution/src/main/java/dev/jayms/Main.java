@@ -1138,15 +1138,16 @@ public class Main {
                 if (f != 0 || r != 0) overview.panRelative(r * speed, f * speed);
             }
             var location = player.position();
-            float streamX = location.x, streamZ = location.z;
+            float streamX = location.x, streamY = location.y, streamZ = location.z;
             if (isometric && city().config().city() && overview.focused()) {
                 streamX = overview.focusX();
+                streamY = overview.focusY();
                 streamZ = overview.focusZ();
             }
             if (local != null && !renderOnlyReplay && !mayorDashboard.open)
                 local.city.population.focusNear(streamX, streamZ);
             long streamingStart=System.nanoTime();
-            world.streamAsync(streamX, location.y, streamZ, 500_000L);
+            world.streamAsync(streamX, streamY, streamZ, 500_000L);
             streamNanos=System.nanoTime()-streamingStart;
             float forward =
                     captured

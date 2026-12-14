@@ -10,6 +10,29 @@ class LocalLightingCaptureTest {
     static final class IndexedWorld extends World {
         @Override public Map<String,Protocol.Edit> editsSnapshot(){throw new AssertionError("Full history copy forbidden");}
     }
+    @Test void alpineVerticalTravelReplacesLightVolume() throws Exception {
+        try (var world = new World(42, new dev.jayms.net.model.ModelLibrary(), 4);
+             var lighting = new WorldLighting()) {
+            world.apply(new Protocol.Edit(0, 245, 0, Blocks.LED).withColor(0xff0000));
+            for (int altitude : new int[] {20, 245}) {
+                world.streamAsync(0, altitude, 0, 0);
+                if (altitude == 245) assertFalse(lighting.acceptedFence().valid(world, 0, 0));
+                long deadline = System.nanoTime() + 30_000_000_000L;
+                LightVolume result = null;
+                while (result == null && System.nanoTime() < deadline) {
+                    result = lighting.update(world, 0, 0, 0, true, null, null, System.nanoTime() + 2_000_000);
+                    Thread.sleep(1);
+                }
+                assertNotNull(result);
+                assertEquals(altitude == 20 ? -32 : 128, result.y);
+                if (altitude == 245) {
+                    var color = result.sample(.5f, 245.5f, .5f);
+                    assertTrue(color[0] > color[2]);
+                }
+            }
+        }
+    }
+
     @Test void distantHistoryDoesNotEnterLocalCaptureOrInvalidateIt()throws Exception {
         try(var world=new IndexedWorld()) {
             for(int i=0;i<100_000;i++)world.apply(new Protocol.Edit(100_000+i%1000,1000,100_000+i/1000,Blocks.STONE));

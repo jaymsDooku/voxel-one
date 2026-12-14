@@ -346,7 +346,8 @@ public record CityFrame(
                     || (type >= 20 && version < 9)
                     || (type >= SpecialBuildings.RAIL_STATION && version < 14)
                     || (type == SpecialBuildings.AIRPORT && (version < 11 || zone != 0 || stock != 0 || capacity % 8 != 0 || capacity > 24
-                            || y + 8 > dev.jayms.net.Terrain.MAX_Y
+                            // All city frames use the same settlement grade limits, including V4.
+                            || y > dev.jayms.net.Terrain.LEGACY_MAX_Y - 8
                             || (long)x + Aviation.WIDTH - 1 > 264
                             || (long)z - 1 < -232 || (long)z + Aviation.depth(capacity / 8) - 1 > 280))
                     || capacity < 1
