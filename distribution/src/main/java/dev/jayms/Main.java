@@ -1935,7 +1935,7 @@ public class Main {
                 default ->
                         throw new IllegalArgumentException(
                                 "Usage: --server HOST --port PORT --fingerprint SHA256 --offline"
-                                        + " --editor --game city|sandbox|music --world FILE --seed NUMBER --terrain-version 1|2|3|4|5 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
+                                        + " --editor --game city|sandbox|music --world FILE --seed NUMBER --terrain-version 1|2|3|4|5|6 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
         }
         if (musicGame) {

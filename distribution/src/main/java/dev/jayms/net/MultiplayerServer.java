@@ -1118,7 +1118,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 default ->
                         throw new IllegalArgumentException(
                                 "Usage: --bind ADDRESS --port PORT --world FILE --accounts FILE"
-                                        + " --tls-dir DIRECTORY --seed NUMBER --terrain-version 1|2|3|4|5 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --create-account NAME"
+                                        + " --tls-dir DIRECTORY --seed NUMBER --terrain-version 1|2|3|4|5|6 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --create-account NAME"
                                         + " --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
         int generator = terrainOptions.generator(seed);

@@ -17,7 +17,7 @@ public final class Terrain {
     public record Column(int height, Biome biome) {}
 
     public static final int LEGACY_VERSION = 1, GEOGRAPHY_VERSION = 2, CURRENT_VERSION = 3, ALPINE_VERSION = 4,
-            EVOLUTION_VERSION = 5, MATURE_YEARS = 8;
+            EVOLUTION_VERSION = 5, DETAIL_VERSION = 6, MATURE_YEARS = 8;
     public final int version;
     public final long seed;
     public final AlpineSettings settings;
@@ -42,15 +42,27 @@ public final class Terrain {
 
     public Terrain(long seed, int version) {
         this(seed, version, settings(seed,version),
-                version == EVOLUTION_VERSION ? MATURE_YEARS : tagged(version) ? (version - 500)/4 : 0);
+                tagged(version) ? (version % 100)/4 : evolvedVersion(version) ? MATURE_YEARS : 0);
     }
 
     private static boolean tagged(int version) {
-        return version >= 500 && version < 568;
+        return version >= 500 && version < 568 || version >= 600 && version < 668;
+    }
+
+    public static boolean detailedVersion(int version) {
+        return version == DETAIL_VERSION || version >= 600 && version < 668;
+    }
+
+    public static int detailVersion(int years, AlpineSettings.Season season) {
+        return 100 + snapshotVersion(years, season);
+    }
+
+    public static Terrain detailed(long seed, int years, AlpineSettings.Season season) {
+        return new Terrain(seed, detailVersion(years, season));
     }
 
     public static boolean evolvedVersion(int version) {
-        return version == EVOLUTION_VERSION || tagged(version);
+        return version == EVOLUTION_VERSION || version == DETAIL_VERSION || tagged(version);
     }
 
     public static int snapshotVersion(int years, AlpineSettings.Season season) {
@@ -81,13 +93,13 @@ public final class Terrain {
     }
 
     public static int maxY(int version) {
-        if (version < LEGACY_VERSION || version > EVOLUTION_VERSION && !tagged(version))
+        if (version < LEGACY_VERSION || version > DETAIL_VERSION && !tagged(version))
             throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
         return version >= ALPINE_VERSION ? MAX_Y : LEGACY_MAX_Y;
     }
 
     private Terrain(long seed, int version, AlpineSettings settings, int years) {
-        if (version < LEGACY_VERSION || version > EVOLUTION_VERSION && !tagged(version))
+        if (version < LEGACY_VERSION || version > DETAIL_VERSION && !tagged(version))
             throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
         this.seed = seed;
         this.settings = settings;
@@ -182,6 +194,21 @@ public final class Terrain {
                                     + noise(x / 12.0, z / 12.0, 11) * 2;
                     h += Math.max(0, (.36 - climate) / .36) * 32;
                     return new Column((int) Math.floor(h), biome);
+    }
+
+    /** Top of ground or water, excluding vegetation. surfaceHeight is the occupied block Y. */
+    public int surfaceUnits(int x, int z) {
+        int y = surfaceHeight(x,z);
+        return y * 16 + cell(x,y,z).height();
+    }
+
+    public int surfaceUnits(int x, int z, int sx, int sz) {
+        int y = surfaceHeight(x,z);
+        return y * 16 + cell(x,y,z).height(sx,sz);
+    }
+
+    public TerrainCell cell(int x, int y, int z) {
+        return TerrainCell.full(block(x,y,z));
     }
 
     public int block(int x, int y, int z) {
