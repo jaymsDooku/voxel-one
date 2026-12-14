@@ -862,50 +862,30 @@ public final class RenderPipeline implements AutoCloseable {
     }
 
     private void bindSceneLighting(ShaderProgram shader) {
-        atmosphere.bind(shader);shader.setInt("uAtmosphereReflection",0);
+        atmosphere.bind(shader);
+        shader.setInt("uAtmosphereReflection", 0);
         shader.setFloat("uDaylight", daylight);
         shader.setFloat("uAmbient", ambient);
         shader.setInt("uLightingEnabled", 1);
-        shader.setInt("uVoxelAO",settings.ao?1:0);shader.setInt("uVoxelGI",settings.screenGi?1:0);
+        shader.setInt("uVoxelAO", settings.ao ? 1 : 0);
+        shader.setInt("uVoxelGI", settings.screenGi ? 1 : 0);
         shader.setInt("uContactTransport", settings.contactShadows ? 1 : 0);
         shader.setInt("uLocalReflection", settings.reflections ? 1 : 0);
         shader.setInt("uHasIrradiance", hasIrradiance ? 1 : 0);
-        shader.setInt(
-                "uRootBuffer",
-                activeRootBuffer ? (volume != null && volume.uniformRoots() ? 2 : 1) : 0);
-        shader.setInt(
-                "uFineOffset",
-                activeRootBuffer && volume != null && !volume.uniformRoots()
-                        ? volume.roots.length
-                        : 0);
-        shader.setInt("uSkyColumns", worldSky == null ? 0 : worldSky.columns);
-        shader.setInt("uSkyOffset", skyBufferOffset);
-        shader.setInt("uSkyIndexOrigin", worldSky == null ? 0 : worldSky.indexOrigin);
-        shader.setInt("uSkyIndexSpan", worldSky == null ? 0 : worldSky.indexSpan);
-        shader.setInt("uSkyIndexOffset", worldSky == null ? 0 : worldSky.indexOffset);
-        shader.setInt("uShadowEnabled",settings.shadows?1:0);
-        shader.setInt("uShadowCascades",settings.shadowCascades);
-        shader.setInt("uHeld", 0);shader.setInt("uOutputTone",0);
+        SceneBindings.volume(shader, volume, activeRootBuffer);
+        SceneBindings.sky(shader, worldSky, skyBufferOffset);
+        shader.setInt("uShadowEnabled", settings.shadows ? 1 : 0);
+        shader.setInt("uShadowCascades", settings.shadowCascades);
+        shader.setInt("uHeld", 0);
+        shader.setInt("uOutputTone", 0);
         shader.setFloat("uModelEmission", 0);
         shader.setVector3("uLightDirection", -sun.x, -sun.y, -sun.z);
-        for (int i=0;i<3;i++) shader.setMatrix4("uShadowMatrix["+i+"]", shadowMatrices[i]);
-        if (volume != null) {
-            shader.setVector3("uVolumeOrigin", volume.x, volume.y, volume.z);
-            shader.setVector3("uVolumeSize", volume.width, volume.height, volume.length);
-        }
-        bind(0, GL_TEXTURE_CUBE_MAP, environment);
-        bind(1, GL_TEXTURE_2D_ARRAY, shadowTexture);
-        bind(2, GL_TEXTURE_2D_ARRAY, materials.id);
-        bind(3, GL_TEXTURE_3D, irradiance);
-        shader.setInt("uEnvironment", 0);
-        shader.setInt("uShadow", 1);
-        shader.setInt("uMaterials", 2);
-        shader.setInt("uIrradiance", 3);
-        bind(4, GL_TEXTURE_3D, fineRoots);
-        bind(5, GL_TEXTURE_BUFFER, fineLight);
-        shader.setInt("uFineRoots", 4);
-        shader.setInt("uFineLight", 5);
-        transport.bind(shader); clusters.bind(shader);
+        for (int i = 0; i < 3; i++)
+            shader.setMatrix4("uShadowMatrix[" + i + "]", shadowMatrices[i]);
+        SceneBindings.bindSurface(shader, environment, shadowTexture, materials.id);
+        SceneBindings.bindLighting(shader, irradiance, fineRoots, fineLight);
+        transport.bind(shader);
+        clusters.bind(shader);
     }
 
     public void distant(
@@ -1043,11 +1023,11 @@ public final class RenderPipeline implements AutoCloseable {
 
     public void prepareHeld(ShaderProgram shader) {
         shader.bind();
-        // The grading pass uses unit 4 for a floating-point LUT; restore integer fine roots.
-        bind(3,GL_TEXTURE_3D,irradiance);bind(4,GL_TEXTURE_3D,fineRoots);bind(5,GL_TEXTURE_BUFFER,fineLight);
-        glActiveTexture(GL_TEXTURE0);
-        shader.setFloat("uJitterX",0);shader.setFloat("uJitterY",0);
-        shader.setInt("uOutputTone",1);shader.setFloat("uOutputExposure",exposure());
+        SceneBindings.restoreLighting(irradiance, fineRoots, fineLight);
+        shader.setFloat("uJitterX", 0);
+        shader.setFloat("uJitterY", 0);
+        shader.setInt("uOutputTone", 1);
+        shader.setFloat("uOutputExposure", exposure());
     }
 
     public void atmosphere(dev.jayms.net.atmosphere.AtmosphereConfig config) { atmosphere.profile(config); temporal.reset(); }
@@ -1063,10 +1043,6 @@ public final class RenderPipeline implements AutoCloseable {
         glBindVertexArray(0);
     }
 
-    private static void bind(int unit, int target, int texture) {
-        glActiveTexture(GL_TEXTURE0 + unit);
-        glBindTexture(target, texture);
-    }
 
     @Override
     public void close() {

@@ -22,6 +22,26 @@ import javax.imageio.ImageIO;
 public class RenderingSmoke {
     private static final int WIDTH = 640, HEIGHT = 400;
 
+    static void checkHeldTextures(RenderPipeline rendering, ShaderProgram shader) throws Exception {
+        String[] fields = {"irradiance", "fineRoots", "fineLight"};
+        int[] targets = {GL_TEXTURE_3D, GL_TEXTURE_3D, GL_TEXTURE_BUFFER};
+        int[] bindings = {GL_TEXTURE_BINDING_3D, GL_TEXTURE_BINDING_3D, GL_TEXTURE_BINDING_BUFFER};
+        for (int i = 0; i < fields.length; i++) {
+            glActiveTexture(GL_TEXTURE3 + i);
+            glBindTexture(targets[i], 0);
+        }
+        rendering.prepareHeld(shader);
+        require(glGetInteger(GL_ACTIVE_TEXTURE) == GL_TEXTURE0, "Held draw resets active unit");
+        for (int i = 0; i < fields.length; i++) {
+            int expected = (int) field(rendering, fields[i]);
+            glActiveTexture(GL_TEXTURE3 + i);
+            require(expected != 0 && glGetInteger(bindings[i]) == expected,
+                    "Held draw restores " + fields[i]);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        clean("Held lighting texture restoration");
+    }
+
     static void checkTargetResize(RenderPipeline renderer) {
         float previousScale = renderer.settings.renderScale;
         try {
@@ -162,6 +182,12 @@ public class RenderingSmoke {
         clean("Initial lit capture");
         var shader=(ShaderProgram)field(probe,"voxel");int id=(int)field(shader,"programId");
         for(String uniform:new String[]{"uHasIrradiance","uShadowEnabled","uTransportReady","uClusterReady"})require(glGetUniformi(id,glGetUniformLocation(id,uniform))==1,"Probe lighting enabled: "+uniform);
+        String[] samplers = {"uEnvironment", "uShadow", "uMaterials", "uIrradiance", "uFineRoots", "uFineLight"};
+        for (int unit = 0; unit < samplers.length; unit++) {
+            int location = glGetUniformLocation(id, samplers[unit]);
+            require(location >= 0 && glGetUniformi(id, location) == unit,
+                    "Probe sampler binding for " + samplers[unit]);
+        }
         require(glGetUniformi(id,glGetUniformLocation(id,"uProbeReady"))==0,"Probe capture does not sample itself");
         var binder=RenderPipeline.class.getDeclaredMethod("bindSceneLighting",ShaderProgram.class);binder.setAccessible(true);
         float[] lit=probeFace(probe);clean("Uniform and face readback");int shadows,clusters;
@@ -270,6 +296,7 @@ public class RenderingSmoke {
             glFinish();
             BufferedImage lit = capture();
             ImageIO.write(lit, "png", output.resolve("voxel-lighting-gpu-gallery.png").toFile());
+            checkHeldTextures(rendering, shader);
             rendering.begin(WIDTH, HEIGHT, projection, view, eye, false, shader);
             camera(shader, projection, view);
             shader.setInt("uShadowEnabled", 0);
