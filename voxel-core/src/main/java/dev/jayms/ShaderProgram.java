@@ -1,6 +1,8 @@
 package dev.jayms;
 
 import static org.lwjgl.opengl.GL20.*;
+import static org.lwjgl.opengl.GL30.GL_INTERLEAVED_ATTRIBS;
+import static org.lwjgl.opengl.GL30.glTransformFeedbackVaryings;
 
 import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
@@ -11,33 +13,49 @@ import java.nio.FloatBuffer;
 public final class ShaderProgram implements AutoCloseable {
 
     private final int programId;
-    private final java.util.Map<String,Integer> locations=new java.util.HashMap<>();
-    private int location(String name){return locations.computeIfAbsent(name,n->glGetUniformLocation(programId,n));}
+    private final java.util.Map<String, Integer> locations = new java.util.HashMap<>();
+
+    private int location(String name) {
+        return locations.computeIfAbsent(name, n -> glGetUniformLocation(programId, n));
+    }
 
     public ShaderProgram(String vertexPath, String fragmentPath) {
-        String vertexSource = readFile(vertexPath);
-        String fragmentSource = readFile(fragmentPath);
+        this(readFile(vertexPath), readFile(fragmentPath), null);
+    }
 
-        int vertexShader = compileShader(GL_VERTEX_SHADER, vertexSource);
+    /** Capture vertex outputs in buffer order without a fragment stage. */
+    public static ShaderProgram transformFeedback(String vertexPath, String... outputs) {
+        if (outputs.length == 0) throw new IllegalArgumentException("Missing feedback outputs");
+        return new ShaderProgram(readFile(vertexPath), null, outputs);
+    }
 
-        int fragmentShader = compileShader(GL_FRAGMENT_SHADER, fragmentSource);
+    private ShaderProgram(String vertexSource, String fragmentSource, String[] outputs) {
+        int vertex = compileShader(GL_VERTEX_SHADER, vertexSource);
+        int fragment = 0;
+        int program = 0;
+        try {
+            if (fragmentSource != null)
+                fragment = compileShader(GL_FRAGMENT_SHADER, fragmentSource);
+            program = glCreateProgram();
+            glAttachShader(program, vertex);
+            if (fragment != 0) glAttachShader(program, fragment);
+            if (outputs != null)
+                glTransformFeedbackVaryings(program, outputs, GL_INTERLEAVED_ATTRIBS);
+            glLinkProgram(program);
+            if (glGetProgrami(program, GL_LINK_STATUS) == GL_FALSE)
+                throw new IllegalStateException(
+                        "Shader link failed:\n" + glGetProgramInfoLog(program));
 
-        programId = glCreateProgram();
-
-        glAttachShader(programId, vertexShader);
-        glAttachShader(programId, fragmentShader);
-        glLinkProgram(programId);
-
-        if (glGetProgrami(programId, GL_LINK_STATUS) == GL_FALSE) {
-            throw new IllegalStateException(
-                    "Shader link failed:\n" + glGetProgramInfoLog(programId));
+            glDetachShader(program, vertex);
+            if (fragment != 0) glDetachShader(program, fragment);
+            programId = program;
+        } catch (RuntimeException failure) {
+            if (program != 0) glDeleteProgram(program);
+            throw failure;
+        } finally {
+            glDeleteShader(vertex);
+            if (fragment != 0) glDeleteShader(fragment);
         }
-
-        glDetachShader(programId, vertexShader);
-        glDetachShader(programId, fragmentShader);
-
-        glDeleteShader(vertexShader);
-        glDeleteShader(fragmentShader);
     }
 
     private int compileShader(int type, String source) {
@@ -76,8 +94,8 @@ public final class ShaderProgram implements AutoCloseable {
     }
 
     public void setMatrix3(String name, org.joml.Matrix3f matrix) {
-        try(MemoryStack stack=MemoryStack.stackPush()) {
-            glUniformMatrix3fv(location(name),false,matrix.get(stack.mallocFloat(9)));
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            glUniformMatrix3fv(location(name), false, matrix.get(stack.mallocFloat(9)));
         }
     }
 
@@ -95,26 +113,39 @@ public final class ShaderProgram implements AutoCloseable {
         glUniform3f(location, x, y, z);
     }
 
-    private String readFile(String filename) {
+    private static String readFile(String filename) {
         try {
             String resource = filename.replace("src/main/resources/", "");
             try (var input = ShaderProgram.class.getClassLoader().getResourceAsStream(resource)) {
                 if (input == null) throw new IOException("Missing resource " + resource);
-                String source=new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-                // Shared atmosphere contract; includes are classpath resources, never external files.
-                var pattern=java.util.regex.Pattern.compile("(?m)^#include \"(shaders/[a-zA-Z0-9_.-]+)\"$");
-                var matcher=pattern.matcher(source);StringBuilder expanded=new StringBuilder();
-                while(matcher.find()) {
-                    String included=matcher.group(1);
-                    if(included.equals(resource))throw new IOException("Recursive shader include");
-                    try(var common=ShaderProgram.class.getClassLoader().getResourceAsStream(included)) {
-                        if(common==null)throw new IOException("Missing include "+included);
-                        String text=new String(common.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
-                        if(text.contains("#include"))throw new IOException("Nested shader include");
-                        matcher.appendReplacement(expanded,java.util.regex.Matcher.quoteReplacement(text));
+                String source =
+                        new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                // Shared atmosphere contract; includes are classpath resources, never external
+                // files.
+                var pattern =
+                        java.util.regex.Pattern.compile(
+                                "(?m)^#include \"(shaders/[a-zA-Z0-9_.-]+)\"$");
+                var matcher = pattern.matcher(source);
+                StringBuilder expanded = new StringBuilder();
+                while (matcher.find()) {
+                    String included = matcher.group(1);
+                    if (included.equals(resource))
+                        throw new IOException("Recursive shader include");
+                    try (var common =
+                            ShaderProgram.class.getClassLoader().getResourceAsStream(included)) {
+                        if (common == null) throw new IOException("Missing include " + included);
+                        String text =
+                                new String(
+                                        common.readAllBytes(),
+                                        java.nio.charset.StandardCharsets.UTF_8);
+                        if (text.contains("#include"))
+                            throw new IOException("Nested shader include");
+                        matcher.appendReplacement(
+                                expanded, java.util.regex.Matcher.quoteReplacement(text));
                     }
                 }
-                matcher.appendTail(expanded);return expanded.toString();
+                matcher.appendTail(expanded);
+                return expanded.toString();
             }
         } catch (IOException exception) {
             throw new IllegalStateException("Could not read shader: " + filename, exception);
