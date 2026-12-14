@@ -1081,7 +1081,7 @@ public final class MultiplayerServer implements AutoCloseable {
         }
         String bind = "0.0.0.0", create = null;
         Integer explicitPort = null;
-        int generator = Terrain.CURRENT_VERSION;
+        var terrainOptions = new TerrainOptions();
         long seed = Terrain.DEFAULT_SEED;
         boolean cityGame = false, cycle = true;
         double daySeconds = 1200, startHour = 8;
@@ -1108,10 +1108,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--atmosphere-haze" -> atmosphereHaze=Double.parseDouble(args[++i]);
                 case "--atmosphere-thickness" -> atmosphereThickness=Double.parseDouble(args[++i]);
                 case "--bind" -> bind = args[++i];
-                case "--terrain-version" -> {
-                    generator = Integer.parseInt(args[++i]);
-                    Terrain.maxY(generator);
-                }
+                case "--terrain-version", "--alpine-year", "--alpine-season" -> terrainOptions.read(args, i++);
                 case "--seed" -> seed = Long.parseLong(args[++i]);
                 case "--port" -> explicitPort = Integer.parseInt(args[++i]);
                 case "--world" -> save = Path.of(args[++i]);
@@ -1121,9 +1118,10 @@ public final class MultiplayerServer implements AutoCloseable {
                 default ->
                         throw new IllegalArgumentException(
                                 "Usage: --bind ADDRESS --port PORT --world FILE --accounts FILE"
-                                        + " --tls-dir DIRECTORY --seed NUMBER --terrain-version 1|2|3|4 --create-account NAME"
+                                        + " --tls-dir DIRECTORY --seed NUMBER --terrain-version 1|2|3|4|5 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --create-account NAME"
                                         + " --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
+        int generator = terrainOptions.generator(seed);
         int port = GameIdentity.of(cityGame).launchPort(explicitPort);
         var atmosphere=dev.jayms.net.atmosphere.AtmosphereConfig.preset(atmospherePreset).withHaze(atmosphereHaze).withThickness(atmosphereThickness);
         AccountStore accounts = new AccountStore(accountFile);

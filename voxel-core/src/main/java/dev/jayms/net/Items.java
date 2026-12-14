@@ -13,7 +13,8 @@ public final class Items {
     private static final Map<Integer,Definition> DEFINITIONS = build();
     private static Map<Integer,Definition> build() {
         Map<Integer,Definition> result=new LinkedHashMap<>();
-        for(int id=0;id<190;id++) {
+        for(int id=0;id<Blocks.PARTIAL;id++) {
+            if (!Blocks.valid(id)) continue;
             String category=id==Blocks.LED||Blocks.material(id)==Blocks.LED?"Lighting":
                     id==Blocks.FLOWER_POT||Blocks.isModel(id)?"Decorations":
                     id==Blocks.WOOD||id==Blocks.LEAVES?"Materials":"Building";

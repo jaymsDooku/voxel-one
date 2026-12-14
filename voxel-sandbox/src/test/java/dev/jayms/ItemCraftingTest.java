@@ -13,7 +13,7 @@ class ItemCraftingTest {
   assertEquals(36,Inventory.SIZE); assertEquals(9,Inventory.HOTBAR);
   for(int id=0;id<190;id++) { assertTrue(Items.valid(id)); assertEquals(Blocks.name(id),Items.name(id)); assertEquals(id,Items.get(id).placeableBlock()); }
   for(int id=190;id<=198;id++) { assertTrue(Items.valid(id)); assertFalse(Blocks.valid(id)); assertFalse(Items.placeable(id)); assertFalse(new Protocol.Edit(8,60,24,id).valid()); }
-  assertFalse(Items.valid(199)); assertFalse(Items.valid(255));
+  assertFalse(Items.valid(206)); assertFalse(Items.valid(255));
   var inv=new Inventory();inv.add(Blocks.ROAD_LINE_Z,64);inv.add(Items.STONE_AXE,2);
   var bytes=new ByteArrayOutputStream();inv.write(new DataOutputStream(bytes));
   assertEquals(72,bytes.size());assertEquals(189,Byte.toUnsignedInt(bytes.toByteArray()[0]));
@@ -48,7 +48,7 @@ class ItemCraftingTest {
   var good=new Crafting.Recipe(200,"Test",Map.of(3,1),165,1);
   assertDoesNotThrow(()->Crafting.validateCatalog(List.of(good)));
   assertThrows(IllegalArgumentException.class,()->Crafting.validateCatalog(List.of(good,good)));
-  assertThrows(IllegalArgumentException.class,()->Crafting.validateCatalog(List.of(new Crafting.Recipe(201,"Bad",Map.of(199,1),165,1))));
+  assertThrows(IllegalArgumentException.class,()->Crafting.validateCatalog(List.of(new Crafting.Recipe(201,"Bad",Map.of(206,1),165,1))));
   assertThrows(IllegalArgumentException.class,()->Crafting.validateCatalog(List.of(new Crafting.Recipe(201,"Bad",Map.of(3,0),165,1))));
   assertThrows(IllegalArgumentException.class,()->Crafting.validateCatalog(List.of(new Crafting.Recipe(201,"Bad",Map.of(3,1),0,1))));
   assertThrows(ArithmeticException.class,()->Crafting.validateCatalog(List.of(new Crafting.Recipe(201,"Big",Map.of(3,1),165,Integer.MAX_VALUE))));

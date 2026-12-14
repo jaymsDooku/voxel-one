@@ -28,14 +28,14 @@ enum MaterialTile {
         return switch (type) {
             case Blocks.DIRT -> DIRT.ordinal();
             case Blocks.GRASS -> GRASS.ordinal();
-            case Blocks.STONE -> STONE.ordinal();
-            case Blocks.SAND -> SAND.ordinal();
-            case Blocks.SNOW -> SNOW.ordinal();
+            case Blocks.STONE, Blocks.GRANITE, Blocks.SHALE, Blocks.LIMESTONE -> STONE.ordinal();
+            case Blocks.SAND, Blocks.GRAVEL -> SAND.ordinal();
+            case Blocks.SNOW, Blocks.FIRN -> SNOW.ordinal();
             case Blocks.WOOD -> WOOD.ordinal();
-            case Blocks.LEAVES -> LEAVES.ordinal();
+            case Blocks.LEAVES, Blocks.PINE_NEEDLES -> LEAVES.ordinal();
             case Blocks.PLANKS -> PLANKS.ordinal();
             case Blocks.BRICKS -> BRICKS.ordinal();
-            case Blocks.GLASS -> GLASS.ordinal();
+            case Blocks.GLASS, Blocks.ICE -> GLASS.ordinal();
             case Blocks.LED -> LED.ordinal();
             // Road markings are separate geometry over the asphalt surface.
             case Blocks.ASPHALT, Blocks.ROAD_LINE_X, Blocks.ROAD_LINE_Z -> ASPHALT.ordinal();
