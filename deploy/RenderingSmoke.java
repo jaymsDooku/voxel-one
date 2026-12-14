@@ -154,7 +154,12 @@ public class RenderingSmoke {
 
     static void probeChecks(World world,Chunk chunk,RenderPipeline rendering,VoxelModelRenderer models,Vector3f eye,Path output)throws Exception{
         var probe=(ReflectionProbes)field(rendering,"probes");var testEye=new Vector3f(11.5f,75,9.5f);
-        probe.invalidate();for(int i=0;i<6;i++)rendering.renderShadows(world,models,testEye);require(probe.ready(),"Lit reflection probe completes");clean("Initial lit capture");
+        probe.invalidate();
+        for (int face = 0; face < 6; face++) {
+            rendering.renderShadows(world, models, testEye);
+            require(probe.ready() == (face == 5), "Reflection readiness after face " + face);
+        }
+        clean("Initial lit capture");
         var shader=(ShaderProgram)field(probe,"voxel");int id=(int)field(shader,"programId");
         for(String uniform:new String[]{"uHasIrradiance","uShadowEnabled","uTransportReady","uClusterReady"})require(glGetUniformi(id,glGetUniformLocation(id,uniform))==1,"Probe lighting enabled: "+uniform);
         require(glGetUniformi(id,glGetUniformLocation(id,"uProbeReady"))==0,"Probe capture does not sample itself");

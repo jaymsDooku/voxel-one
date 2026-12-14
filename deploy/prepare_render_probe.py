@@ -41,7 +41,8 @@ for name,methods in {
   s=s.replace('org.lwjgl.opengl.GL31.glDrawElementsInstanced(\n                GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, positions.length / 3);','dev.jayms.render.RenderPassProbe.nativeDraw("instanced.count"+indexCount,()->org.lwjgl.opengl.GL31.glDrawElementsInstanced(GL_TRIANGLES,indexCount,GL_UNSIGNED_INT,0L,positions.length/3));')
  if name.endswith('ReflectionProbes.java'):
   s=s.replace('        if(pipelineWarmed)return;','        if(pipelineWarmed)return;RenderPassProbe.arm("warm");')
-  s=s.replace('        for(var entry:world.getLoadedChunks().entrySet()){','        RenderPassProbe.arm("capture");for(var entry:world.getLoadedChunks().entrySet()){')
+  capture = 'chunks.draw(world, frustum, voxel,' if a.phase == 'after' else 'for(var entry:world.getLoadedChunks().entrySet()){'
+  s=s.replace(capture, 'RenderPassProbe.arm("capture");' + capture, 1)
  if name.endswith('Main.java'):
   s=s.replace('        for (var entry : world.getLoadedChunks().entrySet()) {','        try(var drawPass=new dev.jayms.render.RenderPassProbe("world.chunks")){for (var entry : world.getLoadedChunks().entrySet()) {',1)
   s=s.replace('        modelRenderer.render(world, frustum, shader);','        }try(var modelPass=new dev.jayms.render.RenderPassProbe("world.models")){modelRenderer.render(world, frustum, shader);',1)
