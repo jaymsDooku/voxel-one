@@ -156,6 +156,42 @@ public class StreamingUploadSmoke {
         Files.writeString(out.resolve("full-volume-result.txt"),"Playtest: PASS. Full96x128x96 volume, refined="+refined+"; three prewarmed generations including buffer-prefix GI, initial8MiB/8ms and normal4MiB/1ms test pump caps;64KiB maximum transfer units. Exact roots/irradiance; all half-float radiance mips, distance and probes read back; zero new store allocations;in-flight edit cancellation/restart readback;pixel path="+(direct?"direct client memory":"fenced mapped PBO")+";64 preallocated staging buffers (16MiB) cleaned up. Pump p50="+times.get(times.size()/2)/1e6+" ms; p99="+times.get(Math.min(times.size()-1,(int)Math.ceil(times.size()*.99)-1))/1e6+" ms; worst="+times.get(times.size()-1)/1e6+" ms; maximum pump bytes="+maximum+"; initial maximum bytes="+initialMaximum+"; initial worst ms="+initialTimes.stream().mapToLong(Long::longValue).max().orElse(0)/1e6+"; total bytes="+total+". Isolated GL integration, not game frame timing.\n");
     }
     static void set(Object object,String name,Object value)throws Exception{var f=object.getClass().getDeclaredField(name);f.setAccessible(true);f.set(object,value);}
+    /** A third publication needs the first atlas back from the two-generation pool. */
+    static void skyPublication() throws Exception {
+        try (var world = new World(42); var renderer = new RenderPipeline()) {
+            var pump = RenderPipeline.class.getDeclaredMethod(
+                    "pumpSky", World.class, float.class, float.class, long.class, int.class);
+            var active = RenderPipeline.class.getDeclaredField("activeSky");
+            var roots = RenderPipeline.class.getDeclaredField("fineRoots");
+            pump.setAccessible(true);
+            active.setAccessible(true);
+            roots.setAccessible(true);
+
+            int[] textures = new int[3];
+            for (int i = 0; i < textures.length; i++) {
+                world.addChunk(new ChunkPos(i, 4, 0), new Chunk());
+                try (var scheduler = new SkyVisibilityScheduler()) {
+                    var prepared = sky(scheduler, world);
+                    set(renderer, "desiredSky", prepared);
+                    long end = System.nanoTime() + 5_000_000_000L;
+                    while (active.get(renderer) != prepared && System.nanoTime() < end) {
+                        int sent = (int) pump.invoke(renderer, world, 0f, 0f,
+                                System.nanoTime() + 1_000_000L, 4096);
+                        check(sent <= 4096, "Sky publication stays within its byte budget");
+                        glFlush();
+                        if (sent == 0) Thread.sleep(1);
+                    }
+                    check(active.get(renderer) == prepared, "Published sky generation " + i);
+                    textures[i] = roots.getInt(renderer);
+                    atlas(textures[i], 0, prepared.data.data);
+                }
+            }
+            check(textures[0] != textures[1], "Staging preserves the active sky texture");
+            check(textures[0] == textures[2], "Retired sky texture returns to the pool");
+        }
+        check(glGetError() == GL_NO_ERROR, "Sky publication cleanup");
+    }
+
     static void ownerBudgets()throws Exception{
         try(var world=new World(42);var renderer=new RenderPipeline()){
             renderer.prepareFocus(world,0,0);check(renderer.ownerBudgetNanos==8_000_000L,"Initial owner allowance");
@@ -220,6 +256,7 @@ public class StreamingUploadSmoke {
         try {
             check(glfwInit(),"GLFW init");glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
             handle=glfwCreateWindow(320,240,"Voxel One staged upload integration",0,0);check(handle!=0,"GL 3.3 window");glfwMakeContextCurrent(handle);GL.createCapabilities();glfwSwapInterval(0);
+            skyPublication();
             ownerBudgets();skyDirectory();coverageRebase(false);coverageRebase(true);
             try(var world=new World(42);var scheduler=new SkyVisibilityScheduler()) {
                 world.addChunk(new ChunkPos(0,0,0),new Chunk());
