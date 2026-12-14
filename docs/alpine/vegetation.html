@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Treeline lab · Voxel One</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f5ec;color:#173d38;font:16px/1.45 system-ui}main{max-width:850px;margin:auto;padding:clamp(12px,4vw,34px)}h1,h2,p{margin:0 0 10px}h1{font: bold clamp(29px,5vw,44px) Georgia}h2{font-size:19px}small{font:bold 12px monospace;letter-spacing:.09em}section{background:white;border:1px solid #d7dfd6;border-radius:15px;padding:16px;margin-top:16px}button,select{color:inherit;background:white;border:1px solid #92ada4;padding:8px;font:inherit;border-radius:8px;cursor:pointer}button:hover,button[aria-pressed=true]{background:#164b43;color:white}input{accent-color:#166458;max-width:100%;vertical-align:middle}label{display:inline-block;margin:4px 12px 4px 0}#chart button,.head{display:grid;grid-template-columns:1fr 62px 1fr;align-items:center;width:100%;font:600 14px monospace;text-align:center;gap:5px;padding:6px 0;border:0}.head{font:700 14px system-ui;margin:12px 0 5px}.bar{display:flex;align-items:center;gap:5px}.bar:first-child{flex-direction:row-reverse}i{background:#d99631;height:13px;border-radius:3px}.bar:last-child i{background:#55aba6}#details{margin:10px 0 0;font-size:15px}#sample{background:#e6f1e9;padding:14px;border-radius:9px;margin-top:10px}output{font-weight:bold}#chart button{margin:1px 0}p:last-child{margin-bottom:0}@media(max-width:480px){section{padding:10px}.head,#chart button{font-size:12px;grid-template-columns:1fr 48px 1fr}body{font-size:15px}}
+</style>
+<main><small>VOXEL ONE &nbsp; / &nbsp; 07 &nbsp; · &nbsp; V4 &nbsp; · &nbsp; SEED 748291</small>
+<h1>Where does the forest end?</h1>
+<p>Choose a height band. Each bar shows the share of sampled sites with trunks on that face. Longer bars mean denser forest.</p>
+<section><label>Placement chance × <output id="factor"></output> <input aria-label="Placement chance multiplier" id="scale" type="range" min="0" max="100" step="5" value="100"></label>
+<button id="reset">Reset to V4</button>
+<div class="head"><span>☀ Sunward (+Z)</span><span>Y</span><span>Shaded (−Z)</span></div>
+<div id="chart"></div><div id="details" aria-live="polite"></div></section>
+<section><h2>Inspect a candidate</h2>
+<select aria-label="Slope face" id="face"><option>Sunward</option><option>Shaded</option></select>
+<button id="prev" aria-label="Previous candidate">←</button> <button id="next" aria-label="Next candidate">→</button>
+<button id="pair">Compare Y=80</button>
+<div id="sample" aria-live="polite"></div></section>
+<p style="margin-top:12px">At 1×, every outcome was checked against V4 wood blocks. Lower settings reuse the same rolls with a smaller chance. The chart covers Y=20–119 and excludes sites with |dz| &lt; 0.1. Both bars use a 0–100% scale.</p></main>
+<script>
+const rows=/*DATA*/;
+const $=s=>document.getElementById(s), bands=[];
+let height=70, index=0, second=false;
+for(let h=110;h>=20;h-=10){
+ const sides=[-1,1].map(d=>rows.filter(r=>r[2]>=h&&r[2]<h+10&&d*r[3]>=.1));
+ bands.push({h,sides});
+}
+function draw(){
+ const k=+$('scale').value/100, grown=r=>!r[10]&&r[9]<=r[8]*k;
+ $('factor').textContent=k.toFixed(2);
+ for(const {h,sides} of bands){
+  let btn=$('b'+h);
+  if(!btn){btn=document.createElement('button');btn.id='b'+h;btn.onclick=()=>{height=h;index=0;draw()};$('chart').append(btn)}
+  const notes=[],bars=sides.map((s,i)=>{
+   const n=s.filter(grown).length, pct=100*n/s.length;
+   const line=s.reduce((v,r)=>v+r[7],0)/s.length;
+   notes.push('<b>'+(i?'Shaded':'Sunward')+'</b> · '+n+' of '+s.length+' trunks · mean treeline Y='+line.toFixed(1));
+   return '<span class="bar"><i style="width:'+pct*.61+'%"></i>'+pct.toFixed(1)+'%</span>'
+  });
+  btn.innerHTML=bars[0]+'<span>'+h+'–'+(h+9)+'</span>'+bars[1];
+  btn.setAttribute('aria-pressed',String(h===height));
+  if(h!==height)continue;
+  $('details').innerHTML=notes.join('<br>');
+  const group=sides[$('face').selectedIndex];
+  index=(index+group.length)%group.length;
+  const r=group[index], [x,z,y,dz,sun,m,s,line,p,roll,reason,wood]=r;
+  $('sample').innerHTML='<b>X '+x+' · Z '+z+' · Y '+y+'</b> &nbsp; ('+(index+1)+'/'+group.length+')<br>Sunlight '+sun.toFixed(2)+' · Moisture '+m.toFixed(2)+' · Slope '+s.toFixed(2)+' · Treeline '+line.toFixed(1)+'<br>'+(reason?'Excluded · '+reason:'Roll '+roll.toFixed(4)+' vs chance '+(p*k).toFixed(4))+'<br><b>'+(grown(r)?'Trunk':'No trunk')+'</b> · V4 originally '+(wood?'grew a tree':'left this site open');
+ }
+}
+$('prev').onclick=()=>{index--;draw()};$('next').onclick=()=>{index++;draw()};
+$('face').onchange=()=>{index=0;draw()};$('scale').oninput=draw;
+$('pair').onclick=()=>{height=80;$('face').selectedIndex=0;index=bands.find(b=>b.h===80).sides[0].findIndex(r=>r[0]===(second?231:-544)&&r[2]===80);second=!second;draw()};
+$('reset').onclick=()=>{$('scale').value=100;height=70;index=0;second=false;$('face').selectedIndex=0;draw()};
+draw();
+</script></html>

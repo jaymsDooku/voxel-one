@@ -6,7 +6,7 @@ How can we make a climb from the valley floor to a summit feel alpine? Start wit
 
 ## Roadmap
 
-Lessons 01 through 06 are available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
+Lessons 01 through 07 are available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
 
 | Lesson | Learn | Experiment and compare |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ Lessons 01 through 06 are available. The remaining rows describe experiments. Ea
 | 04 | [Slope and curvature](04-slope-curvature.md) | Distinguish cliffs, scree, crests and hollows on one mountainside. |
 | 05 | [Climate simulation](05-climate-snowline.md) | Compare elevation and temperature rules for alpine zones and snowlines. |
 | 06 | [Erosion and drainage](06-erosion-drainage.md) | Follow runoff through valleys, streams and waterfalls. |
-| 07 | Vegetation distribution | Compare pine density and treelines on opposing slopes. |
+| 07 | [Vegetation distribution](07-vegetation.md) | Compare tree density and treelines on opposing slopes. |
 | 08 | Snow accumulation | Compare wind-scoured ridges, sheltered snowfields and glaciers. |
 | 09 | Materials and rendering | Compare rock, meadow and snow transitions up close and at distance. |
 | 10 | Optimisation and determinism | Measure generation cost, check seams and repeat samples in different orders. |
@@ -108,3 +108,19 @@ echo "$out/drainage.html"
 ```
 
 Open the printed HTML file. Java checks both drainage graphs for invalid links, cycles and unaccounted rainfall. The browser checks endpoint totals and lets you inspect each route. Use the arrow keys on the map to move the source or the step slider to follow its path.
+
+## Build the vegetation lab
+
+[Lesson 07](07-vegetation.md) samples the V4 release commit. With Bash and JDK 17+, start at the repository root. Fetch master first if the specified revision is missing.
+
+```bash
+git fetch origin master
+out=$(mktemp -d)
+git archive 304df788c60579e182687a111574e2cc0b358f07 voxel-core/src/main/java/dev/jayms/net | tar -x -C "$out"
+cd docs/alpine
+javac -d "$out" "$out"/voxel-core/src/main/java/dev/jayms/net/{Blocks,LongLruCache,Geography,Terrain,Alpine*}.java VegetationLab.java
+java -cp "$out" VegetationLab "$out/vegetation.html"
+echo "$out/vegetation.html"
+```
+
+Expect 1,124 trunks among 9,216 candidates. Open the printed HTML file. The default view uses the checked V4 outcomes. Smaller multipliers simulate a change to placement probability.
