@@ -1,145 +1,284 @@
 package dev.jayms;
 
+import static dev.jayms.MeshData.SURFACE_FLOATS;
+import static dev.jayms.MeshData.VERTEX_FLOATS;
+
+import dev.jayms.net.Blocks;
+import dev.jayms.net.WorldVoxels;
+import dev.jayms.net.model.ModelMesher;
+import dev.jayms.render.MaterialTextures;
+
+import java.io.IOException;
 import java.util.Arrays;
+import java.util.concurrent.CancellationException;
 
+/** Builds indexed quads for a cubic chunk, preserving the order of fractional and full faces. */
 public final class MeshDataGenerator {
+    private static final int SIDE = Chunk.WIDTH;
+    private static final int CELLS_PER_BLOCK = 16;
+    private static final int MAX_PARTIAL_QUADS =
+            6 * CELLS_PER_BLOCK * CELLS_PER_BLOCK * CELLS_PER_BLOCK;
+    private static final int QUAD_VERTICES = 4;
+    private static final int[] FACE_INDICES = {0, 1, 2, 2, 3, 0};
+    private static final Face[] FACES = Face.values();
+    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
-    private static final int[] FACE_INDICES = {
-        0, 1, 2,
-        2, 3, 0
-    };
-
-    private static final class Scratch {final FloatBuilder vertices=new FloatBuilder();final IntBuilder indices=new IntBuilder();final int[] mask=new int[256];}
-    private static final ThreadLocal<Scratch> SCRATCH=ThreadLocal.withInitial(Scratch::new);
     public static MeshData generate(Chunk chunk) {
-        Scratch scratch=SCRATCH.get();FloatBuilder vertices=scratch.vertices;IntBuilder indices=scratch.indices;
-        vertices.reset();indices.reset();
-
-        int vertexCount = 0;
-        // Fractional geometry keeps its exact sparse surface. Full cells merge by raw value,
-        // so RGB LEDs, material boundaries and chunk-neighbour visibility stay intact.
-        for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++)
-            if (chunk.getBlock(x,y,z) == dev.jayms.net.Blocks.PARTIAL)
-                vertexCount = addPartial(vertices, indices, chunk, x,y,z,vertexCount);
-        for (Face face : Face.values()) {
-            int axis = face.dx()!=0 ? 0 : face.dy()!=0 ? 1 : 2;
-            int u = (axis+1)%3, w = (axis+2)%3;
-            int[] mask = scratch.mask;
-            for (int slice=0; slice<16; slice++) {
-                if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-                Arrays.fill(mask,0);
-                for (int j=0;j<16;j++) for (int i=0;i<16;i++) {
-                    int px=axis==0?slice:u==0?i:j,py=axis==1?slice:u==1?i:j,pz=axis==2?slice:u==2?i:j;
-                    int type=chunk.getBlock(px,py,pz);
-                    if (type==0 || type==dev.jayms.net.Blocks.PARTIAL || dev.jayms.net.Blocks.isModel(type)) continue;
-                    int n=chunk.neighbor(px+face.dx(),py+face.dy(),pz+face.dz());
-                    // Water needs the opaque floor and walls behind its refracted surface.
-                    boolean submerged = n==dev.jayms.net.Blocks.WATER && type!=dev.jayms.net.Blocks.WATER;
-                    if (n!=0 && n!=dev.jayms.net.Blocks.PARTIAL && !dev.jayms.net.Blocks.isModel(n) && !submerged) continue;
-                    mask[i+j*16]=chunk.value(px*16,py*16,pz*16);
-                }
-                for (int j=0;j<16;j++) for (int i=0;i<16;) {
-                    int raw=mask[i+j*16]; if(raw==0) { i++; continue; }
-                    int width=1, height=1;
-                    while(i+width<16 && mask[i+width+j*16]==raw)width++;
-                    rows: while(j+height<16) {
-                        for(int k=0;k<width;k++)if(mask[i+k+(j+height)*16]!=raw)break rows;
-                        height++;
-                    }
-                    float[] origin=new float[3], scale={1,1,1};
-                    origin[axis]=slice; origin[u]=i; origin[w]=j; scale[u]=width; scale[w]=height;
-                    int type=dev.jayms.net.WorldVoxels.decode(raw);
-                    float[] color=dev.jayms.net.Blocks.color(type==1 && face.dy()<1?2:type);
-                    for(int vtx=0;vtx<4;vtx++) {
-                        for(int d=0;d<3;d++)vertices.add(origin[d]+face.vertices()[vtx*3+d]*scale[d]);
-                        vertices.add((float)face.dx());vertices.add((float)face.dy());vertices.add((float)face.dz());
-                        for(float component:color)vertices.add(component);
-                    }
-                    for(int idx:FACE_INDICES)indices.add(vertexCount+idx);
-                    vertexCount+=4;
-                    for(int y=0;y<height;y++)for(int x=0;x<width;x++)mask[i+x+(j+y)*16]=0;
-                    i+=width;
-                }
+        Scratch out = SCRATCH.get();
+        out.reset();
+        if (chunk.hasFractional()) appendFractionalBlocks(chunk, out);
+        for (Face face : FACES) {
+            int axis = face.dx() != 0 ? 0 : face.dy() != 0 ? 1 : 2;
+            for (int slice = 0; slice < SIDE; slice++) {
+                if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+                fillMask(chunk, face, axis, slice, out.mask);
+                mergeFaces(out, face, axis, slice);
             }
         }
-
-        float[] v = toFloatArray(vertices);
-        float[] surface = new float[v.length / 9 * 3];
-        for (int base = 0; base < v.length; base += 36) {
-            float cx = 0, cy = 0, cz = 0;
-            for (int j = 0; j < 4; j++) {
-                cx += v[base + j * 9];
-                cy += v[base + j * 9 + 1];
-                cz += v[base + j * 9 + 2];
-            }
-            int fx = (int) Math.floor((cx / 4 - v[base + 3] * .001f) * 16),
-                    fy = (int) Math.floor((cy / 4 - v[base + 4] * .001f) * 16),
-                    fz = (int) Math.floor((cz / 4 - v[base + 5] * .001f) * 16);
-            int raw = chunk.value(fx, fy, fz), type = dev.jayms.net.WorldVoxels.decode(raw);
-            for (int j = 0; j < 4; j++) {
-                int i = base + j * 9;
-                if (type == dev.jayms.net.Blocks.LED) {
-                    int c = dev.jayms.net.WorldVoxels.lightColor(raw);
-                    v[i + 6] = (c >> 16 & 255) / 255f;
-                    v[i + 7] = (c >> 8 & 255) / 255f;
-                    v[i + 8] = (c & 255) / 255f;
-                }
-                surface[i / 3] = type == dev.jayms.net.Blocks.LED ? 4 : 0;
-                surface[i / 3 + 1] =
-                        type == dev.jayms.net.Blocks.GLASS
-                                ? .12f
-                                : type == dev.jayms.net.Blocks.LED ? .25f : .85f;
-                surface[i / 3 + 2] =
-                        type == dev.jayms.net.Blocks.WATER ? -2 : dev.jayms.render.MaterialTextures.layer(
-                                type == 1 && v[i + 4] < 1 ? 2 : type);
-            }
-        }
-        return new MeshData(v, toIntArray(indices), surface);
+        float[] vertices = out.vertices.array();
+        return new MeshData(vertices, out.indices.array(), buildSurface(chunk, vertices));
     }
 
-    private static int addPartial(
-            FloatBuilder vertices,
-            IntBuilder indices,
-            Chunk chunk,
-            int bx,
-            int by,
-            int bz,
-            int count) {
+    // Each slice uses the two remaining axes in cyclic order: X -> YZ, Y -> ZX, Z -> XY.
+    private static void fillMask(Chunk chunk, Face face, int axis, int slice, int[] mask) {
+        for (int row = 0; row < SIDE; row++) {
+            for (int col = 0; col < SIDE; col++) {
+                mask[row * SIDE + col] =
+                        switch (axis) {
+                            case 0 -> visibleValue(chunk, face, slice, col, row);
+                            case 1 -> visibleValue(chunk, face, row, slice, col);
+                            case 2 -> visibleValue(chunk, face, col, row, slice);
+                            default -> throw new IllegalArgumentException("Unknown face axis");
+                        };
+            }
+        }
+    }
+
+    private static boolean isFullBlock(int type) {
+        return type != Blocks.AIR && type != Blocks.PARTIAL && !Blocks.isModel(type);
+    }
+
+    private static int visibleValue(Chunk chunk, Face face, int x, int y, int z) {
+        int type = chunk.getBlock(x, y, z);
+        if (!isFullBlock(type)) return 0;
+        int neighbor = chunk.neighbor(x + face.dx(), y + face.dy(), z + face.dz());
+        // Water needs the opaque floor and walls behind its refracted surface.
+        boolean submerged = neighbor == Blocks.WATER && type != Blocks.WATER;
+        if (isFullBlock(neighbor) && !submerged) return 0;
+        // Compare encoded values so adjacent LEDs of different colours never merge.
+        return chunk.value(x * CELLS_PER_BLOCK, y * CELLS_PER_BLOCK, z * CELLS_PER_BLOCK);
+    }
+
+    private static void mergeFaces(Scratch out, Face face, int axis, int slice) {
+        int[] mask = out.mask;
+        int horizontal = (axis + 1) % 3;
+        int vertical = (axis + 2) % 3;
+        out.origin[axis] = slice;
+        out.scale[axis] = 1;
+        for (int row = 0; row < SIDE; row++) {
+            for (int col = 0; col < SIDE; ) {
+                int start = row * SIDE + col;
+                int raw = mask[start];
+                if (raw == 0) {
+                    col++;
+                    continue;
+                }
+                int width = 1;
+                while (col + width < SIDE && mask[start + width] == raw) width++;
+                int height = 1;
+                while (row + height < SIDE && matchesRow(mask, start + height * SIDE, width, raw))
+                    height++;
+
+                out.origin[horizontal] = col;
+                out.origin[vertical] = row;
+                out.scale[horizontal] = width;
+                out.scale[vertical] = height;
+                appendQuad(out, face, WorldVoxels.decode(raw));
+
+                // The current row is consumed by advancing col. Only later rows need clearing.
+                for (int dy = 1; dy < height; dy++) {
+                    int offset = start + dy * SIDE;
+                    Arrays.fill(mask, offset, offset + width, 0);
+                }
+                col += width;
+            }
+        }
+    }
+
+    private static boolean matchesRow(int[] mask, int start, int width, int value) {
+        for (int i = 0; i < width; i++) {
+            if (mask[start + i] != value) return false;
+        }
+        return true;
+    }
+
+    private static int faceMaterial(int type, float normalY) {
+        return type == Blocks.GRASS && normalY < 1 ? Blocks.DIRT : type;
+    }
+
+    private static void appendQuad(Scratch out, Face face, int type) {
+        int first = out.vertexCount();
+        float[] color = Blocks.color(faceMaterial(type, face.dy()));
+        float[] corners = face.vertices();
+        for (int vertex = 0; vertex < QUAD_VERTICES; vertex++) {
+            for (int axis = 0; axis < 3; axis++) {
+                out.vertices.add(out.origin[axis] + corners[vertex * 3 + axis] * out.scale[axis]);
+            }
+            out.vertices.add(face.dx());
+            out.vertices.add(face.dy());
+            out.vertices.add(face.dz());
+            for (float component : color) out.vertices.add(component);
+        }
+        for (int index : FACE_INDICES) out.indices.add(first + index);
+    }
+
+    private static void appendFractionalBlocks(Chunk chunk, Scratch out) {
+        for (int y = 0; y < SIDE; y++) {
+            for (int z = 0; z < SIDE; z++) {
+                for (int x = 0; x < SIDE; x++) {
+                    if (chunk.getBlock(x, y, z) == Blocks.PARTIAL) {
+                        appendPartial(out, chunk, x, y, z);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void appendPartial(Scratch out, Chunk chunk, int bx, int by, int bz) {
+        int first = out.vertexCount();
+        int cellX = bx * CELLS_PER_BLOCK;
+        int cellY = by * CELLS_PER_BLOCK;
+        int cellZ = bz * CELLS_PER_BLOCK;
         try {
             var geometry =
-                    dev.jayms.net.model.ModelMesher.mesh(
-                            16,
+                    ModelMesher.mesh(
+                            CELLS_PER_BLOCK,
                             (x, y, z) ->
-                                    dev.jayms.net.WorldVoxels.surfaceColor(
-                                            chunk.value(bx * 16 + x, by * 16 + y, bz * 16 + z)),
-                            24576);
-            float[] v = geometry.vertices();
-            for (int i = 0; i < v.length; i += 9) {
-                vertices.add(v[i] + bx);
-                vertices.add(v[i + 1] + by);
-                vertices.add(v[i + 2] + bz);
-                for (int j = 3; j < 9; j++) vertices.add(v[i + j]);
+                                    WorldVoxels.surfaceColor(
+                                            chunk.value(cellX + x, cellY + y, cellZ + z)),
+                            MAX_PARTIAL_QUADS);
+            float[] vertices = geometry.vertices();
+            for (int i = 0; i < vertices.length; i += VERTEX_FLOATS) {
+                out.vertices.add(vertices[i] + bx);
+                out.vertices.add(vertices[i + 1] + by);
+                out.vertices.add(vertices[i + 2] + bz);
+                for (int j = 3; j < VERTEX_FLOATS; j++) out.vertices.add(vertices[i + j]);
             }
-            for (int index : geometry.indices()) indices.add(count + index);
-            count += v.length / 9;
-        } catch (java.io.IOException e) {
+            for (int index : geometry.indices()) out.indices.add(first + index);
+        } catch (IOException e) {
             throw new IllegalStateException("Fractional surface exceeds mesh budget", e);
         }
-        return count;
     }
 
-    private static float[] toFloatArray(FloatBuilder values) {return values.array();}
-    private static int[] toIntArray(IntBuilder values) {return values.array();}
-    private static final class FloatBuilder {
-        private float[] data=new float[1024];private int count;
-        void reset(){count=0;if(data.length>262144)data=new float[1024];}
-        void add(float value){if(count==6_000_000)throw new IllegalStateException("Chunk mesh exceeds bounded vertex budget");if(count==data.length)data=Arrays.copyOf(data,Math.min(6_000_000,data.length*2));data[count++]=value;}
-        float[] array(){return Arrays.copyOf(data,count);}
+    // Sample just inside the face so a point on the boundary selects the emitting block.
+    private static int sampleCell(float[] vertices, int base, int axis) {
+        float sum = 0;
+        for (int j = 0; j < QUAD_VERTICES; j++) sum += vertices[base + j * VERTEX_FLOATS + axis];
+        float normal = vertices[base + 3 + axis];
+        return (int) Math.floor((sum / QUAD_VERTICES - normal * .001f) * CELLS_PER_BLOCK);
     }
+
+    private static float[] buildSurface(Chunk chunk, float[] vertices) {
+        float[] surface = new float[vertices.length / VERTEX_FLOATS * SURFACE_FLOATS];
+        int next = 0;
+        for (int base = 0; base < vertices.length; base += QUAD_VERTICES * VERTEX_FLOATS) {
+            int raw =
+                    chunk.value(
+                            sampleCell(vertices, base, 0),
+                            sampleCell(vertices, base, 1),
+                            sampleCell(vertices, base, 2));
+            int type = WorldVoxels.decode(raw);
+            boolean led = type == Blocks.LED;
+            int rgb = led ? WorldVoxels.lightColor(raw) : 0;
+            float roughness =
+                    switch (type) {
+                        case Blocks.GLASS -> .12f;
+                        case Blocks.LED -> .25f;
+                        default -> .85f;
+                    };
+            float layer =
+                    type == Blocks.WATER
+                            ? -2
+                            : MaterialTextures.layer(faceMaterial(type, vertices[base + 4]));
+            for (int j = 0; j < QUAD_VERTICES; j++) {
+                if (led) {
+                    int color = base + j * VERTEX_FLOATS + 6;
+                    vertices[color] = (rgb >> 16 & 255) / 255f;
+                    vertices[color + 1] = (rgb >> 8 & 255) / 255f;
+                    vertices[color + 2] = (rgb & 255) / 255f;
+                }
+                surface[next++] = led ? 4 : 0;
+                surface[next++] = roughness;
+                surface[next++] = layer;
+            }
+        }
+        return surface;
+    }
+
+    // Worker-local buffers never escape. Each MeshData owns trimmed copies.
+    private static final class Scratch {
+        final FloatBuilder vertices = new FloatBuilder();
+        final IntBuilder indices = new IntBuilder();
+        final int[] mask = new int[SIDE * SIDE];
+        final float[] origin = new float[3];
+        final float[] scale = new float[3];
+
+        void reset() {
+            vertices.reset();
+            indices.reset();
+        }
+
+        int vertexCount() {
+            return vertices.count / VERTEX_FLOATS;
+        }
+    }
+
+    private static final int INITIAL_CAPACITY = 1024;
+    private static final int RETAINED_CAPACITY = 262144;
+
+    private static final class FloatBuilder {
+        private static final int MAX_ELEMENTS = 6_000_000;
+        private float[] data = new float[INITIAL_CAPACITY];
+        private int count;
+
+        void reset() {
+            count = 0;
+            if (data.length > RETAINED_CAPACITY) data = new float[INITIAL_CAPACITY];
+        }
+
+        void add(float value) {
+            if (count == MAX_ELEMENTS)
+                throw new IllegalStateException("Chunk mesh exceeds bounded vertex budget");
+            if (count == data.length)
+                data = Arrays.copyOf(data, Math.min(MAX_ELEMENTS, data.length * 2));
+            data[count++] = value;
+        }
+
+        float[] array() {
+            return Arrays.copyOf(data, count);
+        }
+    }
+
     private static final class IntBuilder {
-        private int[] data=new int[1024];private int count;
-        void reset(){count=0;if(data.length>262144)data=new int[1024];}
-        void add(int value){if(count==2_000_000)throw new IllegalStateException("Chunk mesh exceeds bounded index budget");if(count==data.length)data=Arrays.copyOf(data,Math.min(2_000_000,data.length*2));data[count++]=value;}
-        int[] array(){return Arrays.copyOf(data,count);}
+        private static final int MAX_ELEMENTS = 2_000_000;
+        private int[] data = new int[INITIAL_CAPACITY];
+        private int count;
+
+        void reset() {
+            count = 0;
+            if (data.length > RETAINED_CAPACITY) data = new int[INITIAL_CAPACITY];
+        }
+
+        void add(int value) {
+            if (count == MAX_ELEMENTS)
+                throw new IllegalStateException("Chunk mesh exceeds bounded index budget");
+            if (count == data.length)
+                data = Arrays.copyOf(data, Math.min(MAX_ELEMENTS, data.length * 2));
+            data[count++] = value;
+        }
+
+        int[] array() {
+            return Arrays.copyOf(data, count);
+        }
     }
 }
