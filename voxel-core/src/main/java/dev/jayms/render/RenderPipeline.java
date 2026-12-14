@@ -309,26 +309,81 @@ public final class RenderPipeline implements AutoCloseable {
         }finally{dev.jayms.OwnerTrace.end(trace,0);}
     }
     private boolean pendingRootBuffer(){return separateRootBuffer&&desiredVolume!=null&&desiredVolume.fine.length<=1_048_576;}
-    /** Independent sky lane shares time, bytes, scratch and two prewarmed atlas generations.
-     * A valid atlas finishes through disjoint churn; one local coverage upgrade may rebase it. */
-    private int pumpSky(World world,float x,float z,long deadline,int bytes){
-        if(skyLightingUpload!=null&&!skyLightingUpload.valid(world)){skyLightingUpload.close();skyLightingUpload=null;}
-        if(skyLightingUpload==null&&desiredSky!=null&&desiredSky.data!=worldSky&&desiredSky.valid(world)&&lightingStores.available(false)){
-            skyLightingUpload=new SceneLightingUpload(world,null,desiredSky,false,lightingStores);skyUploadStarted=System.nanoTime();skyUploadRetargeted=false;
+    /** Independent sky transfers share the main upload's time, byte budget and atlas pool. */
+    private int pumpSky(World world, float x, float z, long deadline, int bytes) {
+        if (skyLightingUpload != null && !skyLightingUpload.valid(world)) closeSkyUpload();
+        if (skyLightingUpload == null) {
+            if (desiredSky == null
+                    || desiredSky.data == worldSky
+                    || !desiredSky.valid(world)
+                    || !lightingStores.available(false)) return 0;
+            skyLightingUpload =
+                    new SceneLightingUpload(world, null, desiredSky, false, lightingStores);
+            skyUploadStarted = System.nanoTime();
+            skyUploadRetargeted = false;
         }
-        if(skyLightingUpload==null)return 0;
-        boolean wouldLose=skyLightingUpload.ready()&&activeSky!=null&&activeSky.valid(world)&&SkyCoverage.losesCoverage(worldSky,skyLightingUpload.sky.data,x,z);
-        if((!skyLightingUpload.ready()||wouldLose)&&desiredSky!=null&&desiredSky.valid(world)&&SkyCoverage.shouldRetarget(skyLightingUpload.sky.data,desiredSky.data,x,z,motionX,motionZ,skyUploadRetargeted)){
-            skyLightingUpload.refreshSky(world,desiredSky,true);skyUploadRetargeted=true;skyUploadPreemptions++;
-        }else if(wouldLose){skyLightingUpload.close();skyLightingUpload=null;skyUploadPreemptions++;return 0;}
-        skyLightingUpload.refreshSky(world,desiredSky);int sent=skyLightingUpload.pump(deadline,bytes,64*1024);
-        if(skyLightingUpload.ready()&&skyLightingUpload.valid(world)&&skyLightingUpload.skyCurrent(world)
-                &&!(activeSky!=null&&activeSky.valid(world)&&SkyCoverage.losesCoverage(worldSky,skyLightingUpload.sky.data,x,z))){
-            var data=skyLightingUpload.take();lightingStores.releaseTexture(fineRoots);fineRoots=data.atlas();worldSky=skyLightingUpload.sky.data;activeSky=skyLightingUpload.sky;skyBufferOffset=skyLightingUpload.offset;
-            probes.invalidate();skyLightingUpload.close();skyLightingUpload=null;
+
+        if (!prepareSkyTransfer(world, x, z)) return 0;
+        int sent = skyLightingUpload.pump(deadline, bytes);
+        // Pumping can finish a transfer in this frame. Check coverage again before publication.
+        if (skyLightingUpload.ready()
+                && skyLightingUpload.valid(world)
+                && skyLightingUpload.skyCurrent(world)
+                && !wouldLoseSky(world, x, z)) {
+            activateAtlas(skyLightingUpload, skyLightingUpload.take().atlas());
+            probes.invalidate();
+            closeSkyUpload();
         }
         return sent;
     }
+
+    private boolean prepareSkyTransfer(World world, float x, float z) {
+        boolean ready = skyLightingUpload.ready();
+        boolean wouldLose = ready && wouldLoseSky(world, x, z);
+        // Allow one local upgrade, but let a usable atlas finish despite unrelated updates.
+        if ((!ready || wouldLose)
+                && desiredSky != null
+                && desiredSky.valid(world)
+                && SkyCoverage.shouldRetarget(
+                        skyLightingUpload.sky.data,
+                        desiredSky.data,
+                        x,
+                        z,
+                        motionX,
+                        motionZ,
+                        skyUploadRetargeted)) {
+            skyLightingUpload.refreshSky(world, desiredSky, true);
+            skyUploadRetargeted = true;
+            skyUploadPreemptions++;
+        } else if (wouldLose) {
+            closeSkyUpload();
+            skyUploadPreemptions++;
+            return false;
+        } else {
+            skyLightingUpload.refreshSky(world, desiredSky);
+        }
+        return true;
+    }
+
+    private boolean wouldLoseSky(World world, float x, float z) {
+        return activeSky != null
+                && activeSky.valid(world)
+                && SkyCoverage.losesCoverage(worldSky, skyLightingUpload.sky.data, x, z);
+    }
+
+    private void activateAtlas(SceneLightingUpload upload, int atlas) {
+        lightingStores.releaseTexture(fineRoots);
+        fineRoots = atlas;
+        activeSky = upload.sky;
+        worldSky = activeSky == null ? null : activeSky.data;
+        skyBufferOffset = upload.offset;
+    }
+
+    private void closeSkyUpload() {
+        skyLightingUpload.close();
+        skyLightingUpload = null;
+    }
+
     private void pumpLighting(World world, float x, float z, long deadline) {
         int trace = OwnerTrace.begin("lighting.update");
         try {
@@ -340,8 +395,7 @@ public final class RenderPipeline implements AutoCloseable {
             if (independentSky) {
                 shareLightingBudget(world, x, z, deadline, byteBudget);
             } else if (skyLightingUpload != null) {
-                skyLightingUpload.close();
-                skyLightingUpload = null;
+                closeSkyUpload();
             }
             // Main lighting can use any time and bytes left after sky, even if it went first.
             if (System.nanoTime() < deadline) pumpMainLighting(world, x, z, deadline, byteBudget);
@@ -437,13 +491,7 @@ public final class RenderPipeline implements AutoCloseable {
 
     private void activateMainUpload() {
         var resources = lightingUpload.take();
-        if (!lightingUpload.separateRoots) {
-            lightingStores.releaseTexture(fineRoots);
-            fineRoots = resources.atlas();
-            activeSky = lightingUpload.sky;
-            worldSky = activeSky == null ? null : activeSky.data;
-            skyBufferOffset = lightingUpload.offset;
-        }
+        if (!lightingUpload.separateRoots) activateAtlas(lightingUpload, resources.atlas());
         if (lightingUpload.replaceVolume) {
             lightingStores.releaseTexture(irradiance);
             lightingStores.releaseTexture(fineLight);
@@ -916,7 +964,8 @@ public final class RenderPipeline implements AutoCloseable {
     @Override
     public void close() {
         if (lightingUpload != null) closeMainUpload();
-        if(skyLightingUpload!=null){skyLightingUpload.close();skyLightingUpload=null;}activeSky=null;skyVisibility.close();desiredSky=null;desiredVolume=null;volume=null;worldSky=null;desiredVolumeFence=activeVolumeFence=null;lightingBootstrapped=false;initialLightingUpdates=0;initialLightingFrame=false;hasIrradiance=false;activeRootBuffer=false;focusPrepared=false;focusWorld=null;previousFocusTime=lastVolumeLatency=0;
+        if (skyLightingUpload != null) closeSkyUpload();
+        activeSky=null;skyVisibility.close();desiredSky=null;desiredVolume=null;volume=null;worldSky=null;desiredVolumeFence=activeVolumeFence=null;lightingBootstrapped=false;initialLightingUpdates=0;initialLightingFrame=false;hasIrradiance=false;activeRootBuffer=false;focusPrepared=false;focusWorld=null;previousFocusTime=lastVolumeLatency=0;
         lighting.close();
         hiZ.close(); gpuDraw.close(); frameBudget.close(); transport.close(); clusters.close(); particles.close(); probes.close(); water.close();
         if (targets != null) targets.close();
