@@ -483,7 +483,7 @@ public final class RenderPipeline implements AutoCloseable {
     }
 
     private void updateAtmosphere(Matrix4f view, Vector3f camera, boolean isometric) {
-        frameBudget.atmosphereMark(0);
+        frameBudget.atmosphereMark(FrameBudget.TABLE_START);
         atmosphere.view(view, isometric, settings.overviewHaze);
         atmosphere.quality(settings.atmosphereQuality);
         atmosphere.update(camera, sun);
@@ -492,7 +492,7 @@ public final class RenderPipeline implements AutoCloseable {
             probes.invalidate();
             temporal.reset();
         }
-        frameBudget.atmosphereMark(1);
+        frameBudget.atmosphereMark(FrameBudget.TABLE_END);
     }
 
     private void drawSky(
@@ -505,7 +505,7 @@ public final class RenderPipeline implements AutoCloseable {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
-        frameBudget.atmosphereMark(2);
+        frameBudget.atmosphereMark(FrameBudget.SKY_START);
         sky.bind();
         atmosphere.bind(sky);
         Matrix4f jitteredProjection =
@@ -523,7 +523,7 @@ public final class RenderPipeline implements AutoCloseable {
         sky.setFloat("uCloudCoverage", settings.cloudCoverage);
         sky.setFloat("uTime", (float) (System.nanoTime() / 1e9 % 10000));
         draw();
-        frameBudget.atmosphereMark(3);
+        frameBudget.atmosphereMark(FrameBudget.SKY_END);
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_CULL_FACE);
     }
