@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T17:05:48+00:00",
+  "updatedAt": "2026-12-14T17:16:52+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5649,11 +5649,16 @@
           "kind": "image",
           "label": "alpine seasons a79aa37.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-seasons-a79aa37.png"
+        },
+        {
+          "kind": "link",
+          "label": "Linux and Windows terrain QA",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49342962759"
         }
       ],
-      "status": "in_progress",
-      "note": "PR 155 approved at a79aa37 pending CI. Repeat survey found zero dry bank exposures or adjacent water gaps across three seeds. The seasonal comparison uses 65,536 generated columns per snapshot and illustrative shading.",
-      "updatedAt": "2026-12-14T17:05:48+00:00"
+      "status": "complete",
+      "note": "Merged PR 155 after independent review of all 26 additions. All six CI checks passed. Local verification passed 994 tests with one optional skip. Terrain QA includes a 32-seed seam suite, headless LOD image comparisons and timed generation.",
+      "updatedAt": "2026-12-14T17:16:52+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
