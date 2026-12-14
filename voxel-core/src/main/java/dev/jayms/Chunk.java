@@ -66,6 +66,10 @@ public class Chunk implements AutoCloseable {
         return dirty;
     }
 
+    int paletteNeighbor(int x, int y, int z) {
+        return neighbor(x, y, z);
+    }
+
     public int neighbor(int x, int y, int z) {
         if (inside(x, y, z) || world == null) return getBlock(x, y, z);
         int wx = position.chunkX() * 16 + x,

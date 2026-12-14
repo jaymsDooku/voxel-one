@@ -20,6 +20,7 @@ public final class ChunkSnapshot extends Chunk {
         this(world,pos,chunk,sealed,false);
     }
     private ChunkSnapshot(World world,ChunkPos pos,Chunk chunk,boolean sealed,boolean deferred) {
+        terrainVersion = chunk.terrainVersion;
         this.sealed=sealed;root=chunk.snapshot();empty=chunk.isEmpty();fractional=chunk.hasFractional();
         for(Face face:FACES) {
             Chunk adjacent=world.getLoadedChunks().get(new ChunkPos(pos.chunkX()+face.dx(),pos.chunkY()+face.dy(),pos.chunkZ()+face.dz()));
@@ -51,10 +52,14 @@ public final class ChunkSnapshot extends Chunk {
     }
     @Override public int neighbor(int x,int y,int z) {
         if(x>=0&&y>=0&&z>=0&&x<16&&y<16&&z<16)return getBlock(x,y,z);
-        var tree=neighbors.get(new ChunkPos(Math.floorDiv(x,16),Math.floorDiv(y,16),Math.floorDiv(z,16)));
-        int neighbor=tree==null?0:WorldVoxels.decode(tree.uniform(Math.floorMod(x,16)*16,Math.floorMod(y,16)*16,Math.floorMod(z,16)*16,16));
+        int neighbor = paletteNeighbor(x,y,z);
         int own=getBlock(clamp(x,15),clamp(y,15),clamp(z,15));
         return sealed&&opaque(own)&&opaque(neighbor)?0:neighbor;
+    }
+    @Override int paletteNeighbor(int x,int y,int z) {
+        if(x>=0&&y>=0&&z>=0&&x<16&&y<16&&z<16)return getBlock(x,y,z);
+        var tree=neighbors.get(new ChunkPos(Math.floorDiv(x,16),Math.floorDiv(y,16),Math.floorDiv(z,16)));
+        return tree==null?0:WorldVoxels.decode(tree.uniform(Math.floorMod(x,16)*16,Math.floorMod(y,16)*16,Math.floorMod(z,16)*16,16));
     }
     @Override public int value(int x,int y,int z) {
         if(x>=0&&y>=0&&z>=0&&x<256&&y<256&&z<256)return root.get(x,y,z);
