@@ -36,6 +36,8 @@ final class AlpineSurface {
         if (!top && wall == 0 || top && wet == 0 && !lip && !shape.scree()
                 && !(stone && shape.slope() >= .35)) return TerrainCell.full(type);
 
+        // A partly buried boulder retains solid rock and is picked like the surrounding ledge.
+        boolean boulder = top && wet == 0 && shape.scree() && g.noise(x*1.7,z*1.7,2404) > .84;
         int[] columns = new int[16];
         // Interpolate the same world-space relief lattice on either side of a block edge.
         // Anchor displacement to its centre so erosion, terraces and cliff lips survive.
@@ -57,11 +59,31 @@ final class AlpineSurface {
                 if (wet == 0 && (wall & 1<<d) != 0 && g.noise(a+y*.31,b-y*.25,2403) > .53)
                     bottom = 1;
             }
+            if (boulder) {
+                boolean core = u > 0 && u < 3 && v > 0 && v < 3;
+                height = core ? 4 : (u == 0 || u == 3) && (v == 0 || v == 3) ? 2 : 3;
+                int gravel = type | type << 8;
+                columns[u+4*v] = gravel | (height > 2 ? Blocks.GRANITE << 16 : 0)
+                        | (core ? Blocks.GRANITE << 24 : 0);
+                continue;
+            }
             int stack = 0;
             for (int q = bottom; q < height; q++) stack |= type << (q*8);
             columns[u+4*v] = stack;
         }
         return TerrainCell.columns(columns);
+    }
+
+    static TerrainCell crown(long seed) {
+        int[] stacks = new int[16];
+        for (int i = 0; i < 16; i++) {
+            int u = i%4, v = i/4;
+            boolean rim = u == 0 || v == 0 || u == 3 || v == 3;
+            int cut = rim ? (int)(seed >>> (i*3)) & 3 : 0;
+            int full = Blocks.PINE_NEEDLES * 0x01010101;
+            stacks[i] = cut == 3 ? full << 8 : full >>> (8*cut);
+        }
+        return TerrainCell.columns(stacks);
     }
 
     private AlpineSurface() {}

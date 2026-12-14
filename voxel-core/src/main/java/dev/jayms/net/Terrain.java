@@ -110,7 +110,7 @@ public final class Terrain {
         evolution = evolvedVersion(version) ? new AlpineEvolution(geography, years, settings.season(), detailedVersion(version)) : null;
     }
 
-    private long hash(int x, int z, long salt) {
+    long hash(int x, int z, long salt) {
         long n = seed ^ (x * 341873128712L) ^ (z * 132897987541L) ^ salt;
         n = (n ^ (n >>> 30)) * 0xbf58476d1ce4e5b9L;
         n = (n ^ (n >>> 27)) * 0x94d049bb133111ebL;
@@ -121,7 +121,7 @@ public final class Terrain {
         return (hash(x, z, salt) >>> 11) * 0x1.0p-53;
     }
 
-    private double noise(double x, double z, long salt) {
+    double noise(double x, double z, long salt) {
         int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
         double a = x - ix, b = z - iz;
         a = a * a * (3 - 2 * a);
@@ -213,6 +213,8 @@ public final class Terrain {
             var f = fields(x,z);
             if (y > f.snow().ground() && y <= f.height()) return f.snow().cap(y);
             int type = uniformBlock(x,y,z,f);
+            if (type == Blocks.PINE_NEEDLES && value(x,z,3101+y) < .24)
+                return AlpineSurface.crown(hash(x,z,3102+y));
             int depth = f.snow().ground()-y;
             if (depth == 0 || f.shape().cliff() && depth > 0 && depth <= 2) {
                 if (f.stand().density() > 0 && forestBlock(x,y+1,z) == Blocks.WOOD)
@@ -337,7 +339,8 @@ public final class Terrain {
                     continue;
                 var f = fields(u,v);
                 var stand = f.stand();
-                if (value(a,b,307) >= stand.density()) continue;
+                double density = stand.density() * (detailedVersion(version) ? 1.18 : 1);
+                if (value(a,b,307) >= density) continue;
                 int type = stand.voxel(x-u,y-f.height(),z-v);
                 if (type == Blocks.WOOD) return type;
                 if (type != Blocks.AIR) result = type;

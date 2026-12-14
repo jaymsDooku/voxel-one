@@ -104,6 +104,7 @@ public class Main {
 
     private VoxelModelRenderer modelRenderer;
     private DistantTerrainRenderer distant;
+    private final SceneryRenderer scenery = new SceneryRenderer();
     private final DetailedMeshScheduler detailedMeshes=new DetailedMeshScheduler();
     private ModelEditor editor;
     private final EngineEditor engineEditor = new EngineEditor();
@@ -1310,6 +1311,7 @@ public class Main {
                 shader);
         var detailed=world.renderedColumns(location.x,location.z,graphics.transaction.effective().integer(GraphicsProfile.Key.DETAIL));
         rendering.distant(distant, frustum, detailed, shader);
+        var density = AlpineScenery.Density.valueOf(graphics.transaction.effective().get(GraphicsProfile.Key.SCENERY));
         for (var entry : world.getLoadedChunks().entrySet()) {
             ChunkPos p = entry.getKey();
             if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) continue;
@@ -1325,7 +1327,9 @@ public class Main {
                     new Matrix4f().translation(p.chunkX() * 16, p.chunkY() * 16, p.chunkZ() * 16));
             Chunk c = entry.getValue();
             rendering.chunk(c, p);
+            if (!c.scenery().isEmpty()) scenery.submit(c,location.x,location.z,density);
         }
+        scenery.render(shader);
         modelRenderer.render(world, frustum, shader);
         if (jeep != null) jeepModel.render(jeep, shader);
         for (var parked : cheatParked) jeepModel.render(parked, shader);
@@ -1822,6 +1826,7 @@ public class Main {
         cleanup.run(() -> { if (local != null) local.save(); });
         cleanup.run(() -> { if (jeep != null) jeep.save(jeepSave()); });
         cleanup.run(() -> { if (network != null) network.close(); });
+        cleanup.run(scenery::close);
         cleanup.run(() -> { detailedMeshes.close(); });
         cleanup.run(() -> { if (distant != null) distant.close(); });
         cleanup.run(() -> { if (world != null) world.close(); });

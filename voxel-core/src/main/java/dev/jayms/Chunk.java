@@ -1,6 +1,8 @@
 package dev.jayms;
 
 import dev.jayms.net.TerrainCell;
+import dev.jayms.net.AlpineScenery;
+import java.util.List;
 import java.util.Map;
 
 public class Chunk implements AutoCloseable {
@@ -19,6 +21,14 @@ public class Chunk implements AutoCloseable {
             new dev.jayms.net.model.SparseVoxelOctree(256);
     private boolean dirty = true;
     private int fractionalCells;
+    List<AlpineScenery.Instance> scenery = List.of();
+    public List<AlpineScenery.Instance> scenery() { return scenery; }
+
+    private void clearScenery(int x, int y, int z) {
+        if (scenery.isEmpty()) return;
+        scenery = scenery.stream().filter(s -> Math.floorMod(s.x(),16) != x
+                || Math.floorMod(s.z(),16) != z || Math.floorMod(s.y(),16) != y).toList();
+    }
     // Only untouched generated partial blocks get the compact meshing path.
     Map<Integer,TerrainCell> generated = Map.of();
 
@@ -116,6 +126,7 @@ public class Chunk implements AutoCloseable {
             throw new IndexOutOfBoundsException("Block outside chunk: " + x + ", " + y + ", " + z);
         }
 
+        clearScenery(x,y,z);
         int value = dev.jayms.net.WorldVoxels.encode(color);
         int current = blocks.uniform(x * 16, y * 16, z * 16, 16);
         // -1 denotes mixed geometry, never a uniform cell (even for an encoded -1).
@@ -178,6 +189,7 @@ public class Chunk implements AutoCloseable {
             return;
         }
         if (!generated.isEmpty()) generated.remove(index(x,y,z));
+        clearScenery(x,y,z);
         boolean wasFractional=getBlock(x,y,z)==dev.jayms.net.Blocks.PARTIAL;
         int side = 16 >> edit.depth();
         int fx = x * 16 + edit.ix() * side,
