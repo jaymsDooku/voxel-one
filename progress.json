@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T16:22:42+00:00",
+  "updatedAt": "2026-12-14T16:33:35+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5569,6 +5569,15 @@
       "status": "in_progress",
       "note": "Lesson 07 and offline lab published. Checked 9,216 V4 candidate sites, 1,124 trunks and all ten elevation bands. PR 147 awaits independent review.",
       "updatedAt": "2026-12-14T16:22:42+00:00"
+    },
+    {
+      "id": "alpine-lesson-08",
+      "title": "Alpine field guide \u00b7 Snow accumulation",
+      "description": "Comparing V4 snow blocks with an experimental snow budget across a mountain ridge.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Comparing V4 snow blocks with an experimental snow budget across a mountain ridge.",
+      "updatedAt": "2026-12-14T16:33:35+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
