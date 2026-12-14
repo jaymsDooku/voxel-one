@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T16:54:54+00:00",
+  "updatedAt": "2026-12-14T17:05:48+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5633,11 +5633,27 @@
     {
       "id": "alpine-evolution",
       "title": "Alpine evolution \u00b7 Lessons 06\u201310",
-      "description": "Inventory and per-feature plans underway. Snow accumulation first, followed by ecology, drainage, materials and automated regression checks.",
-      "evidence": [],
+      "description": "26 V5 improvements across snow, ecology, river routing, rendering and automated checks. Includes the 63-item Lessons 06\u201310 inventory.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "PR 155 and review scope",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/155"
+        },
+        {
+          "kind": "link",
+          "label": "Feature inventory",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/a79aa3799bab93fc0775a2577597c1a4063330e8/docs/alpine-evolution.md"
+        },
+        {
+          "kind": "image",
+          "label": "alpine seasons a79aa37.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-seasons-a79aa37.png"
+        }
+      ],
       "status": "in_progress",
-      "note": "Inventory and per-feature plans underway. Snow accumulation first, followed by ecology, drainage, materials and automated regression checks.",
-      "updatedAt": "2026-12-14T16:54:54+00:00"
+      "note": "PR 155 approved at a79aa37 pending CI. Repeat survey found zero dry bank exposures or adjacent water gaps across three seeds. The seasonal comparison uses 65,536 generated columns per snapshot and illustrative shading.",
+      "updatedAt": "2026-12-14T17:05:48+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
