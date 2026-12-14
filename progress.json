@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T14:56:20+00:00",
+  "updatedAt": "2026-12-14T15:32:47+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5499,6 +5499,15 @@
       "status": "in_progress",
       "note": "Verified 4,803 V3 temperature, cold biome and ground snow results. Tested regional shift, cooling and ocean shaping comparison in Chromium at 390 and 1250 pixels. Independent review pending.",
       "updatedAt": "2026-12-14T14:56:20+00:00"
+    },
+    {
+      "id": "alpine-field-guide-06",
+      "title": "Alpine field guide \u00b7 Erosion and drainage",
+      "description": "Tracing runoff over V3 terrain and comparing it with existing channels.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Tracing runoff over V3 terrain and comparing it with existing channels.",
+      "updatedAt": "2026-12-14T15:32:47+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
