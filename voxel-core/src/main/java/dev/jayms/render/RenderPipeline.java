@@ -32,7 +32,21 @@ public final class RenderPipeline implements AutoCloseable {
     private final GpuDraw gpuDraw = new GpuDraw();
     private final Matrix4f viewProjection = new Matrix4f();
     private long worldRevision = -1,sceneGeneration;
-    private record ShadowRevision(World world,long edits,long scene,long models,int cascades,int distance,int x,int z,float y,float sunX,float sunY,float sunZ,boolean night){}
+    private record ShadowRevision(
+            World world,
+            long edits,
+            long scene,
+            long models,
+            int cascades,
+            int distance,
+            float cellX,
+            float cellZ,
+            float y,
+            float sunX,
+            float sunY,
+            float sunZ,
+            boolean night) {}
+
     private ShadowRevision shadowRevision;
     private WorldSkyVisibility worldSky;
     private int skyBufferOffset;
@@ -396,58 +410,114 @@ public final class RenderPipeline implements AutoCloseable {
     public void startFrame() { frameBudget.begin(settings); }
 
     public void renderShadows(World world, VoxelModelRenderer models, Vector3f position) {
-        long start=System.nanoTime();probeCpuNanos=0;
-        try{renderShadowsImpl(world,models,position);}finally{shadowCpuNanos=Math.max(0,System.nanoTime()-start-probeCpuNanos);}
-    }
-    private void renderShadowsImpl(World world,VoxelModelRenderer models,Vector3f position) {
+        long start = System.nanoTime();
+        probeCpuNanos = 0;
         frameBudget.shadowsBegin();
-        if(!settings.shadows){frameBudget.shadowsEnd();captureProbes(world,models,position);return;}
-        float nearTexel=(settings.shadowCascades==1?settings.shadowDistance:Math.min(32,settings.shadowDistance))*2f/shadowResolution;
-        var key=new ShadowRevision(world,world.editsVersion(),sceneGeneration,world.models().revision(),settings.shadowCascades,settings.shadowDistance,(int)Math.floor(position.x/nearTexel),(int)Math.floor(position.z/nearTexel),position.y,sun.x,sun.y,sun.z,daylight<=.01f);
-        if(key.equals(shadowRevision)){frameBudget.shadowsEnd();captureProbes(world,models,position);return;}
-        shadowRevision=key;
-        glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
-        glViewport(0, 0, shadowResolution, shadowResolution);
-        glEnable(GL_DEPTH_TEST); glEnable(GL_CULL_FACE);
-        shadow.bind(); shadow.setInt("uInstanced", 0);
-        float[] extents = {Math.min(32,settings.shadowDistance),Math.min(96,settings.shadowDistance),settings.shadowDistance};
-        for (int cascade = 0; cascade < settings.shadowCascades; cascade++) {
-            float extent = cascade==settings.shadowCascades-1?settings.shadowDistance:extents[cascade], texel = extent * 2 / shadowResolution;
-            Vector3f center = new Vector3f((float)Math.floor(position.x/texel)*texel,
-                    position.y, (float)Math.floor(position.z/texel)*texel);
-            Vector3f direction = daylight > .01f ? sun : new Vector3f(sun).negate();
-            Vector3f up = Math.abs(direction.y) > .98f ? new Vector3f(0,0,1) : new Vector3f(0,1,0);
-            Matrix4f lightView = new Matrix4f().lookAt(new Vector3f(center).fma(384,direction), center, up);
-            Matrix4f lightProjection = new Matrix4f().ortho(-extent, extent, -extent, extent, 1, 768);
-            shadowMatrices[cascade].set(lightProjection).mul(lightView);
-            FrustumIntersection f = new FrustumIntersection(shadowMatrices[cascade]);
-            glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowTexture, 0, cascade);
-            glClear(GL_DEPTH_BUFFER_BIT);
-            shadow.setMatrix4("uProjection", lightProjection);
-            shadow.setMatrix4("uView", lightView);
-            for (var entry : world.getLoadedChunks().entrySet()) {
-                var p = entry.getKey();
-                if (entry.getValue().getMesh()==null || !f.testAab(p.chunkX()*16,p.chunkY()*16,p.chunkZ()*16,
-                        p.chunkX()*16+16,p.chunkY()*16+16,p.chunkZ()*16+16)) continue;
-                shadow.setMatrix4(
-                        "uModel",
-                        new Matrix4f()
-                                .translation(p.chunkX() * 16, p.chunkY() * 16, p.chunkZ() * 16));
-                entry.getValue().getMesh().render();
-            }
-            models.render(world, f, shadow);
+        try {
+            if (settings.shadows) updateShadowMap(world, models, position);
+        } finally {
+            frameBudget.shadowsEnd();
+            shadowCpuNanos = System.nanoTime() - start;
         }
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        frameBudget.shadowsEnd();
-        captureProbes(world,models,position);
-    }
-    private void captureProbes(World world,VoxelModelRenderer models,Vector3f position){
-        long start=System.nanoTime();try{captureProbesImpl(world,models,position);}finally{probeCpuNanos=System.nanoTime()-start;}
-    }
-    private void captureProbesImpl(World world,VoxelModelRenderer models,Vector3f position){
+
+        // Probes still need a turn when shadows are disabled or the map is cached.
+        long probeStart = System.nanoTime();
         frameBudget.probesBegin();
-        if (hasIrradiance && settings.reflections) probes.capture(world,models,position,environment,this::bindSceneLighting);
-        frameBudget.probesEnd();
+        try {
+            if (hasIrradiance && settings.reflections)
+                probes.capture(world, models, position, environment, this::bindSceneLighting);
+        } finally {
+            frameBudget.probesEnd();
+            probeCpuNanos = System.nanoTime() - probeStart;
+        }
+    }
+
+    private void updateShadowMap(World world, VoxelModelRenderer models, Vector3f position) {
+        float nearTexel =
+                cascadeExtent(0, settings.shadowCascades, settings.shadowDistance)
+                        * 2
+                        / shadowResolution;
+        var key =
+                new ShadowRevision(
+                        world,
+                        world.editsVersion(),
+                        sceneGeneration,
+                        world.models().revision(),
+                        settings.shadowCascades,
+                        settings.shadowDistance,
+                        shadowCell(position.x, nearTexel),
+                        shadowCell(position.z, nearTexel),
+                        position.y,
+                        sun.x,
+                        sun.y,
+                        sun.z,
+                        daylight <= .01f);
+        if (key.equals(shadowRevision)) return;
+
+        glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
+        try {
+            glViewport(0, 0, shadowResolution, shadowResolution);
+            glEnable(GL_DEPTH_TEST);
+            glEnable(GL_CULL_FACE);
+            shadow.bind();
+            shadow.setInt("uInstanced", 0);
+            Vector3f direction = daylight > .01f ? sun : new Vector3f(sun).negate();
+            Vector3f up =
+                    Math.abs(direction.y) > .98f ? new Vector3f(0, 0, 1) : new Vector3f(0, 1, 0);
+            for (int cascade = 0; cascade < settings.shadowCascades; cascade++) {
+                renderCascade(world, models, position, cascade, direction, up);
+            }
+            shadowRevision = key;
+        } finally {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        }
+    }
+
+    // The last active cascade always reaches the configured distance.
+    static float cascadeExtent(int cascade, int count, int distance) {
+        if (cascade == count - 1) return distance;
+        return Math.min(cascade == 0 ? 32 : 96, distance);
+    }
+
+    static float shadowCell(float coordinate, float texel) {
+        return (float) Math.floor(coordinate / texel);
+    }
+
+    private void renderCascade(
+            World world,
+            VoxelModelRenderer models,
+            Vector3f position,
+            int cascade,
+            Vector3f direction,
+            Vector3f up) {
+        float extent = cascadeExtent(cascade, settings.shadowCascades, settings.shadowDistance);
+        float texel = extent * 2 / shadowResolution;
+        var center =
+                new Vector3f(
+                        shadowCell(position.x, texel) * texel,
+                        position.y,
+                        shadowCell(position.z, texel) * texel);
+        var view = new Matrix4f().lookAt(new Vector3f(center).fma(384, direction), center, up);
+        var projection = new Matrix4f().ortho(-extent, extent, -extent, extent, 1, 768);
+        shadowMatrices[cascade].set(projection).mul(view);
+        var frustum = new FrustumIntersection(shadowMatrices[cascade]);
+        glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, shadowTexture, 0, cascade);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        shadow.setMatrix4("uProjection", projection);
+        shadow.setMatrix4("uView", view);
+        for (var entry : world.getLoadedChunks().entrySet()) {
+            var mesh = entry.getValue().getMesh();
+            if (mesh == null) continue;
+            var p = entry.getKey();
+            int x = p.chunkX() * Chunk.WIDTH;
+            int y = p.chunkY() * Chunk.HEIGHT;
+            int z = p.chunkZ() * Chunk.LENGTH;
+            if (!frustum.testAab(x, y, z, x + Chunk.WIDTH, y + Chunk.HEIGHT, z + Chunk.LENGTH))
+                continue;
+            shadow.setMatrix4("uModel", new Matrix4f().translation(x, y, z));
+            mesh.render();
+        }
+        models.render(world, frustum, shadow);
     }
 
     /** Preserve borrowed program ownership through graphics apply/rollback candidates. */
