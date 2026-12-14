@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T15:36:59+00:00",
+  "updatedAt": "2026-12-14T15:51:15+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5519,6 +5519,15 @@
       "status": "in_progress",
       "note": "Verified conservation of 35,785 rainfall units on 37,249 cells under two routing rules. Tested routes, largest drop, erosion controls and boundaries in Chromium at 390 and 1250 pixels. Independent review pending.",
       "updatedAt": "2026-12-14T15:36:59+00:00"
+    },
+    {
+      "id": "alpine-terrain-v4",
+      "title": "Alpine terrain V4 \u00b7 Lessons 01\u201306",
+      "description": "Inventory, generation and runtime plans in progress. Existing worlds retain their version. Independent review pending.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Inventory, generation and runtime plans in progress. Existing worlds retain their version. Independent review pending.",
+      "updatedAt": "2026-12-14T15:51:15+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
