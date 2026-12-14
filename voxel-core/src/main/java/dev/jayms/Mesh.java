@@ -1,18 +1,38 @@
 package dev.jayms;
 
+import static dev.jayms.MeshData.SURFACE_FLOATS;
+import static dev.jayms.MeshData.VERTEX_FLOATS;
+
 import static org.lwjgl.opengl.GL11.GL_FLOAT;
+import static org.lwjgl.opengl.GL11.GL_NO_ERROR;
+import static org.lwjgl.opengl.GL11.glGetError;
 import static org.lwjgl.opengl.GL15.*;
 import static org.lwjgl.opengl.GL20.glEnableVertexAttribArray;
+import static org.lwjgl.opengl.GL20.glVertexAttrib3f;
 import static org.lwjgl.opengl.GL20.glVertexAttribPointer;
 import static org.lwjgl.opengl.GL30.*;
 import static org.lwjgl.opengl.GL31.*;
+import static org.lwjgl.opengl.GL33.glVertexAttribDivisor;
+import static org.lwjgl.opengl.GL40.GL_DRAW_INDIRECT_BUFFER;
+import static org.lwjgl.opengl.GL40.glDrawElementsIndirect;
 
 import org.lwjgl.system.MemoryUtil;
 
+import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 
+/** Owns a vertex array and its buffers on the OpenGL context thread. */
 public final class Mesh implements AutoCloseable {
+
+    private static final int SURFACE_ATTRIBUTE = 4;
+    private static final int BOX_FLOATS = 9;
+    private static long residentBytes, drawCalls, triangles;
+
+    private enum UploadMode {
+        IMMEDIATE,
+        STAGED
+    }
 
     private final int vao;
     private final int vbo;
@@ -22,94 +42,188 @@ public final class Mesh implements AutoCloseable {
     private final int indexCount;
     private final long bytes;
     private long instanceBytes;
-    private boolean closed;
-    private static long residentBytes,drawCalls,triangles;
-    public static void beginFrame(){drawCalls=triangles=0;}
-    public static long drawCalls(){return drawCalls;}public static long triangles(){return triangles;}
-    public static long estimatedResidentBytes(){return residentBytes;}
     private int instances;
     private FloatBuffer instanceData;
+    private boolean closed;
 
-    public Mesh(MeshData meshData) {
-        this.indexCount = meshData.indices().length;
-        bytes=DetailedMeshScheduler.bytes(meshData);
+    public static void beginFrame() {
+        drawCalls = triangles = 0;
+    }
 
+    public static long drawCalls() {
+        return drawCalls;
+    }
+
+    public static long triangles() {
+        return triangles;
+    }
+
+    public static long estimatedResidentBytes() {
+        return residentBytes;
+    }
+
+    public Mesh(MeshData data) {
+        this(data, UploadMode.IMMEDIATE);
+    }
+
+    private Mesh(MeshData data, UploadMode mode) {
+        if (mode == UploadMode.IMMEDIATE
+                && data.surface() != null
+                && data.surface().length
+                        != data.vertices().length / VERTEX_FLOATS * SURFACE_FLOATS) {
+            throw new IllegalArgumentException("Surface attribute count");
+        }
+        indexCount = data.indices().length;
+        bytes = DetailedMeshScheduler.bytes(data);
         vao = glGenVertexArrays();
         vbo = glGenBuffers();
         ebo = glGenBuffers();
-
         glBindVertexArray(vao);
 
-        uploadVertices(meshData.vertices());
-        uploadIndices(meshData.indices());
+        // Both paths use the same VAO layout. Staged uploads reserve storage now and
+        // fill it incrementally in Upload.pump on the context thread.
+        if (mode == UploadMode.STAGED) {
+            glBindBuffer(GL_ARRAY_BUFFER, vbo);
+            glBufferData(
+                    GL_ARRAY_BUFFER, (long) data.vertices().length * Float.BYTES, GL_STATIC_DRAW);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
+            glBufferData(
+                    GL_ELEMENT_ARRAY_BUFFER, (long) indexCount * Integer.BYTES, GL_STATIC_DRAW);
+        } else {
+            uploadVertices(data.vertices());
+            uploadIndices(data.indices());
+        }
+        int stride = VERTEX_FLOATS * Float.BYTES;
+        bindTriple(0, stride, 0); // position
+        bindTriple(1, stride, 3L * Float.BYTES); // normal
+        bindTriple(2, stride, 6L * Float.BYTES); // colour
 
-        int stride = 9 * Float.BYTES;
-
-        // Position: layout location 0
-        glVertexAttribPointer(0, 3, GL_FLOAT, false, stride, 0L);
-        glEnableVertexAttribArray(0);
-
-        // Normal: layout location 1
-        glVertexAttribPointer(1, 3, GL_FLOAT, false, stride, 3L * Float.BYTES);
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(2, 3, GL_FLOAT, false, stride, 6L * Float.BYTES);
-        glEnableVertexAttribArray(2);
-
-        if (meshData.surface() != null) {
-            if (meshData.surface().length != meshData.vertices().length / 9 * 3)
-                throw new IllegalArgumentException("Surface attribute count");
+        if (data.surface() != null) {
             surfaceBuffer = glGenBuffers();
             glBindBuffer(GL_ARRAY_BUFFER, surfaceBuffer);
-            glBufferData(GL_ARRAY_BUFFER, meshData.surface(), GL_STATIC_DRAW);
-            glVertexAttribPointer(4, 3, GL_FLOAT, false, 3 * Float.BYTES, 0);
-            glEnableVertexAttribArray(4);
+            if (mode == UploadMode.STAGED) {
+                glBufferData(
+                        GL_ARRAY_BUFFER,
+                        (long) data.surface().length * Float.BYTES,
+                        GL_STATIC_DRAW);
+            } else {
+                glBufferData(GL_ARRAY_BUFFER, data.surface(), GL_STATIC_DRAW);
+            }
+            bindTriple(SURFACE_ATTRIBUTE, SURFACE_FLOATS * Float.BYTES, 0);
         }
-        glBindVertexArray(0);residentBytes+=bytes;
+        glBindVertexArray(0);
+        residentBytes += bytes;
     }
 
-    private Mesh(MeshData data, boolean staged) {
-        indexCount=data.indices().length;bytes=DetailedMeshScheduler.bytes(data);vao=glGenVertexArrays();vbo=glGenBuffers();ebo=glGenBuffers();
-        glBindVertexArray(vao);glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,(long)data.vertices().length*4,GL_STATIC_DRAW);
-        glVertexAttribPointer(0,3,GL_FLOAT,false,36,0L);glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1,3,GL_FLOAT,false,36,12L);glEnableVertexAttribArray(1);
-        glVertexAttribPointer(2,3,GL_FLOAT,false,36,24L);glEnableVertexAttribArray(2);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,ebo);glBufferData(GL_ELEMENT_ARRAY_BUFFER,(long)data.indices().length*4,GL_STATIC_DRAW);
-        if(data.surface()!=null){surfaceBuffer=glGenBuffers();glBindBuffer(GL_ARRAY_BUFFER,surfaceBuffer);glBufferData(GL_ARRAY_BUFFER,(long)data.surface().length*4,GL_STATIC_DRAW);glVertexAttribPointer(4,3,GL_FLOAT,false,12,0L);glEnableVertexAttribArray(4);}
-        glBindVertexArray(0);residentBytes+=bytes;
+    private static void bindTriple(int location, int stride, long offset) {
+        glVertexAttribPointer(location, 3, GL_FLOAT, false, stride, offset);
+        glEnableVertexAttribArray(location);
     }
+
     /** One upload in flight. Buffer copies are split into bounded slices on the GL thread. */
     public static final class Upload implements AutoCloseable {
-        private final Mesh mesh;private final MeshData data;
-        private final java.nio.ByteBuffer scratch;
-        private int buffer,offset;private boolean taken,closed;
-        public Upload(MeshData data){
-        int trace=dev.jayms.OwnerTrace.begin("mesh.allocate");try{this.data=data;mesh=new Mesh(data,true);try{if(org.lwjgl.opengl.GL11.glGetError()!=org.lwjgl.opengl.GL11.GL_NO_ERROR)throw new IllegalStateException("Mesh buffer allocation failed");scratch=MemoryUtil.memAlloc(256*1024);}catch(RuntimeException e){mesh.close();throw e;}
-        }finally{dev.jayms.OwnerTrace.end(trace,4L*(data.vertices().length+data.indices().length+(data.surface()==null?0:data.surface().length)));}
-    }
-        public int pump(int byteBudget,long deadline) {
-        int trace=dev.jayms.OwnerTrace.begin("mesh.upload");try{
-            int uploaded=0;
-            while(buffer<3 && uploaded<byteBudget && System.nanoTime()<deadline) {
-                int length=buffer==0?data.vertices().length:buffer==1?data.indices().length:data.surface()==null?0:data.surface().length;
-                if(offset==length){buffer++;offset=0;continue;}
-                int count=Math.min(Math.min(scratch.capacity()/4,(byteBudget-uploaded)/4),length-offset);
-                if(count==0)break;scratch.clear();
-                if(buffer==1)scratch.asIntBuffer().put(data.indices(),offset,count);
-                else scratch.asFloatBuffer().put(buffer==0?data.vertices():data.surface(),offset,count);
-                scratch.limit(count*4);
-                // EBO uploads use COPY_WRITE_BUFFER so VAO element bindings stay unchanged.
-                glBindBuffer(GL_COPY_WRITE_BUFFER,buffer==0?mesh.vbo:buffer==1?mesh.ebo:mesh.surfaceBuffer);
-                glBufferSubData(GL_COPY_WRITE_BUFFER,(long)offset*4,scratch);offset+=count;uploaded+=count*4;
-            }
-            glBindBuffer(GL_COPY_WRITE_BUFFER,0);
-            if(org.lwjgl.opengl.GL11.glGetError()!=org.lwjgl.opengl.GL11.GL_NO_ERROR)throw new IllegalStateException("Mesh buffer upload failed");
-            return uploaded;
+        private static final int SCRATCH_BYTES = 256 * 1024;
+        // Both float attributes and integer indices use four-byte elements.
+        private static final int ELEMENT_BYTES = Float.BYTES;
+        private static final int VERTICES = 0;
+        private static final int INDICES = 1;
+        private static final int SURFACE = 2;
+        private final Mesh mesh;
+        private final MeshData data;
+        private final ByteBuffer scratch;
+        private int buffer = VERTICES;
+        private int elementOffset;
+        private boolean taken, closed;
 
-        }finally{dev.jayms.OwnerTrace.end(trace,byteBudget);}
-    }
-        public boolean ready(){return buffer==3 || buffer==2 && data.surface()==null;}
-        public Mesh take(){if(!ready())throw new IllegalStateException("Upload incomplete");taken=true;return mesh;}
-        public void close(){if(closed)return;closed=true;MemoryUtil.memFree(scratch);if(!taken)mesh.close();}
+        public Upload(MeshData data) {
+            int trace = OwnerTrace.begin("mesh.allocate");
+            try {
+                this.data = data;
+                mesh = new Mesh(data, UploadMode.STAGED);
+                try {
+                    if (glGetError() != GL_NO_ERROR)
+                        throw new IllegalStateException("Mesh buffer allocation failed");
+                    scratch = MemoryUtil.memAlloc(SCRATCH_BYTES);
+                } catch (RuntimeException e) {
+                    mesh.close();
+                    throw e;
+                }
+            } finally {
+                OwnerTrace.end(trace, DetailedMeshScheduler.bytes(data));
+            }
+        }
+
+        public int pump(int byteBudget, long deadline) {
+            int trace = OwnerTrace.begin("mesh.upload");
+            try {
+                int uploaded = 0;
+                while (!ready() && uploaded < byteBudget && System.nanoTime() < deadline) {
+                    int remaining = elementCount() - elementOffset;
+                    if (remaining == 0) {
+                        buffer++;
+                        elementOffset = 0;
+                        continue;
+                    }
+                    int available = Math.min(scratch.capacity(), byteBudget - uploaded);
+                    int count = Math.min(remaining, available / ELEMENT_BYTES);
+                    if (count == 0) break;
+                    uploadSlice(count);
+                    elementOffset += count;
+                    uploaded += count * ELEMENT_BYTES;
+                }
+                glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+                if (glGetError() != GL_NO_ERROR)
+                    throw new IllegalStateException("Mesh buffer upload failed");
+                return uploaded;
+            } finally {
+                OwnerTrace.end(trace, byteBudget);
+            }
+        }
+
+        private int elementCount() {
+            return switch (buffer) {
+                case VERTICES -> data.vertices().length;
+                case INDICES -> data.indices().length;
+                case SURFACE -> data.surface().length;
+                default -> throw new IllegalStateException("No remaining buffer");
+            };
+        }
+
+        private void uploadSlice(int count) {
+            scratch.clear();
+            int target;
+            if (buffer == INDICES) {
+                scratch.asIntBuffer().put(data.indices(), elementOffset, count);
+                target = mesh.ebo;
+            } else {
+                float[] values = buffer == VERTICES ? data.vertices() : data.surface();
+                scratch.asFloatBuffer().put(values, elementOffset, count);
+                target = buffer == VERTICES ? mesh.vbo : mesh.surfaceBuffer;
+            }
+            scratch.limit(count * ELEMENT_BYTES);
+            // COPY_WRITE_BUFFER keeps the active VAO's element binding intact.
+            glBindBuffer(GL_COPY_WRITE_BUFFER, target);
+            glBufferSubData(GL_COPY_WRITE_BUFFER, (long) elementOffset * ELEMENT_BYTES, scratch);
+        }
+
+        public boolean ready() {
+            return buffer > SURFACE || (buffer == SURFACE && data.surface() == null);
+        }
+
+        /** Transfer ownership to the caller. Closing an abandoned upload frees its mesh. */
+        public Mesh take() {
+            if (!ready()) throw new IllegalStateException("Upload incomplete");
+            taken = true;
+            return mesh;
+        }
+
+        @Override
+        public void close() {
+            if (closed) return;
+            closed = true;
+            MemoryUtil.memFree(scratch);
+            if (!taken) mesh.close();
+        }
     }
 
     private void uploadVertices(float[] vertices) {
@@ -138,39 +252,51 @@ public final class Mesh implements AutoCloseable {
         }
     }
 
-    public void render() {
-        drawCalls++;triangles+=indexCount/3;
-        glBindVertexArray(vao);
-        if (surfaceBuffer == 0) org.lwjgl.opengl.GL20.glVertexAttrib3f(4, 0, .85f, -1);
-        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L);
+    private void bindWithSurface(int count) {
+        bindForDraw(count);
+        if (surfaceBuffer == 0) glVertexAttrib3f(SURFACE_ATTRIBUTE, 0, .85f, -1);
+    }
 
+    private void bindForDraw(int instanceCount) {
+        drawCalls++;
+        triangles += (long) indexCount / 3 * instanceCount;
+        glBindVertexArray(vao);
+    }
+
+    public void render() {
+        bindWithSurface(1);
+        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L);
         glBindVertexArray(0);
     }
 
-    public long byteSize(){return bytes;}
-    public int indexCount() { return indexCount; }
+    public long byteSize() {
+        return bytes;
+    }
+
+    public int indexCount() {
+        return indexCount;
+    }
+
     public void renderIndirect(int command) {
-        drawCalls++;triangles+=indexCount/3;
-        glBindVertexArray(vao);
-        if (surfaceBuffer == 0) org.lwjgl.opengl.GL20.glVertexAttrib3f(4, 0, .85f, -1);
-        glBindBuffer(org.lwjgl.opengl.GL40.GL_DRAW_INDIRECT_BUFFER, command);
-        org.lwjgl.opengl.GL40.glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, 0L);
-        glBindBuffer(org.lwjgl.opengl.GL40.GL_DRAW_INDIRECT_BUFFER, 0);
+        bindWithSurface(1);
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, command);
+        glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, 0L);
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
         glBindVertexArray(0);
     }
 
     public void renderInstanced(float[] positions) {
         if (positions.length == 0) return;
-        drawCalls++;triangles+=(long)indexCount/3*(positions.length/3);
-        residentBytes+=(long)positions.length*4-instanceBytes;instanceBytes=(long)positions.length*4;
-        if (surfaceBuffer == 0) org.lwjgl.opengl.GL20.glVertexAttrib3f(4, 0, .85f, -1);
-        glBindVertexArray(vao);
+        bindWithSurface(positions.length / 3);
+        long positionBytes = (long) positions.length * Float.BYTES;
+        residentBytes += positionBytes - instanceBytes;
+        instanceBytes = positionBytes;
+
         if (instances == 0) {
             instances = glGenBuffers();
             glBindBuffer(GL_ARRAY_BUFFER, instances);
-            glVertexAttribPointer(3, 3, GL_FLOAT, false, 3 * Float.BYTES, 0);
-            glEnableVertexAttribArray(3);
-            org.lwjgl.opengl.GL33.glVertexAttribDivisor(3, 1);
+            bindTriple(3, 3 * Float.BYTES, 0);
+            glVertexAttribDivisor(3, 1);
         }
         if (instanceData == null || instanceData.capacity() < positions.length) {
             if (instanceData != null) MemoryUtil.memFree(instanceData);
@@ -179,39 +305,44 @@ public final class Mesh implements AutoCloseable {
         instanceData.clear().put(positions).flip();
         glBindBuffer(GL_ARRAY_BUFFER, instances);
         glBufferData(GL_ARRAY_BUFFER, instanceData, GL_STREAM_DRAW);
-        org.lwjgl.opengl.GL31.glDrawElementsInstanced(
+        glDrawElementsInstanced(
                 GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, positions.length / 3);
         glBindVertexArray(0);
     }
 
     /** Packed center, scale and color triples; one bounded streaming buffer for music boxes. */
-    public void renderColoredBoxes(float[] boxes,int count) {
-        if(count==0)return;
-        drawCalls++;triangles+=(long)indexCount/3*count;
-        glBindVertexArray(vao);
-        if(instances==0){
-            instances=glGenBuffers();glBindBuffer(GL_ARRAY_BUFFER,instances);
-            for(int i=0;i<3;i++){
-                glVertexAttribPointer(5+i,3,GL_FLOAT,false,36,i*12L);
-                glEnableVertexAttribArray(5+i);
-                org.lwjgl.opengl.GL33.glVertexAttribDivisor(5+i,1);
+    public void renderColoredBoxes(float[] boxes, int count) {
+        if (count == 0) return;
+        bindForDraw(count);
+        if (instances == 0) {
+            instances = glGenBuffers();
+            glBindBuffer(GL_ARRAY_BUFFER, instances);
+            for (int i = 0; i < 3; i++) {
+                bindTriple(5 + i, BOX_FLOATS * Float.BYTES, i * 3L * Float.BYTES);
+                glVertexAttribDivisor(5 + i, 1);
             }
         }
-        if(instanceData==null){
-            instanceData=MemoryUtil.memAllocFloat(boxes.length);
-            instanceBytes=(long)boxes.length*4;residentBytes+=instanceBytes;
-            glBindBuffer(GL_ARRAY_BUFFER,instances);glBufferData(GL_ARRAY_BUFFER,instanceBytes,GL_STREAM_DRAW);
+        if (instanceData == null) {
+            instanceData = MemoryUtil.memAllocFloat(boxes.length);
+            instanceBytes = (long) boxes.length * Float.BYTES;
+            residentBytes += instanceBytes;
+            glBindBuffer(GL_ARRAY_BUFFER, instances);
+            glBufferData(GL_ARRAY_BUFFER, instanceBytes, GL_STREAM_DRAW);
         }
-        if(count*9>instanceData.capacity())throw new IllegalArgumentException("Music box capacity");
-        instanceData.clear().put(boxes,0,count*9).flip();
-        glBindBuffer(GL_ARRAY_BUFFER,instances);glBufferSubData(GL_ARRAY_BUFFER,0,instanceData);
-        org.lwjgl.opengl.GL31.glDrawElementsInstanced(GL_TRIANGLES,indexCount,GL_UNSIGNED_INT,0L,count);
+        if (count * BOX_FLOATS > instanceData.capacity())
+            throw new IllegalArgumentException("Music box capacity");
+        instanceData.clear().put(boxes, 0, count * BOX_FLOATS).flip();
+        glBindBuffer(GL_ARRAY_BUFFER, instances);
+        glBufferSubData(GL_ARRAY_BUFFER, 0, instanceData);
+        glDrawElementsInstanced(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count);
         glBindVertexArray(0);
     }
 
     @Override
     public void close() {
-        if(closed)return;closed=true;residentBytes-=bytes+instanceBytes;
+        if (closed) return;
+        closed = true;
+        residentBytes -= bytes + instanceBytes;
         if (instances != 0) glDeleteBuffers(instances);
         if (instanceData != null) MemoryUtil.memFree(instanceData);
         if (surfaceBuffer != 0) glDeleteBuffers(surfaceBuffer);
