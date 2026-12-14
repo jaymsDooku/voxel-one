@@ -8,6 +8,7 @@ import static org.lwjgl.glfw.GLFW.*;
 
 /** Draft-only, responsive keyboard/mouse settings. Apply is the only renderer allocation path. */
 public final class GraphicsMenu {
+    private static final float PANEL_TOP = 8;
     public boolean open;private float density=1;
     public void density(float scale){density=Float.isFinite(scale)?Math.max(1,Math.min(3,scale)):1;}
     private final GraphicsController controller;
@@ -50,9 +51,8 @@ public final class GraphicsMenu {
     }
     private float left(int w){return Math.max(8,(w-Math.min(840,w-16))/2f);}
     private float panelWidth(int w){return Math.min(840,w-16);}
-    private float top(int h){return 8;}
     public void click(int button,float x,float y,int width,int height){x/=density;y/=density;width=Math.round(width/density);height=Math.round(height/density);if(button!=GLFW_MOUSE_BUTTON_LEFT)return;if(helpOpen){helpOpen=false;return;}
-        float l=left(width),pw=panelWidth(width),t=top(height);
+        float l=left(width),pw=panelWidth(width),t=PANEL_TOP;
         if(controller.transaction.pending()){if(y>=height-48&&y<=height-14){if(x<l+pw/2)controller.transaction.confirm();else controller.transaction.revert();}return;}
         if(x<l||x>l+pw)return;
         if(y>=t+29&&y<t+53){selected=-1;change(x<l+pw/2?-1:1);return;}
@@ -65,7 +65,7 @@ public final class GraphicsMenu {
     private static void fit(Overlay ui,String text,float x,float y,float scale,float max){String s=text;while(s.length()>1&&ui.textWidth(s,scale)>max)s=s.substring(0,s.length()-1);if(s.length()<text.length()&&s.length()>3)s=s.substring(0,s.length()-3)+"...";ui.text(s,x,y,scale);}
     public void render(Overlay ui,int width,int height){if(!open)return;ui.coordinateScale(density);try{renderScaled(ui,Math.round(width/density),Math.round(height/density));}finally{ui.coordinateScale(1);}}
     private void renderScaled(Overlay ui,int width,int height){
-        float l=left(width),pw=panelWidth(width),t=top(height);float scale=width<500?1.2f:1.55f;
+        float l=left(width),pw=panelWidth(width),t=PANEL_TOP;float scale=width<500?1.2f:1.55f;
         ui.rectangle(0,0,width,height,.01f,.02f,.05f,.8f);ui.rectangle(l,t,pw,height-16,.025f,.06f,.11f,.98f);
         ui.text("GRAPHICS",l+12,t+8,2);if(selected<0)ui.rectangle(l+5,t+29,pw-10,25,.07f,.27f,.36f,.95f);fit(ui,"Preset: "+draft.preset()+" | "+draft.cost(),l+12,t+33,scale,pw-24);
         if(helpOpen){

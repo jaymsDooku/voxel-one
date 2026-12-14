@@ -304,7 +304,7 @@ public final class MayorDashboard {
             ui.text("Regional needs and savings use cohort estimates", 24, 126, 1.0f);
         switch (tab) {
             case 0 -> overview(ui, w, h, m, city);
-            case 1 -> groups(ui, w, h, m);
+            case 1 -> groups(ui, w, m);
             case 2 -> citizens(ui, w, h, city);
             case 3 -> finances(ui, w, h, city, m);
             case 4 -> businesses.render(ui, w, h, city);
@@ -422,7 +422,7 @@ public final class MayorDashboard {
                 1.2f);
     }
 
-    private void groups(Overlay ui, int w, int h, CityMetrics m) {
+    private void groups(Overlay ui, int w, CityMetrics m) {
         for (int i = 0; i < 3; i++) {
             var g = m.groups().get(i);
             float y = TOP + i * 132;

@@ -666,7 +666,7 @@ public final class CitySimulation {
                 var b = workplace(target);
                 if (b != null && elapsed >= t.railCooldown && h.horse == 0) planRail(p,b,t);
                 if (b != null && (b.id()>=CityMaterials.YARD
-                        ? Math.hypot(p.x-yardStationX(b,id),p.z-26.5f)>.15
+                        ? Math.hypot(p.x-yardStationX(b),p.z-26.5f)>.15
                         : !(p.x > b.x() && p.x < b.x() + 6 && p.z > b.z() && p.z < b.z() + 7)))
                     journey(id,p,t.railOrigin!=0 ? building(t.railOrigin) : b,t);
             }
@@ -1391,7 +1391,7 @@ public final class CitySimulation {
                 break;
             }
         if (destination.id() >= CityMaterials.YARD) {
-            float station=yardStationX(destination,id);
+            float station=yardStationX(destination);
             prepareYardAccess(station);
             // Work takes place inside the yard, leaving road lanes clear of idle staff.
             if(p.x>destination.x() && p.x<destination.x()+6 && p.z>23 && p.z<30) {
@@ -1439,7 +1439,7 @@ public final class CitySimulation {
                 new Protocol.Edit(x,grade+1,z,Blocks.AIR),new Protocol.Edit(x,grade+2,z,Blocks.AIR)));
     }
 
-    private float yardStationX(CityFrame.Building yard,int citizen) {
+    private float yardStationX(CityFrame.Building yard) {
         var shared=economy.companies().stream().filter(f -> -8+Math.floorMod(f.kind-2,8)*6
                 +(f.kind==CityMaterials.GLASSWORKS ? 1 : 0)==yard.x()).toList();
         if(shared.size()<2) return yard.x()+2.5f;
