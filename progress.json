@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T16:12:02+00:00",
+  "updatedAt": "2026-12-14T16:19:55+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5549,6 +5549,15 @@
       "status": "complete",
       "note": "Merged PR 145 after independent review. Linux, Windows and browser checks passed. Local Maven verified 970 passing tests with one optional skip. Three seeds yielded 134 continuous falls and no bank or water overlap failures across 1,837,773 sampled columns.",
       "updatedAt": "2026-12-14T16:12:02+00:00"
+    },
+    {
+      "id": "alpine-lesson-07",
+      "title": "Alpine field guide \u00b7 Vegetation distribution",
+      "description": "Sampling V4 tree placement and preparing a lab on opposing slopes.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Sampling V4 tree placement and preparing a lab on opposing slopes.",
+      "updatedAt": "2026-12-14T16:19:55+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
