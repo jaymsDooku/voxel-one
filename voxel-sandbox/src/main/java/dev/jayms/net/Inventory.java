@@ -31,7 +31,8 @@ public final class Inventory {
     public boolean hasSpace(int type) {
         if (type == 0 || !Items.valid(type)) return false;
         for (int i = 0; i < SIZE; i++)
-            if (counts[i] == 0 || types[i] == type && counts[i] < Items.stackLimit(type)) return true;
+            if (counts[i] == 0 || types[i] == type && counts[i] < Items.stackLimit(type))
+                return true;
         return false;
     }
 
@@ -66,15 +67,17 @@ public final class Inventory {
     }
 
     public static Inventory read(DataInputStream in) throws IOException {
-        return read(in,true);
+        return read(in, true);
     }
 
     public static Inventory read(DataInputStream in, boolean itemFormat) throws IOException {
         Inventory inventory = new Inventory();
         for (int i = 0; i < SIZE; i++) {
             int t = in.readUnsignedByte(), n = in.readUnsignedByte();
-            if ((!itemFormat && t >= 190) || !Items.valid(t) || n > Items.stackLimit(t) || (t == 0) != (n == 0))
-                throw new IOException("Invalid inventory");
+            if ((!itemFormat && t >= 190)
+                    || !Items.valid(t)
+                    || n > Items.stackLimit(t)
+                    || (t == 0) != (n == 0)) throw new IOException("Invalid inventory");
             inventory.types[i] = t;
             inventory.counts[i] = n;
         }
