@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T11:29:11+00:00",
+  "updatedAt": "2026-12-14T11:32:46+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5424,10 +5424,21 @@
       "id": "alpine-field-guide-02",
       "title": "Alpine field guide \u00b7 Ridged noise and fractals",
       "description": "Comparing sampled V3 terrain with a layered ridge experiment.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Lesson 02 review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/133"
+        },
+        {
+          "kind": "report",
+          "label": "alpine field guide 02.html",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-field-guide-02.html"
+        }
+      ],
       "status": "in_progress",
-      "note": "Comparing sampled V3 terrain with a layered ridge experiment.",
-      "updatedAt": "2026-12-14T11:29:11+00:00"
+      "note": "Lesson and lab submitted. Verified zero-layer baseline and Java reference heights on two seeds, tested 170 settings in Node. Independent review pending.",
+      "updatedAt": "2026-12-14T11:32:46+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
