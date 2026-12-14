@@ -31,11 +31,11 @@ public final class Geography {
             double geology,
             boolean rockExposure,
             boolean settlement,
-            Shape shape, Ecology ecology, Water water) {
+            Shape shape, Ecology ecology, Water water, AlpineSnow snow) {
         public Fields(int height, int waterLevel, double temperature, double moisture,
                       double fertility, double geology, boolean rockExposure, boolean settlement) {
             this(height, waterLevel, temperature, moisture, fertility, geology, rockExposure,
-                    settlement, null, null, null);
+                    settlement, null, null, null, null);
         }
     }
 
@@ -57,6 +57,10 @@ public final class Geography {
     }
 
     Geography(long seed, boolean oceans, AlpineSettings settings) {
+        this(seed, oceans, settings, 0, false);
+    }
+
+    Geography(long seed, boolean oceans, AlpineSettings settings, int years, boolean evolved) {
         this.seed = seed;
         alpine = settings == null ? null : new AlpineLandscape(this, settings);
         this.oceans = oceans;

@@ -157,6 +157,6 @@ final class AlpineLandscape {
                 (h > treeline - 22 ? Zone.SUBALPINE : Zone.WOODLAND) : Zone.LOWLAND;
         Ecology ecology = new Ecology(zone, sun, shadow, snowline, treeline, chance);
         return new Fields(h, water.level(),
-                temperature, moisture, fertility, geology, shape.cliff(), settlement, shape, ecology, water);
+                temperature, moisture, fertility, geology, shape.cliff(), settlement, shape, ecology, water, null);
     }
 }

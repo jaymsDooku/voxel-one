@@ -16,10 +16,13 @@ public final class Terrain {
 
     public record Column(int height, Biome biome) {}
 
-    public static final int LEGACY_VERSION = 1, GEOGRAPHY_VERSION = 2, CURRENT_VERSION = 3, ALPINE_VERSION = 4;
+    public static final int LEGACY_VERSION = 1, GEOGRAPHY_VERSION = 2, CURRENT_VERSION = 3, ALPINE_VERSION = 4,
+            EVOLUTION_VERSION = 5, MATURE_YEARS = 8;
     public final int version;
     public final long seed;
     public final AlpineSettings settings;
+    public final int years;
+    private final AlpineEvolution evolution;
     private final Geography geography;
     /** Terrain supplied by a game at selected world coordinates. */
     public interface SurfaceOverlay {
@@ -38,12 +41,39 @@ public final class Terrain {
     }
 
     public Terrain(long seed, int version) {
-        this(seed, version, version == ALPINE_VERSION ? AlpineSettings.forSeed(seed) : AlpineSettings.DEFAULT);
+        this(seed, version, settings(seed,version),
+                version == EVOLUTION_VERSION ? MATURE_YEARS : tagged(version) ? (version - 500)/4 : 0);
+    }
+
+    private static boolean tagged(int version) {
+        return version >= 500 && version < 568;
+    }
+
+    public static boolean evolvedVersion(int version) {
+        return version == EVOLUTION_VERSION || tagged(version);
+    }
+
+    public static int snapshotVersion(int years, AlpineSettings.Season season) {
+        if (years < 0 || years > 16) throw new IllegalArgumentException("Simulation years must be 0–16");
+        return 500 + 4 * years + Objects.requireNonNull(season).ordinal();
+    }
+
+    private static AlpineSettings settings(long seed, int version) {
+        if (version < ALPINE_VERSION) return AlpineSettings.DEFAULT;
+        if (!tagged(version)) return AlpineSettings.forSeed(seed);
+        var d = AlpineSettings.DEFAULT;
+        return new AlpineSettings(d.octaves(),d.persistence(),d.lacunarity(),d.warpStrength(),
+                AlpineSettings.Season.values()[(version-500)%4]);
     }
 
     /** Custom settings are for standalone sampling. Saved worlds use their version defaults. */
     public Terrain(long seed, AlpineSettings settings) {
-        this(seed, ALPINE_VERSION, Objects.requireNonNull(settings));
+        this(seed, ALPINE_VERSION, Objects.requireNonNull(settings), 0);
+    }
+
+    /** Completed simulation years followed by the requested season of the next year. */
+    public static Terrain evolved(long seed, int years, AlpineSettings.Season season) {
+        return new Terrain(seed, snapshotVersion(years,season));
     }
 
     public int maxY() {
@@ -51,18 +81,21 @@ public final class Terrain {
     }
 
     public static int maxY(int version) {
-        if (version < LEGACY_VERSION || version > ALPINE_VERSION)
+        if (version < LEGACY_VERSION || version > EVOLUTION_VERSION && !tagged(version))
             throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
-        return version == ALPINE_VERSION ? MAX_Y : LEGACY_MAX_Y;
+        return version >= ALPINE_VERSION ? MAX_Y : LEGACY_MAX_Y;
     }
 
-    private Terrain(long seed, int version, AlpineSettings settings) {
-        if (version < LEGACY_VERSION || version > ALPINE_VERSION)
+    private Terrain(long seed, int version, AlpineSettings settings, int years) {
+        if (version < LEGACY_VERSION || version > EVOLUTION_VERSION && !tagged(version))
             throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
         this.seed = seed;
         this.settings = settings;
         this.version = version;
-        geography = version >= GEOGRAPHY_VERSION ? new Geography(seed, version >= 3, version == ALPINE_VERSION ? settings : null) : null;
+        this.years = years;
+        geography = version >= GEOGRAPHY_VERSION ? new Geography(seed, version >= 3,
+                version >= ALPINE_VERSION ? settings : null, years, evolvedVersion(version)) : null;
+        evolution = evolvedVersion(version) ? new AlpineEvolution(geography, years, settings.season()) : null;
     }
 
     private long hash(int x, int z, long salt) {
@@ -87,6 +120,7 @@ public final class Terrain {
     }
 
     public Geography.Fields fields(int x, int z) {
+        if (evolution != null) return evolution.fields(x,z);
         return geography == null ? null : geography.fields(x, z);
     }
 
@@ -101,7 +135,7 @@ public final class Terrain {
                 column(x, z).height(), geography == null ? MIN_Y : fields(x, z).waterLevel());
     }
 
-    public synchronized void clearCaches(){columns.clear();if(geography!=null)geography.clearCache();}
+    public synchronized void clearCaches(){columns.clear();if(evolution!=null)evolution.clear();if(geography!=null)geography.clearCache();}
 
     public synchronized Column column(int x, int z) {
         if (stressGrid != null && stressGrid.contains(x,z)) return new Column(stressGrid.grade(),Biome.PLAINS);
@@ -158,14 +192,19 @@ public final class Terrain {
         }
         Column c = column(x, z);
         int h = c.height;
+        if (evolution != null) {
+            var pack = fields(x,z).snow();
+            if (y <= h && y > pack.ground()) return pack.block(y);
+            h = pack.ground();
+        }
         if (y <= h) {
             if (y < h - 5
                     && y > MIN_Y + 2
                     && noise(x / 18.0 + y * .19, z / 18.0 - y * .17, 401) > .82
                     && noise(x / 30.0, z / 30.0 + y * .11, 509) > .60) return 0;
-            if (version == ALPINE_VERSION && y == h && fields(x,z).water().flow() > 0)
+            if (version >= ALPINE_VERSION && y == h && fields(x,z).water().flow() > 0)
                 return fields(x,z).water().deposit() >= .5 ? Blocks.SAND : Blocks.STONE;
-            if (version == ALPINE_VERSION && y >= h - 2 && fields(x, z).shape().scree())
+            if (version >= ALPINE_VERSION && y >= h - 2 && fields(x, z).shape().scree())
                 return y == h && value(x, z, 932) < .35 ? Blocks.SAND : Blocks.STONE;
             if (geography != null && fields(x, z).rockExposure() && y >= h - 3) return Blocks.STONE;
             if (geography != null
@@ -177,12 +216,12 @@ public final class Terrain {
             if (y == h)
                 return c.biome == Biome.DESERT
                         ? Blocks.SAND
-                        : c.biome == Biome.SNOWY_MOUNTAINS ? Blocks.SNOW : Blocks.GRASS;
+                        : c.biome == Biome.SNOWY_MOUNTAINS ? (evolution == null ? Blocks.SNOW : Blocks.STONE) : Blocks.GRASS;
             if (y >= h - 3) return c.biome == Biome.DESERT ? Blocks.SAND : Blocks.DIRT;
             return Blocks.STONE;
         }
         if (geography != null && y <= fields(x, z).waterLevel()) return Blocks.WATER;
-        if (y > h + 9) return 0;
+        if (y > c.height + (evolution == null ? 9 : 14)) return 0;
         int gx = Math.floorDiv(x, 12), gz = Math.floorDiv(z, 12);
         for (int a = gx - 1; a <= gx + 1; a++)
             for (int b = gz - 1; b <= gz + 1; b++) {
