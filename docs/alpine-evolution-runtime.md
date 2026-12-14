@@ -5,3 +5,5 @@
 3. Lesson 10, #24. Exercise seeded generation and meshing in CI after warmup with repeated measurements and an explicit regression budget.
 4. #25. Generate adjacent chunks across many seeds and negative coordinates, compare both edges against independent terrain samples and check adjacent LOD tile joins.
 5. #26. Rasterize indexed meshes at consecutive resolutions, compare their rendered coverage and color, and verify that the comparison catches holes. Submit working stages for independent review.
+
+6. Expose deterministic year and season selection for V5 creation via --alpine-year and --alpine-season. Store validated snapshot codes in the existing generator field so hosted clients, workers, saves and restarts reconstruct identical conditions. Reject unsupported arguments and leave existing worlds authoritative.
