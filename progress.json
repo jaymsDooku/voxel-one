@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T11:54:36+00:00",
+  "updatedAt": "2026-12-14T14:00:47+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5459,6 +5459,15 @@
       "status": "in_progress",
       "note": "Two seeds, 18 configurations, Java reference checksums and Chromium controls at 390 and 1250 pixels verified. Independent review pending.",
       "updatedAt": "2026-12-14T11:54:36+00:00"
+    },
+    {
+      "id": "alpine-field-guide-04",
+      "title": "Alpine field guide \u00b7 Slope and curvature",
+      "description": "Sampling V3 ground and comparing gradient and curvature at multiple scales.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Sampling V3 ground and comparing gradient and curvature at multiple scales.",
+      "updatedAt": "2026-12-14T14:00:47+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
