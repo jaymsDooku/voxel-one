@@ -9,6 +9,11 @@ import java.util.List;
  * Outside the pilot watershed, broad continental noise continues without region/chunk seams.
  */
 public final class Geography {
+    public enum Landform { RIDGE, HOLLOW, SLOPE }
+
+    public record Shape(double dx, double dz, double slope, double regionalSlope,
+                        double curvature, Landform landform, boolean cliff, boolean scree) {}
+
     public record Fields(
             int height,
             int waterLevel,
@@ -17,7 +22,14 @@ public final class Geography {
             double fertility,
             double geology,
             boolean rockExposure,
-            boolean settlement) {}
+            boolean settlement,
+            Shape shape) {
+        public Fields(int height, int waterLevel, double temperature, double moisture,
+                      double fertility, double geology, boolean rockExposure, boolean settlement) {
+            this(height, waterLevel, temperature, moisture, fertility, geology, rockExposure,
+                    settlement, null);
+        }
+    }
 
     public record Node(double x, double z, double level) {}
 
@@ -40,6 +52,10 @@ public final class Geography {
         this.seed = seed;
         alpine = settings == null ? null : new AlpineLandscape(this, settings);
         this.oceans = oceans;
+        if (alpine != null) {
+            reaches = List.of();
+            return;
+        }
         List<Reach> graph = new ArrayList<>();
         Node previous = null;
         for (int z = -384; z <= 448; z += 64) {
@@ -105,7 +121,10 @@ public final class Geography {
         return 12 + curve((continent - .22) / .58) * 15 + mountains * 38;
     }
 
-    public synchronized void clearCache(){cache.clear();}
+    public synchronized void clearCache() {
+        cache.clear();
+        if (alpine != null) alpine.clear();
+    }
 
     public synchronized Fields fields(int x, int z) {
         long key = ((long) x << 32) ^ (z & 0xffffffffL);

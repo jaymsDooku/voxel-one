@@ -19,6 +19,7 @@ public final class Terrain {
     public static final int LEGACY_VERSION = 1, GEOGRAPHY_VERSION = 2, CURRENT_VERSION = 3, ALPINE_VERSION = 4;
     public final int version;
     public final long seed;
+    public final AlpineSettings settings;
     private final Geography geography;
     /** Terrain supplied by a game at selected world coordinates. */
     public interface SurfaceOverlay {
@@ -59,6 +60,7 @@ public final class Terrain {
         if (version < LEGACY_VERSION || version > ALPINE_VERSION)
             throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
         this.seed = seed;
+        this.settings = settings;
         this.version = version;
         geography = version >= GEOGRAPHY_VERSION ? new Geography(seed, version >= 3, version == ALPINE_VERSION ? settings : null) : null;
     }
@@ -152,6 +154,8 @@ public final class Terrain {
                     && y > MIN_Y + 2
                     && noise(x / 18.0 + y * .19, z / 18.0 - y * .17, 401) > .82
                     && noise(x / 30.0, z / 30.0 + y * .11, 509) > .60) return 0;
+            if (version == ALPINE_VERSION && y >= h - 2 && fields(x, z).shape().scree())
+                return y == h && value(x, z, 932) < .35 ? Blocks.SAND : Blocks.STONE;
             if (geography != null && fields(x, z).rockExposure() && y >= h - 3) return Blocks.STONE;
             if (geography != null
                     && y < h - 4
