@@ -3,8 +3,6 @@ package dev.jayms.render;
 import static org.lwjgl.opengl.GL33.*;
 
 import dev.jayms.Chunk;
-import dev.jayms.ChunkPos;
-import dev.jayms.Mesh;
 import dev.jayms.ShaderProgram;
 import dev.jayms.VoxelModelRenderer;
 import dev.jayms.World;
@@ -36,12 +34,7 @@ public final class WaterRenderer implements AutoCloseable {
     private final Matrix4f reflectionVP = new Matrix4f();
     private final Matrix4f reflectedView = new Matrix4f();
     private final Vector3f reflectedEye = new Vector3f();
-    private final Matrix4f model = new Matrix4f();
-
-    private enum Pass {
-        REFLECTION,
-        SURFACE
-    }
+    private final ReflectionChunks chunks = new ReflectionChunks();
 
     private boolean optics = true;
 
@@ -112,7 +105,7 @@ public final class WaterRenderer implements AutoCloseable {
             ShaderProgram shader =
                     bindReflectionShader(projection, sun, ambient, daylight, lighting);
             FrustumIntersection frustum = new FrustumIntersection(reflectionVP);
-            drawChunks(world, frustum, shader, Pass.REFLECTION);
+            chunks.draw(world, frustum, shader, ReflectionChunks.Layer.ALL);
             models.render(world, frustum, shader);
         } finally {
             glDisable(GL_CLIP_DISTANCE0);
@@ -262,7 +255,7 @@ public final class WaterRenderer implements AutoCloseable {
         if (lighting != null) lighting.accept(water);
         else water.setInt("uPlanetLighting", 0);
         bindWaterTextures(scene, sceneDepth, environment);
-        drawChunks(world, frustum, water, Pass.SURFACE);
+        chunks.draw(world, frustum, water, ReflectionChunks.Layer.WATER_ONLY);
         glActiveTexture(GL_TEXTURE0);
     }
 
@@ -277,25 +270,6 @@ public final class WaterRenderer implements AutoCloseable {
         glActiveTexture(GL_TEXTURE0 + unit);
         glBindTexture(target, texture);
         water.setInt(sampler, unit);
-    }
-
-    private void drawChunks(
-            World world, FrustumIntersection frustum, ShaderProgram shader, Pass pass) {
-        for (var entry : world.getLoadedChunks().entrySet()) {
-            Chunk chunk = entry.getValue();
-            Mesh mesh = chunk.getMesh();
-            if (mesh == null) continue;
-            // Dry chunks can appear in a reflection but have no water surface to shade.
-            if (pass == Pass.SURFACE && !Float.isFinite(chunk.waterHeight())) continue;
-            ChunkPos pos = entry.getKey();
-            int x = pos.chunkX() * Chunk.WIDTH;
-            int y = pos.chunkY() * Chunk.HEIGHT;
-            int z = pos.chunkZ() * Chunk.LENGTH;
-            if (!frustum.testAab(x, y, z, x + Chunk.WIDTH, y + Chunk.HEIGHT, z + Chunk.LENGTH))
-                continue;
-            shader.setMatrix4("uModel", model.translation(x, y, z));
-            mesh.render();
-        }
     }
 
     @Override
