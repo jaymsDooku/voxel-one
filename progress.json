@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T19:44:13+00:00",
+  "updatedAt": "2026-12-15T20:25:22+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8547,8 +8547,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "Second Sandbox attempt at 5c2f6f2d reached 39 minutes at all 256 sessions. No rejects or HTTP errors. Scheduled mobile pickup timing includes dispatch lag. Observing long-tail delays and checking restart after steady play.",
-      "updatedAt": "2026-12-15T19:44:13+00:00"
+      "note": "Second Sandbox attempt stopped after 42 full steady minutes with all 256 sessions. Server confirmed pickup ownership. The relay fell 3.91 s behind and heartbeat spacing reached 4.32 s. Moving the same workload and deadlines to isolated CI to test whether host stalls recur.",
+      "updatedAt": "2026-12-15T20:25:22+00:00"
     },
     {
       "id": "perf-09",
