@@ -10,10 +10,13 @@ import org.joml.Vector3f;
 public final class TruckRoute {
     public final PhysicsWorld physics = new PhysicsWorld();
     public final TruckController truck;
+    public final TrailerRig rig;
     public boolean braking;
     private final List<RigidBody> roads = new ArrayList<>();
 
-    public TruckRoute(boolean loaded) {
+    public TruckRoute(boolean loaded) { this(loaded,false); }
+
+    public TruckRoute(boolean loaded, boolean towing) {
         physics.gravity.set(0, -9.81f, 0);
         road(-12, 0, 0, 16, 0, 0, Blocks.ASPHALT);
         road(16, 0, 0, 34, 0, 0, Blocks.ICE);
@@ -33,6 +36,7 @@ public final class TruckRoute {
         road(x,0,z,96,0,-60,Blocks.ASPHALT);
         truck = new TruckController(new Vector3f(0, 1, 0), loaded);
         physics.bodies.add(truck.body);
+        rig = towing ? new TrailerRig(physics, truck) : null;
     }
 
     public List<RigidBody> roads() { return Collections.unmodifiableList(roads); }
@@ -58,6 +62,8 @@ public final class TruckRoute {
         if (offRoad()) return;
         braking = brake > 0;
         truck.apply(physics,dt,throttle,steer,brake);
+        if (rig!=null) rig.apply(physics,dt);
         physics.step(dt,d,tick);
+        if (rig!=null) rig.record();
     }
 }

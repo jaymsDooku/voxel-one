@@ -49,11 +49,16 @@ public final class PhysicsLab {
                         if ((next == 5) != (scene.scene == 5)) resetClock();
                         scene.scene = next;
                     }
-                    if (scene.scene == 5 && (key == GLFW_KEY_C || key == GLFW_KEY_R)) {
+                    if (scene.scene == 5 && (key == GLFW_KEY_C || key == GLFW_KEY_R || key == GLFW_KEY_T)) {
                         boolean loaded = scene.route().truck.loaded;
-                        scene.restartTruck(key == GLFW_KEY_C ? !loaded : loaded);
+                        boolean towing = scene.route().rig != null;
+                        scene.restartTruck(key == GLFW_KEY_C ? !loaded : loaded, key == GLFW_KEY_T ? !towing : towing);
                         resetClock();
                         return;
+                    }
+                    if (scene.scene == 5 && !scene.paused && scene.route().rig != null) {
+                        if (key == GLFW_KEY_L) scene.route().rig.toggleLift();
+                        if (key == GLFW_KEY_B) scene.route().rig.overload();
                     }
                     if (scene.scene == 5 && key != GLFW_KEY_SPACE && key != GLFW_KEY_F3
                             && key != GLFW_KEY_O && key != GLFW_KEY_F10) return;

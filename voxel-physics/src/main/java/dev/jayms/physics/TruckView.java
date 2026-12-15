@@ -27,8 +27,11 @@ final class TruckView {
         heading.y = 0;
         if (heading.lengthSquared() < .001f) heading.set(1,0,0);
         heading.normalize();
-        var eye = new Vector3f(truck.body.position).add(0,4,0).fma(-9,heading).add(-2*heading.z,0,2*heading.x);
-        var target = truck.chassisPoint(0,.5f,0).fma(4,heading);
+        boolean tow = route.rig!=null;
+        float side = tow ? 6 : 2;
+        var eye = new Vector3f(truck.body.position).add(0,tow ? 6 : 4,0).fma(tow ? -13 : -9,heading)
+                .add(-side*heading.z,0,side*heading.x);
+        var target = truck.chassisPoint(0,.5f,0).fma(tow ? -1 : 4,heading);
         return new Matrix4f().lookAt(eye,target,new Vector3f(0,1,0));
     }
 
@@ -67,6 +70,7 @@ final class TruckView {
         for (int i=0;i<12;i++) for (int j=0;j<2;j++)
             box(world,90.5f+i,.02f,-49+j,1,.04f,1,(i+j)%2==0 ? 0xfffefd : 0x121b22);
         drawTruck();
+        if (route.rig!=null) drawTrailer(route.rig);
     }
 
     private void drawTruck() {
@@ -96,17 +100,45 @@ final class TruckView {
             var tire = truck.wheels[i];
             var axle = new Matrix4f().translation(truck.wheelCenter(i)).rotate(body.rotation)
                     .rotateY(i<2 ? -truck.steering() : 0).rotateZ(-tire.rotation);
-            for (int k=0;k<4;k++) {
-                box(axle,0,0,0,2*tire.radius,.34f,.32f,0x10171d);
-                axle.rotateZ((float)Math.PI/4);
+            wheel(axle,tire.radius);
+        }
+    }
+
+    private void wheel(Matrix4f axle, float radius) {
+        for (int k=0;k<4;k++) {
+            box(axle,0,0,0,2*radius,.34f,.32f,0x10171d);
+            axle.rotateZ((float)Math.PI/4);
+        }
+        box(axle,0,0,0,.4f,.4f,.35f,0x91a9b5);
+        box(axle,0,0,0,.11f,.36f,.37f,0x364150);
+    }
+
+    private void drawTrailer(TrailerRig rig) {
+        var frame = new Matrix4f().translation(rig.trailer.position).rotate(rig.trailer.rotation);
+        box(frame,0,0,0,3,.38f,1.84f,0x1f3747);
+        box(frame,2,0,0,1.3f,.17f,.18f,0x718b93);
+        box(frame,2.63f,0,0,.24f,.26f,.24f,rig.hitch.broken() ? 0xff3333 : 0xffbe28);
+        for (int i=0;i<2;i++) {
+            var axle = new Matrix4f().translation(rig.wheelCenter(i)).rotate(rig.trailer.rotation)
+                    .rotateZ(-rig.wheels[i].rotation);
+            wheel(axle,rig.wheels[i].radius);
+        }
+        var load = new Matrix4f().translation(rig.cargo.position).rotate(rig.cargo.rotation);
+        box(load,0,-.4f,0,1.8f,.16f,1.56f,0xffb12a);
+        box(load,0,.08f,0,1.68f,.8f,1.45f,0x2d9194);
+        for (int side : new int[]{-1,1}) {
+            box(load,.54f*side,.08f,0,.12f,.84f,1.49f,0x153546);
+            box(frame,-1.5f,.04f,.7f*side,.05f,.17f,.28f,0xf2372a);
+            if (!rig.lift.broken()) {
+                float length = Math.max(.08f,.08f+rig.lift.position());
+                box(frame,0,.19f+length*.5f,.55f*side,.26f,length,.26f,0xa9c3c9);
             }
-            box(axle,0,0,0,.4f,.4f,.35f,0x91a9b5);
-            box(axle,0,0,0,.11f,.36f,.37f,0x364150);
         }
     }
 
     void hud(Overlay ui, int width, int height, boolean paused) {
-        ui.rectangle(0,0,width,105,.025f,.055f,.09f,.97f);
+        var rig = route.rig;
+        ui.rectangle(0,0,width,rig==null ? 105 : 134,.025f,.055f,.09f,.97f);
         ui.text("05  /  TRUCK TEST",18,14,1.85f);
         ui.text(truck.loaded ? "LOADED   2000 kg" : "EMPTY   1200 kg",275,15,1.55f,1,.68f,.22f,1);
         ui.text(String.format(Locale.ROOT,"%+.1f km/h",truck.speed()*3.6),505,14,1.8f);
@@ -114,7 +146,14 @@ final class TruckView {
                 : route.braking ? "BRAKING" : truck.body.position.z < -49 ? "FINISH" : "DRIVING",
                 730,15,1.5f);
         ui.text("THROTTLE  Up / Down     STEER  Left / Right     BRAKE  Left Shift     C  Swap load and restart",18,45,1.23f);
-        ui.text("1-4  Other scenes    R  Restart    Space  Pause    F3  Diagnostics    F10  Record",18,73,1.18f);
+        ui.text("T  Toggle trailer    R  Restart    Space  Pause    F3  Diagnostics    F10  Record    1-4  Scenes",18,73,1.18f);
+        if (rig!=null) {
+            boolean released = rig.hitch.broken() || rig.lift.broken();
+            String status = released ? "RELEASED   R  Reconnect" : "L  Lift    B  Overload";
+            ui.text(String.format(Locale.ROOT,"%s    Hitch  %+.1f deg    Lift  %.2f / %.2f m    Work  %.2f kJ",
+                    status,Math.toDegrees(rig.hitch.position()),rig.lift.position(),rig.lift.target(),rig.workJ/1000),
+                    18,101,1.24f,1,released ? .3f : .78f,.32f,1);
+        }
         ui.rectangle(0,height-67,width,67,.025f,.055f,.09f,.97f);
         for (int i=0;i<4;i++) {
             var wheel = truck.wheels[i];

@@ -28,7 +28,9 @@ public final class PhysicsScene implements AutoCloseable {
 
     public PhysicsWorld activeWorld() { return scene == 5 ? route().physics : physics; }
 
-    public void restartTruck(boolean loaded) { route = new TruckRoute(loaded); }
+    public void restartTruck(boolean loaded) { restartTruck(loaded,route!=null && route.rig!=null); }
+
+    public void restartTruck(boolean loaded, boolean towing) { route = new TruckRoute(loaded,towing); }
 
     public PhysicsScene() {
         voxels.addChunk(new ChunkPos(0,0,0),new Chunk());
