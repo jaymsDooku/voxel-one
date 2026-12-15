@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:34:13+00:00",
+  "updatedAt": "2026-12-15T17:40:18+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8269,11 +8269,66 @@
           "kind": "report",
           "label": "ft12 rooftop.patch",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-rooftop.patch"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 roof all.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-roof-all.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 roof summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-roof-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 roof hd all.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-roof-hd-all.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 roof hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-roof-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 roof images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-roof-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 fixed clouds.sh",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-fixed-clouds.sh"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 frozen.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-frozen.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 views a.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-views-a.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 views b.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-views-b.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 cold.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-cold.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 cold summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-cold-summary.csv"
         }
       ],
       "status": "in_progress",
-      "note": "PR #379 merged with clear-sky behaviour unchanged. PR #385 preserves exact HDR and depth on 624 paired frames each on GL 4.5 and 3.3. Measuring warm frame times on the district and on a supplemental rooftop route with visible clouds.",
-      "updatedAt": "2026-12-15T17:19:12+00:00"
+      "note": "On Mesa software, 1080p rooftop p95 fell from 1,638 to 651 ms across three pairs. All 3 controlled rooftop captures match outside the FPS display. Empty-cache startup rose about 4.2 seconds. Checking cumulative performance with clouds on and off.",
+      "updatedAt": "2026-12-15T17:40:18+00:00"
     },
     {
       "id": "perf-06",
