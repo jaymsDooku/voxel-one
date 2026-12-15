@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:19:12+00:00",
+  "updatedAt": "2026-12-15T17:19:58+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8319,11 +8319,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/232"
+        },
+        {
+          "kind": "link",
+          "label": "Changes and review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/383"
+        },
+        {
+          "kind": "link",
+          "label": "Scoped City evidence",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/a5e1bfcdc60aff00156e4dc4e199be7bd53d3436/deploy/city-stream/README.md"
         }
       ],
       "status": "in_progress",
-      "note": "Loopback TLS checks observed private results and history, scoped paving, matching local actors, reconnect and one repair after a dropped revision. Verifying bounded queues, City dashboard totals and gateway compatibility. Opt-in 32-session mode.",
-      "updatedAt": "2026-12-15T17:07:52+00:00"
+      "note": "PR #383 passed independent review after the developer fixed rider motion limits and out-of-range dashboard inspection. The reviewer observed three scheduled overview messages during 24 commands and one recovery. Platform checks running.",
+      "updatedAt": "2026-12-15T17:19:58+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
