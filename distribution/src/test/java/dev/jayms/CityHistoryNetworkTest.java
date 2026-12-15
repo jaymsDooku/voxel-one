@@ -36,6 +36,10 @@ class CityHistoryNetworkTest {
                 Thread.sleep(300);
                 assertTrue(a.historyQuery(new HistoryWire.Request(identity,2,List.of("finance.treasury","finance.spending"),0,30,1,1000)));
                 until(()->{a.poll();return !a.historyError.isEmpty();});assertTrue(a.historyError.contains("Incompatible"));assertTrue(a.connected());
+                until(() -> server.metricsSnapshot().sent().get(ServerMetrics.Family.HISTORY_REPLY).messages() == 3);
+                var metrics = server.metricsSnapshot();
+                assertEquals(3, metrics.received().get(ServerMetrics.Family.HISTORY_QUERY).messages());
+                assertEquals(1, metrics.rejected().get(ServerMetrics.Rejection.HISTORY_DENIED));
                 Thread.sleep(300);
                 assertTrue(a.historyQuery(new HistoryWire.Request(identity,3,List.of("population.total"),0,30,1,1000)));
                 Thread.sleep(350);

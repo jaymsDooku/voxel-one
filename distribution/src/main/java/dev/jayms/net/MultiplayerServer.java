@@ -1,6 +1,7 @@
 package dev.jayms.net;
 
 import dev.jayms.GameIdentity;
+import dev.jayms.net.ServerMetrics.*;
 
 import dev.jayms.net.city.*;
 import dev.jayms.net.model.*;
@@ -18,6 +19,15 @@ import javax.net.ssl.SSLServerSocket;
 
 /** Authenticated headless server; world mutations and queued broadcasts have one total order. */
 public final class MultiplayerServer implements AutoCloseable {
+    private final ServerMetrics metrics = new ServerMetrics();
+    public ServerMetrics.Snapshot metricsSnapshot() { return metrics.snapshot(); }
+
+    // Package-private stream boundary for deterministic backpressure and filesystem tests.
+    interface Streams {
+        default OutputStream socket(Socket socket) throws IOException { return socket.getOutputStream(); }
+        default OutputStream checkpoint(Path path) throws IOException { return Files.newOutputStream(path); }
+    }
+    private final Streams streams;
     private final ServerSocket listener;
     private final AccountStore accounts;
     private final Map<Integer, Peer> peers = new HashMap<>();
@@ -93,6 +103,13 @@ public final class MultiplayerServer implements AutoCloseable {
     public MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
             SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
             int requestedGenerator) throws IOException {
+        this(bind, port, save, accounts, tls, seed, game, production, requestedGenerator, new Streams() {});
+    }
+
+    MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
+            SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
+            int requestedGenerator, Streams streams) throws IOException {
+        this.streams = streams;
         terrain = new Terrain(seed, requestedGenerator);
         this.save = save;
         this.accounts = accounts;
@@ -225,6 +242,7 @@ public final class MultiplayerServer implements AutoCloseable {
             try {
                 Socket socket = listener.accept();
                 if (!connections.tryAcquire()) {
+                    metrics.reject(Rejection.CONNECTION_LIMIT);
                     socket.close();
                     continue;
                 }
@@ -268,14 +286,28 @@ public final class MultiplayerServer implements AutoCloseable {
         Peer peer = null;
         String username = null;
         boolean reserved = false;
+        ServerMetrics.Input input = null;
+        ServerMetrics.Output output = null;
+        boolean handedOff = false;
         try (socket) {
-            var in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
-            var out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
+            input = metrics.new Input(new BufferedInputStream(socket.getInputStream()));
+            output = metrics.new Output(new BufferedOutputStream(streams.socket(socket)));
+            var in = new DataInputStream(input);
+            var out = new DataOutputStream(output);
+            input.family = Family.AUTH;
+
             if (in.readInt() != Protocol.MAGIC || in.readInt() != Protocol.VERSION) {
+                input.fail();
+                metrics.reject(Rejection.VERSION);
+                output.family = Family.AUTH;
                 authReply(out, false, "Client version mismatch; download the latest client.");
                 return;
             }
-            if (!allowAttempt(socket.getInetAddress().getHostAddress()) || !hashing.tryAcquire()) {
+            boolean allowed = allowAttempt(socket.getInetAddress().getHostAddress());
+            if (!allowed || !hashing.tryAcquire()) {
+                input.fail();
+                metrics.reject(allowed ? Rejection.HASH_BUSY : Rejection.LOGIN_RATE);
+                output.family = Family.AUTH;
                 authReply(out, false, "Too many login attempts. Try again later.");
                 return;
             }
@@ -284,6 +316,8 @@ public final class MultiplayerServer implements AutoCloseable {
                 int action = in.readUnsignedByte();
                 username = Protocol.readText(in, 16);
                 char[] password = Protocol.readText(in, 128).toCharArray();
+                input.complete(Family.AUTH);
+                output.family = Family.AUTH;
                 try {
                     authenticated =
                             action == Protocol.REGISTER
@@ -291,6 +325,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                     : action == Protocol.LOGIN
                                             && accounts.authenticate(username, password);
                 } catch (IOException e) {
+                    metrics.reject(Rejection.AUTH);
                     authReply(out, false, e.getMessage());
                     return;
                 } finally {
@@ -300,6 +335,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 hashing.release();
             }
             if (!authenticated) {
+                metrics.reject(Rejection.AUTH);
                 authReply(out, false, "Login failed or username unavailable.");
                 return;
             }
@@ -313,15 +349,19 @@ public final class MultiplayerServer implements AutoCloseable {
             CityFrame initialCity;
             synchronized (this) {
                 if (!running || sessions.size() >= 32) {
+                    metrics.reject(Rejection.FULL_OR_STOPPING);
                     authReply(out, false, "Server full or stopping.");
                     return;
                 }
                 if (!sessions.add(username)) {
+                    metrics.reject(Rejection.DUPLICATE);
                     authReply(out, false, "This account is already playing.");
                     return;
                 }
                 reserved = true;
-                peer = new Peer(socket, out, username, safeSpawn(ids.incrementAndGet()));
+                metrics.reserved.incrementAndGet();
+                peer = new Peer(socket, out, output, username, safeSpawn(ids.incrementAndGet()));
+                metrics.outboxes.add(peer.box);
                 inventories.computeIfAbsent(username, k -> new Inventory());
                 health.putIfAbsent(username, 20);
                 snapshot = new LinkedHashMap<>(edits);
@@ -332,7 +372,10 @@ public final class MultiplayerServer implements AutoCloseable {
                 initialHealth = health.get(username);
                 initialCity = city.frame();
             }
+            long started = System.nanoTime();
+            peer.box.writing = new Write(started, started);
             authReply(out, true, "Welcome " + username);
+            output.family = Family.SNAPSHOT;
             out.writeInt(peer.pose.id());
             peer.pose.write(out);
             out.writeUTF(username);
@@ -352,7 +395,14 @@ public final class MultiplayerServer implements AutoCloseable {
             for (ItemDrop drop : initialDrops.values()) drop.write(out);
             initialCity.write(out);
             out.flush();
-            if (in.readUnsignedByte() != Protocol.READY) throw new IOException("Expected ready");
+            peer.box.writing = null;
+            input.family = Family.READY;
+            if (in.readUnsignedByte() != Protocol.READY) {
+                input.fail();
+                metrics.reject(Rejection.INVALID_READY);
+                throw new IOException("Expected ready");
+            }
+            input.complete(Family.READY);
             synchronized (this) {
                 peer.enqueue(new Event(Protocol.READY, null, null, null, 0, false));
                 for (var model : models.entries())
@@ -389,17 +439,25 @@ public final class MultiplayerServer implements AutoCloseable {
                 peers.put(peer.pose.id(), peer);
                 broadcast(new Event(Protocol.JOIN, peer.pose, null, peer.name, 0, true));
                 peer.enqueue(cityState());
+                peer.box.ready = true;
+                handedOff = true;
                 peer.startWriter();
             }
             long second = System.nanoTime();
             int messages = 0;
             while (running) {
                 int type = in.readUnsignedByte();
+                input.family = Family.of(type);
                 if (System.nanoTime() - second > 1000000000L) {
                     second = System.nanoTime();
                     messages = 0;
                 }
-                if (++messages > 120) { recordTransportFailure(TransportFailure.MESSAGE_RATE); throw new IOException("Message rate exceeded"); }
+                if (++messages > 120) {
+                    input.fail();
+                    metrics.reject(Rejection.MESSAGE_RATE);
+                    recordTransportFailure(TransportFailure.MESSAGE_RATE);
+                    throw new IOException("Message rate exceeded");
+                }
                 Protocol.Pose pose = type == Protocol.MOVE ? Protocol.Pose.read(in) : null;
                 Protocol.BlockRequest request =
                         type == Protocol.BLOCK ? Protocol.BlockRequest.read(in) : null;
@@ -407,9 +465,12 @@ public final class MultiplayerServer implements AutoCloseable {
                 int swapB = type == Protocol.SWAP ? in.readUnsignedByte() : -1;
                 if(type==Protocol.HISTORY_QUERY) {
                     var historyRequest=HistoryWire.Request.read(in);
+                    input.complete(Family.HISTORY_QUERY);
                     long now=System.nanoTime();
-                    if(now-peer.lastHistory<250_000_000L || !peer.historyPending.compareAndSet(false,true))
+                    if(now-peer.lastHistory<250_000_000L || !peer.historyPending.compareAndSet(false,true)) {
+                        metrics.reject(Rejection.HISTORY_RATE);
                         throw new IOException("History query rate exceeded");
+                    }
                     peer.lastHistory=now;
                     final Peer historyPeer=peer;
                     workers.submit(()->{
@@ -419,7 +480,11 @@ public final class MultiplayerServer implements AutoCloseable {
                             try {
                                 var reply=city.history.query(historyRequest.city(),historyRequest.request(),historyRequest.ids(),historyRequest.start(),historyRequest.end(),historyRequest.resolution(),historyRequest.limit());
                                 response.writeBoolean(true);HistoryWire.write(response,reply);
-                            }catch(IllegalArgumentException invalid){response.writeBoolean(false);response.writeUTF(invalid.getMessage());}
+                            } catch (IllegalArgumentException invalid) {
+                                metrics.reject(Rejection.HISTORY_DENIED);
+                                response.writeBoolean(false);
+                                response.writeUTF(invalid.getMessage());
+                            }
                             historyPeer.enqueue(new Event(Protocol.HISTORY_REPLY,null,null,null,0,true,null,null,0,null,null,bytes.toByteArray()));
                         }catch(IOException ignored){historyPeer.disconnect();}
 
@@ -436,196 +501,222 @@ public final class MultiplayerServer implements AutoCloseable {
                 Protocol.Pose craftPose = type == Protocol.CRAFT || type == Protocol.DROP_ITEM ? Protocol.Pose.read(in) : null;
                 CityCommand cityCommand =
                         type == Protocol.CITY_COMMAND ? CityCommand.read(in) : null;
+                switch (type) {
+                    case Protocol.CITY_COMMAND, Protocol.MOVE, Protocol.BLOCK, Protocol.SWAP,
+                            Protocol.CRAFT, Protocol.DROP_ITEM, Protocol.MODEL_CREATE -> input.complete(input.family);
+                    default -> {
+                        input.family = Family.UNKNOWN;
+                        input.fail();
+                        metrics.reject(Rejection.UNKNOWN_MESSAGE);
+                        recordTransportFailure(TransportFailure.UNKNOWN_MESSAGE);
+                        throw new IOException("Unknown message");
+                    }
+                }
                 if (type == Protocol.CITY_COMMAND) cityCommandStage = CityCommandStage.WAITING;
+                var sample = metrics.new Sample(Operation.COMMAND);
                 synchronized (this) {
-                    if (type == Protocol.CITY_COMMAND) {
-                        cityCommandStage = CityCommandStage.RUNNING;
-                        String result;
-                        long now = System.nanoTime();
-                        if (now - peer.lastCity < 500_000_000L)
-                            result = "Wait briefly before another city command";
-                        else {
-                            peer.lastCity = now;
-                            result = city.command(cityCommand, peer.pose.id(), peer.pose);
-                        }
-                        peer.enqueue(new Event(Protocol.CITY_RESULT, null, null, result, 0, true));
-                        cityCommandStage = CityCommandStage.REPLY_QUEUED;
-                        broadcast(cityState());
-                    } else if (type == Protocol.MOVE) {
-                        checkPose(peer, pose);
-                        updateHealth(peer, pose);
-                        city.riderMoved(peer.pose.id(), peer.pose);
-                        broadcast(new Event(type, peer.pose, null, null, 0, true));
-                    } else if (type == Protocol.BLOCK) {
-                        // The edit carries the exact pose when clicked, ordered ahead of this
-                        // mutation.
-                        checkPose(peer, request.pose());
-                        peer.pose = request.pose();
-                        var e = request.edit();
-                        var p = peer.pose;
-                        int current = e.validFor(terrain.version) ? voxels.region(e) : 0;
-                        double distance =
-                                Math.pow(e.minX() + e.size() / 2 - p.x(), 2)
-                                        + Math.pow(e.minY() + e.size() / 2 - p.y() - 1.6, 2)
-                                        + Math.pow(e.minZ() + e.size() / 2 - p.z(), 2);
-                        boolean accepted =
-                                e.validFor(terrain.version)
-                                        && models.has(e.type())
-                                        && distance <= 49
-                                        && (e.type() != 0 || drops.size() < 100000)
-                                        && (e.type() == 0
-                                                ? current != 0 && current != Blocks.PARTIAL
-                                                : current == 0)
-                                        && (e.type() == 0
-                                                || request.slot() >= 0
-                                                        && request.slot() < Inventory.HOTBAR
-                                                        && inventories
-                                                                        .get(peer.name)
-                                                                        .type(request.slot())
-                                                                == e.type()
-                                                        && inventories
-                                                                        .get(peer.name)
-                                                                        .count(request.slot())
-                                                                > 0)
-                                        && (e.type() == 0
-                                                || peers.values().stream()
-                                                        .noneMatch(
-                                                                other -> overlaps(other.pose, e)))
-                                        && (e.type() == 0
-                                                || !CityOccupancy.overlaps(city.frame(), e));
-                        if (accepted) {
-                            if (e.type() != 0)
-                                inventories.get(peer.name).take(request.slot(), e.type());
-                            else {
-                                ItemDrop drop =
-                                        new ItemDrop(
-                                                ++nextDrop,
-                                                current,
-                                                1,
-                                                e.minX() + e.size() / 2,
-                                                e.minY() + .35f,
-                                                e.minZ() + e.size() / 2);
-                                drops.put(drop.id(), drop);
-                                broadcast(
-                                        new Event(
-                                                Protocol.DROP,
-                                                null,
-                                                null,
-                                                null,
-                                                0,
-                                                true,
-                                                null,
-                                                drop,
-                                                0));
-                            }
-                            sendInventory(peer);
-                            voxels.apply(e);
-                            WorldVoxels.remember(edits, e);
-                            broadcast(new Event(Protocol.BLOCK, null, e, null, 0, true));
-                            broadcast(new Event(Protocol.MOVE, peer.pose, null, null, 0, true));
-                        }
-                        peer.enqueue(
-                                new Event(
-                                        Protocol.EDIT_RESULT,
-                                        null,
-                                        e.withType(accepted ? e.type() : current),
-                                        null,
-                                        request.requestId(),
-                                        accepted,
-                                        null,
-                                        null,
-                                        0,
-                                        null,
-                                        new Protocol.CellState(
-                                                e.x(),
-                                                e.y(),
-                                                e.z(),
-                                                voxels.cell(e.x(), e.y(), e.z()).copy().freeze())));
-                    } else if (type == Protocol.SWAP) {
-                        if (swapA >= Inventory.SIZE || swapB >= Inventory.SIZE)
-                            throw new IOException("Invalid inventory slot");
-                        inventories.get(peer.name).swap(swapA, swapB);
-                        sendInventory(peer);
-                    } else if (type == Protocol.CRAFT || type == Protocol.DROP_ITEM) {
-                        checkPose(peer, craftPose);
-                        peer.pose = craftPose;
-                        boolean accepted=false;
-                        String message;
-                        if(craftRequest<=peer.lastCraftRequest) message="Repeated inventory request.";
-                        else {
-                            peer.lastCraftRequest=craftRequest;
-                            Inventory current=inventories.get(peer.name);
-                            if(type==Protocol.DROP_ITEM) {
-                                if(dropSlot>=Inventory.HOTBAR||current.count(dropSlot)==0) message="Nothing to drop.";
-                                else if(drops.size()>=Crafting.MAX_DROPS||nextDrop==Integer.MAX_VALUE) message="Too many ground items.";
-                                else {
-                                    int item=current.type(dropSlot);
-                                    var drop=new ItemDrop(++nextDrop,item,1,Items.dropX(peer.pose.x()),peer.pose.y()+.35f,peer.pose.z());
-                                    current.take(dropSlot,item); drops.put(drop.id(),drop);
-                                    broadcast(new Event(Protocol.DROP,null,null,null,0,true,null,drop,0));
-                                    accepted=true; message="Dropped "+Items.name(item)+".";
-                                }
+                    try (sample) {
+                        sample.acquired();
+                        if (type == Protocol.CITY_COMMAND) {
+                            cityCommandStage = CityCommandStage.RUNNING;
+                            String result;
+                            long now = System.nanoTime();
+                            if (now - peer.lastCity < 500_000_000L) {
+                                metrics.reject(Rejection.CITY_RATE);
+                                result = "Wait briefly before another city command";
                             } else {
-                                var result=Crafting.prepare(current,recipe,batches,Crafting.MAX_DROPS-drops.size());
-                                message=result.message();
-                                int needed=Crafting.dropSlots(result.output(),result.excess());
-                                if(result.accepted() && nextDrop>Integer.MAX_VALUE-needed) message="Ground item IDs exhausted.";
-                                else if(result.accepted()) {
-                                    List<ItemDrop> prepared=new ArrayList<>();
-                                    int excess=result.excess();
-                                    for(int i=1;excess>0;i++) {
-                                        int n=Math.min(excess,Items.stackLimit(result.output()));
-                                        prepared.add(new ItemDrop(nextDrop+i,result.output(),n,peer.pose.x()+.4f,peer.pose.y()+.35f,peer.pose.z()));
-                                        excess-=n;
-                                    }
-                                    inventories.put(peer.name,result.inventory());
-                                    for(var drop:prepared) {
-                                        drops.put(drop.id(),drop);
+                                peer.lastCity = now;
+                                result = city.command(cityCommand, peer.pose.id(), peer.pose);
+                            }
+                            peer.enqueue(new Event(Protocol.CITY_RESULT, null, null, result, 0, true));
+                            cityCommandStage = CityCommandStage.REPLY_QUEUED;
+                            broadcast(cityState());
+                        } else if (type == Protocol.MOVE) {
+                            checkPose(peer, pose);
+                            updateHealth(peer, pose);
+                            city.riderMoved(peer.pose.id(), peer.pose);
+                            broadcast(new Event(type, peer.pose, null, null, 0, true));
+                        } else if (type == Protocol.BLOCK) {
+                            // The edit carries the exact pose when clicked, ordered ahead of this
+                            // mutation.
+                            checkPose(peer, request.pose());
+                            peer.pose = request.pose();
+                            var e = request.edit();
+                            var p = peer.pose;
+                            int current = e.validFor(terrain.version) ? voxels.region(e) : 0;
+                            double distance =
+                                    Math.pow(e.minX() + e.size() / 2 - p.x(), 2)
+                                            + Math.pow(e.minY() + e.size() / 2 - p.y() - 1.6, 2)
+                                            + Math.pow(e.minZ() + e.size() / 2 - p.z(), 2);
+                            boolean accepted =
+                                    e.validFor(terrain.version)
+                                            && models.has(e.type())
+                                            && distance <= 49
+                                            && (e.type() != 0 || drops.size() < 100000)
+                                            && (e.type() == 0
+                                                    ? current != 0 && current != Blocks.PARTIAL
+                                                    : current == 0)
+                                            && (e.type() == 0
+                                                    || request.slot() >= 0
+                                                            && request.slot() < Inventory.HOTBAR
+                                                            && inventories
+                                                                            .get(peer.name)
+                                                                            .type(request.slot())
+                                                                    == e.type()
+                                                            && inventories
+                                                                            .get(peer.name)
+                                                                            .count(request.slot())
+                                                                    > 0)
+                                            && (e.type() == 0
+                                                    || peers.values().stream()
+                                                            .noneMatch(
+                                                                    other -> overlaps(other.pose, e)))
+                                            && (e.type() == 0
+                                                    || !CityOccupancy.overlaps(city.frame(), e));
+                            if (accepted) {
+                                if (e.type() != 0)
+                                    inventories.get(peer.name).take(request.slot(), e.type());
+                                else {
+                                    ItemDrop drop =
+                                            new ItemDrop(
+                                                    ++nextDrop,
+                                                    current,
+                                                    1,
+                                                    e.minX() + e.size() / 2,
+                                                    e.minY() + .35f,
+                                                    e.minZ() + e.size() / 2);
+                                    drops.put(drop.id(), drop);
+                                    broadcast(
+                                            new Event(
+                                                    Protocol.DROP,
+                                                    null,
+                                                    null,
+                                                    null,
+                                                    0,
+                                                    true,
+                                                    null,
+                                                    drop,
+                                                    0));
+                                }
+                                sendInventory(peer);
+                                voxels.apply(e);
+                                WorldVoxels.remember(edits, e);
+                                broadcast(new Event(Protocol.BLOCK, null, e, null, 0, true));
+                                broadcast(new Event(Protocol.MOVE, peer.pose, null, null, 0, true));
+                            }
+                            if (!accepted) metrics.reject(Rejection.EDIT_DENIED);
+                            peer.enqueue(
+                                    new Event(
+                                            Protocol.EDIT_RESULT,
+                                            null,
+                                            e.withType(accepted ? e.type() : current),
+                                            null,
+                                            request.requestId(),
+                                            accepted,
+                                            null,
+                                            null,
+                                            0,
+                                            null,
+                                            new Protocol.CellState(
+                                                    e.x(),
+                                                    e.y(),
+                                                    e.z(),
+                                                    voxels.cell(e.x(), e.y(), e.z()).copy().freeze())));
+                        } else if (type == Protocol.SWAP) {
+                            if (swapA >= Inventory.SIZE || swapB >= Inventory.SIZE) {
+                                metrics.reject(Rejection.INVALID_SLOT);
+                                throw new IOException("Invalid inventory slot");
+                            }
+                            inventories.get(peer.name).swap(swapA, swapB);
+                            sendInventory(peer);
+                        } else if (type == Protocol.CRAFT || type == Protocol.DROP_ITEM) {
+                            checkPose(peer, craftPose);
+                            peer.pose = craftPose;
+                            boolean accepted=false;
+                            String message;
+                            if(craftRequest<=peer.lastCraftRequest) message="Repeated inventory request.";
+                            else {
+                                peer.lastCraftRequest=craftRequest;
+                                Inventory current=inventories.get(peer.name);
+                                if(type==Protocol.DROP_ITEM) {
+                                    if(dropSlot>=Inventory.HOTBAR||current.count(dropSlot)==0) message="Nothing to drop.";
+                                    else if(drops.size()>=Crafting.MAX_DROPS||nextDrop==Integer.MAX_VALUE) message="Too many ground items.";
+                                    else {
+                                        int item=current.type(dropSlot);
+                                        var drop=new ItemDrop(++nextDrop,item,1,Items.dropX(peer.pose.x()),peer.pose.y()+.35f,peer.pose.z());
+                                        current.take(dropSlot,item); drops.put(drop.id(),drop);
                                         broadcast(new Event(Protocol.DROP,null,null,null,0,true,null,drop,0));
+                                        accepted=true; message="Dropped "+Items.name(item)+".";
                                     }
-                                    nextDrop+=needed; accepted=true;
+                                } else {
+                                    var result=Crafting.prepare(current,recipe,batches,Crafting.MAX_DROPS-drops.size());
+                                    message=result.message();
+                                    int needed=Crafting.dropSlots(result.output(),result.excess());
+                                    if(result.accepted() && nextDrop>Integer.MAX_VALUE-needed) message="Ground item IDs exhausted.";
+                                    else if(result.accepted()) {
+                                        List<ItemDrop> prepared=new ArrayList<>();
+                                        int excess=result.excess();
+                                        for(int i=1;excess>0;i++) {
+                                            int n=Math.min(excess,Items.stackLimit(result.output()));
+                                            prepared.add(new ItemDrop(nextDrop+i,result.output(),n,peer.pose.x()+.4f,peer.pose.y()+.35f,peer.pose.z()));
+                                            excess-=n;
+                                        }
+                                        inventories.put(peer.name,result.inventory());
+                                        for(var drop:prepared) {
+                                            drops.put(drop.id(),drop);
+                                            broadcast(new Event(Protocol.DROP,null,null,null,0,true,null,drop,0));
+                                        }
+                                        nextDrop+=needed; accepted=true;
+                                    }
                                 }
                             }
+                            if(accepted) sendInventory(peer);
+                            else metrics.reject(type == Protocol.CRAFT ? Rejection.CRAFT_DENIED : Rejection.DROP_DENIED);
+                            peer.enqueue(new Event(Protocol.CRAFT_RESULT,null,null,message,craftRequest,accepted));
+                        } else if (type == Protocol.MODEL_CREATE) {
+                            String message;
+                            boolean accepted = false;
+                            boolean limited = System.nanoTime() - peer.lastModel < 2_000_000_000L;
+                            try {
+                                if (limited)
+                                    throw new IOException(
+                                            "Wait two seconds before creating another model item");
+                                peer.lastModel = System.nanoTime();
+                                int existing = models.find(model);
+                                int id = existing < 0 ? models.nextId() : existing;
+                                if (!inventories.get(peer.name).hasSpace(id))
+                                    throw new IOException("Inventory full: make an empty slot first");
+                                var entry = models.register(model, peer.name);
+                                if (existing < 0) broadcast(modelEvent(entry));
+                                inventories.get(peer.name).add(entry.id(), 1);
+                                sendInventory(peer);
+                                accepted = true;
+                                message =
+                                        "Created "
+                                                + entry.definition().name()
+                                                + ". Close the editor and select its hotbar slot to"
+                                                + " place it.";
+                            } catch (IOException e) {
+                                metrics.reject(limited ? Rejection.MODEL_RATE : Rejection.MODEL_DENIED);
+                                message = e.getMessage();
+                            }
+                            peer.enqueue(
+                                    new Event(
+                                            Protocol.MODEL_RESULT,
+                                            null,
+                                            null,
+                                            message,
+                                            modelRequest,
+                                            accepted));
                         }
-                        if(accepted) sendInventory(peer);
-                        peer.enqueue(new Event(Protocol.CRAFT_RESULT,null,null,message,craftRequest,accepted));
-                    } else if (type == Protocol.MODEL_CREATE) {
-                        String message;
-                        boolean accepted = false;
-                        try {
-                            if (System.nanoTime() - peer.lastModel < 2_000_000_000L)
-                                throw new IOException(
-                                        "Wait two seconds before creating another model item");
-                            peer.lastModel = System.nanoTime();
-                            int existing = models.find(model);
-                            int id = existing < 0 ? models.nextId() : existing;
-                            if (!inventories.get(peer.name).hasSpace(id))
-                                throw new IOException("Inventory full: make an empty slot first");
-                            var entry = models.register(model, peer.name);
-                            if (existing < 0) broadcast(modelEvent(entry));
-                            inventories.get(peer.name).add(entry.id(), 1);
-                            sendInventory(peer);
-                            accepted = true;
-                            message =
-                                    "Created "
-                                            + entry.definition().name()
-                                            + ". Close the editor and select its hotbar slot to"
-                                            + " place it.";
-                        } catch (IOException e) {
-                            message = e.getMessage();
-                        }
-                        peer.enqueue(
-                                new Event(
-                                        Protocol.MODEL_RESULT,
-                                        null,
-                                        null,
-                                        message,
-                                        modelRequest,
-                                        accepted));
-                    } else { recordTransportFailure(TransportFailure.UNKNOWN_MESSAGE); throw new IOException("Unknown message"); }
+                        sample.success();
+                    }
                 }
             }
         } catch (IOException e) {
+            if (input != null && input.family != null && !(e instanceof EOFException)
+                    && !(e instanceof SocketException) && !(e instanceof SocketTimeoutException))
+                metrics.reject(Rejection.MALFORMED);
             if (running && peer != null && !(e instanceof EOFException)) {
                 TransportFailure reason = e instanceof SocketTimeoutException ? TransportFailure.READ_TIMEOUT
                         : "Invalid movement".equals(e.getMessage()) ? TransportFailure.INVALID_MOVEMENT
@@ -637,8 +728,14 @@ public final class MultiplayerServer implements AutoCloseable {
             if (running && !(e instanceof EOFException))
                 System.out.println("Connection closed: " + e.getMessage());
         } finally {
+            if (input != null) input.fail();
+            if (!handedOff && output != null) output.fail();
             synchronized (this) {
-                if (reserved) sessions.remove(username);
+                if (reserved) {
+                    sessions.remove(username);
+                    metrics.reserved.decrementAndGet();
+                }
+                if (peer != null) metrics.outboxes.remove(peer.box);
                 if (peer != null && peers.remove(peer.pose.id()) != null) {
                     city.release(peer.pose.id());
                     broadcast(new Event(Protocol.LEAVE, peer.pose, null, null, 0, true));
@@ -693,7 +790,18 @@ public final class MultiplayerServer implements AutoCloseable {
         }
     }
 
-    private synchronized void tickItems() {
+    private void tickItems() {
+        var sample = metrics.new Sample(Operation.TICK);
+        synchronized (this) {
+            try (sample) {
+                sample.acquired();
+                tickLocked();
+                sample.success();
+            }
+        }
+    }
+
+    private void tickLocked() {
         if (!running) return;
         long now = System.nanoTime();
         city.advance((now - lastTick) / 1e9);
@@ -740,6 +848,7 @@ public final class MultiplayerServer implements AutoCloseable {
 
     private void checkPose(Peer peer, Protocol.Pose pose) throws IOException {
         if (!pose.validFor(terrain.version) || pose.id() != peer.pose.id() || !models.has(pose.heldItem())) {
+            metrics.reject(Rejection.INVALID_MOVEMENT);
             recordTransportFailure(TransportFailure.INVALID_MOVEMENT);
             throw new IOException("Invalid movement");
         }
@@ -898,9 +1007,11 @@ public final class MultiplayerServer implements AutoCloseable {
         long lastModel, lastCity, lastHistory;
         final java.util.concurrent.atomic.AtomicBoolean historyPending=new java.util.concurrent.atomic.AtomicBoolean();
         int lastCraftRequest;
-        final BlockingQueue<Event> queue = new ArrayBlockingQueue<>(512);
+        final Outbox<Event> box = new Outbox<>();
+        final ServerMetrics.Output output;
 
-        Peer(Socket socket, DataOutputStream out, String name, Protocol.Pose pose) {
+        Peer(Socket socket, DataOutputStream out, ServerMetrics.Output output, String name, Protocol.Pose pose) {
+            this.output = output;
             this.socket = socket;
             this.out = out;
             this.name = name;
@@ -909,7 +1020,11 @@ public final class MultiplayerServer implements AutoCloseable {
         }
 
         void enqueue(Event e) {
-            if (!queue.offer(e)) { recordTransportFailure(TransportFailure.OUTPUT_QUEUE); disconnect(); }
+            if (!box.queue.offer(new Pending<>(e, System.nanoTime())) && box.overflow.compareAndSet(false, true)) {
+                metrics.reject(Rejection.OUTPUT_QUEUE);
+                recordTransportFailure(TransportFailure.OUTPUT_QUEUE);
+                disconnect();
+            }
         }
 
         void startWriter() {
@@ -917,8 +1032,11 @@ public final class MultiplayerServer implements AutoCloseable {
                     () -> {
                         try {
                             while (!socket.isClosed()) {
-                                Event e = queue.poll(1, TimeUnit.SECONDS);
-                                if (e == null) continue;
+                                var pending = box.queue.poll(1, TimeUnit.SECONDS);
+                                if (pending == null) continue;
+                                box.writing = new Write(pending.queuedAt(), System.nanoTime());
+                                Event e = pending.event();
+                                output.family = Family.of(e.type);
                                 out.writeByte(e.type);
                                 switch (e.type) {
                                     case Protocol.MOVE -> e.pose.write(out);
@@ -958,11 +1076,15 @@ public final class MultiplayerServer implements AutoCloseable {
                                     default -> throw new IOException("Unknown queued event");
                                 }
                                 out.flush();
+                                box.writing = null;
                                 if(e.type==Protocol.HISTORY_REPLY)historyPending.set(false);
                             }
                         } catch (IOException | InterruptedException e) {
                             if (running && !socket.isClosed() && e instanceof IOException) recordTransportFailure(TransportFailure.WRITE_IO);
                             disconnect();
+                        } finally {
+                            output.fail();
+                            box.writing = null;
                         }
                     });
         }
@@ -1029,12 +1151,23 @@ public final class MultiplayerServer implements AutoCloseable {
         }
     }
 
-    private synchronized void persist() throws IOException {
+    void persist() throws IOException {
         if (save == null) return;
+        var sample = metrics.new Sample(Operation.CHECKPOINT);
+        synchronized (this) {
+            try (sample) {
+                sample.acquired();
+                persistLocked();
+                sample.success();
+            }
+        }
+    }
+
+    private void persistLocked() throws IOException {
         Path absolute = save.toAbsolutePath();
         Files.createDirectories(absolute.getParent());
         Path temp = absolute.resolveSibling(absolute.getFileName() + ".tmp");
-        try (var out = new DataOutputStream(Files.newOutputStream(temp))) {
+        try (var out = new DataOutputStream(streams.checkpoint(temp))) {
             out.writeInt(Protocol.MAGIC);
             out.writeInt(-8);
             out.writeLong(terrain.seed);
