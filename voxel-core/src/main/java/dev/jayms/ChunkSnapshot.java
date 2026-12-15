@@ -8,9 +8,15 @@ import java.util.Map;
 /** Persistent octree roots and immutable border cells. No live world access on a mesh worker. */
 public final class ChunkSnapshot extends Chunk {
     private record Cell(int x,int y,int z) {}
-    private final SparseVoxelOctree root;
+    private record ReadView(SparseVoxelOctree tree, EditedBlocks edits) {
+        ReadView(Chunk chunk) { this(chunk.snapshot(), chunk.editedSnapshot()); }
+        int get(int x, int y, int z) {
+            return edits == null ? tree.get(x,y,z) : edits.read(tree,x,y,z);
+        }
+    }
+    private final ReadView root;
     private final Map<Cell,SparseVoxelOctree> borders = new HashMap<>();
-    private final Map<ChunkPos,SparseVoxelOctree> neighbors = new HashMap<>();
+    private final Map<ChunkPos,ReadView> neighbors = new HashMap<>();
     private final boolean empty,sealed,fractional;
     private int captured;
     private static final Face[] FACES=Face.values();
@@ -22,10 +28,10 @@ public final class ChunkSnapshot extends Chunk {
     private ChunkSnapshot(World world,ChunkPos pos,Chunk chunk,boolean sealed,boolean deferred) {
         terrainVersion = chunk.terrainVersion;
         generated = Map.copyOf(chunk.generated);
-        this.sealed=sealed;root=chunk.snapshot();empty=chunk.isEmpty();fractional=chunk.hasFractional();
+        this.sealed=sealed;root=new ReadView(chunk);empty=chunk.isEmpty();fractional=chunk.hasFractional();
         for(Face face:FACES) {
             Chunk adjacent=world.getLoadedChunks().get(new ChunkPos(pos.chunkX()+face.dx(),pos.chunkY()+face.dy(),pos.chunkZ()+face.dz()));
-            if(adjacent!=null)neighbors.put(new ChunkPos(face.dx(),face.dy(),face.dz()),adjacent.snapshot());
+            if(adjacent!=null)neighbors.put(new ChunkPos(face.dx(),face.dy(),face.dz()),new ReadView(adjacent));
         }
         if(!fractional || dev.jayms.net.Terrain.detailedVersion(terrainVersion))captured=1536;
         if(!deferred)pump(world,pos,Long.MAX_VALUE,1536);
@@ -49,7 +55,7 @@ public final class ChunkSnapshot extends Chunk {
     @Override public boolean hasFractional(){return fractional;}
     @Override public boolean isEmpty(){return empty;}
     @Override public int getBlock(int x,int y,int z) {
-        return x<0||y<0||z<0||x>=16||y>=16||z>=16?0:WorldVoxels.decode(root.uniform(x*16,y*16,z*16,16));
+        return x<0||y<0||z<0||x>=16||y>=16||z>=16?0:WorldVoxels.decode(root.tree.uniform(x*16,y*16,z*16,16));
     }
     @Override public int neighbor(int x,int y,int z) {
         if(x>=0&&y>=0&&z>=0&&x<16&&y<16&&z<16)return getBlock(x,y,z);
@@ -63,15 +69,17 @@ public final class ChunkSnapshot extends Chunk {
     }
     @Override int paletteNeighbor(int x,int y,int z) {
         if(x>=0&&y>=0&&z>=0&&x<16&&y<16&&z<16)return getBlock(x,y,z);
-        var tree=neighbors.get(new ChunkPos(Math.floorDiv(x,16),Math.floorDiv(y,16),Math.floorDiv(z,16)));
-        return tree==null?0:WorldVoxels.decode(tree.uniform(Math.floorMod(x,16)*16,Math.floorMod(y,16)*16,Math.floorMod(z,16)*16,16));
+        var view=neighbors.get(new ChunkPos(Math.floorDiv(x,16),Math.floorDiv(y,16),Math.floorDiv(z,16)));
+        return view==null?0:WorldVoxels.decode(view.tree.uniform(Math.floorMod(x,16)*16,Math.floorMod(y,16)*16,Math.floorMod(z,16)*16,16));
+    }
+    @Override public int material(int x, int y, int z) {
+        return WorldVoxels.decode(value(x,y,z));
     }
     @Override public int value(int x,int y,int z) {
         if(x>=0&&y>=0&&z>=0&&x<256&&y<256&&z<256)return root.get(x,y,z);
-        // V6 clips both sides of full/partial joins. Read the captured root directly.
-        // Leave unloaded edges open until World.dirtyNeighbors schedules the remesh.
-        if (dev.jayms.net.Terrain.detailedVersion(terrainVersion)) {
-            var tree = neighbors.get(new ChunkPos(Math.floorDiv(x,256),Math.floorDiv(y,256),Math.floorDiv(z,256)));
+        // Prefer the captured loaded neighbor. Legacy unloaded edges use captured world cells.
+        var tree = neighbors.get(new ChunkPos(Math.floorDiv(x,256),Math.floorDiv(y,256),Math.floorDiv(z,256)));
+        if (tree != null || dev.jayms.net.Terrain.detailedVersion(terrainVersion)) {
             if (tree == null) return 0;
             int value = tree.get(Math.floorMod(x,256),Math.floorMod(y,256),Math.floorMod(z,256));
             int own = root.get(clamp(x,255),clamp(y,255),clamp(z,255));
@@ -84,6 +92,6 @@ public final class ChunkSnapshot extends Chunk {
     }
     private static int clamp(int value,int max){return Math.max(0,Math.min(max,value));}
     private static boolean opaque(int type){return type!=0&&type!=dev.jayms.net.Blocks.PARTIAL&&type!=dev.jayms.net.Blocks.WATER&&type!=dev.jayms.net.Blocks.GLASS&&!dev.jayms.net.Blocks.isModel(type);}
-    @Override public SparseVoxelOctree cell(int x,int y,int z){return root.region(x*16,y*16,z*16,16);}
-    @Override public SparseVoxelOctree snapshot(){return root;}
+    @Override public SparseVoxelOctree cell(int x,int y,int z){return root.tree.region(x*16,y*16,z*16,16);}
+    @Override public SparseVoxelOctree snapshot(){return root.tree;}
 }

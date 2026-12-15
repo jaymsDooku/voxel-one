@@ -21,6 +21,9 @@ public class Chunk implements AutoCloseable {
             new dev.jayms.net.model.SparseVoxelOctree(256);
     private boolean dirty = true;
     private int fractionalCells;
+    private EditedBlocks edits;
+
+    EditedBlocks editedSnapshot() { return edits == null ? null : edits.snapshot(); }
     List<AlpineScenery.Instance> scenery = List.of();
     public List<AlpineScenery.Instance> scenery() { return scenery; }
 
@@ -38,6 +41,7 @@ public class Chunk implements AutoCloseable {
 
     void generate(TerrainCell[] cells) {
         countedVersion = Long.MIN_VALUE;
+        edits = null;
         blocks = dev.jayms.net.model.SparseVoxelOctree.generated(cells);
         for (int i = 0; i < cells.length; i++) {
             var cell = cells[i];
@@ -157,6 +161,7 @@ public class Chunk implements AutoCloseable {
             if (!generated.isEmpty()) generated.remove(index(x,y,z));
         }
         int i = index(x, y, z);
+        if (edits != null) edits.changed(i, false);
         terrainEquivalent=false;geometryVersion++;
         blocks.fill(
                 x * 16,
@@ -180,7 +185,8 @@ public class Chunk implements AutoCloseable {
     }
 
     public int value(int x, int y, int z) {
-        if (x >= 0 && y >= 0 && z >= 0 && x < 256 && y < 256 && z < 256) return blocks.get(x, y, z);
+        if (x >= 0 && y >= 0 && z >= 0 && x < 256 && y < 256 && z < 256)
+            return edits == null ? blocks.get(x,y,z) : edits.read(blocks,x,y,z);
         return world == null
                 ? 0
                 : world.value(
@@ -191,7 +197,7 @@ public class Chunk implements AutoCloseable {
 
     public int material(int x, int y, int z) {
         if (x >= 0 && y >= 0 && z >= 0 && x < 256 && y < 256 && z < 256)
-            return dev.jayms.net.WorldVoxels.decode(blocks.get(x, y, z));
+            return dev.jayms.net.WorldVoxels.decode(value(x, y, z));
         if (world == null) return 0;
         return world.material(
                 position.chunkX() * 256 + x,
@@ -225,6 +231,8 @@ public class Chunk implements AutoCloseable {
                 fz + side,
                 dev.jayms.net.WorldVoxels.encode(edit));
         boolean nowFractional=getBlock(x,y,z)==dev.jayms.net.Blocks.PARTIAL;
+        if (nowFractional && edits == null) edits = new EditedBlocks();
+        if (edits != null) edits.changed(index(x,y,z), nowFractional);
         if(wasFractional!=nowFractional)fractionalCells+=nowFractional?1:-1;
         if (edit.depth() == 0) models.remove(index(x, y, z));
         markDirty();

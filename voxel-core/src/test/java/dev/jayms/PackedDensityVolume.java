@@ -19,7 +19,7 @@ final class PackedDensityVolume {
     }
 
     // Overflow is intentional only in the generator.
-    private static int mix(int x) {
+    static int mix(int x) {
         x ^= x >>> 16;
         x *= 0x7feb352d;
         x ^= x >>> 15;
@@ -27,7 +27,7 @@ final class PackedDensityVolume {
         return x ^ (x >>> 16);
     }
 
-    private static int code(int index, int seed) {
+    static int code(int index, int seed) {
         int key = mix(seed ^ (index >>> 4));
         if ((index & 15) == (key & 15)) return 0;
         return 1 + (mix(index + seed) & 0x7fffffff) % 15;
