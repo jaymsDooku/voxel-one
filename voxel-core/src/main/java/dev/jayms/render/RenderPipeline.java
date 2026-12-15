@@ -40,6 +40,9 @@ public final class RenderPipeline implements AutoCloseable {
     private World sceneWorld;
     private long sceneRevision=Long.MIN_VALUE;
     private final BrickPass brickPass = Boolean.getBoolean("voxel.brickTraversal") ? new BrickPass() : null;
+    private final ShaderProgram opaqueDetail;
+    public int opaqueDetailChunks;
+    public long opaqueDetailQuads;
     public int visibleChunks, occludedChunks, traversedChunks;
     public long submittedDetailQuads, submittedDetailBytes;
     private final MaterialTextures materials = new MaterialTextures();
@@ -139,6 +142,8 @@ public final class RenderPipeline implements AutoCloseable {
         this.sharedVoxel = sharedVoxel;
         probes = new ReflectionProbes(sharedVoxel);
         try {
+            opaqueDetail = Boolean.getBoolean("voxel.opaqueDetail") && brickPass == null
+                    && !visibility.available() && !gpuDraw.enabled() ? ShaderProgram.opaqueDetail() : null;
             lightingStores.warmDefaults();
             configure(profile);
             atmosphere.quality(settings.atmosphereQuality);
@@ -635,6 +640,8 @@ public final class RenderPipeline implements AutoCloseable {
         viewProjection.set(projection).mul(view);
         visibleChunks = occludedChunks = traversedChunks = assistedChunks = 0;
         submittedDetailQuads = submittedDetailBytes = 0;
+        opaqueDetailChunks = 0;
+        opaqueDetailQuads = 0;
         int width = scaled(w);
         int height = scaled(h);
         if (width != actualWidth() || height != actualHeight()) {
@@ -659,6 +666,8 @@ public final class RenderPipeline implements AutoCloseable {
             brickPass.camera(projection,view,jitterX,jitterY);
             bindVoxels(brickPass.shader, projection, view, camera, jitterX, jitterY);
         }
+        if (opaqueDetail != null)
+            bindVoxels(opaqueDetail, projection, view, camera, jitterX, jitterY);
         bindVoxels(voxel, projection, view, camera, jitterX, jitterY);
     }
 
@@ -914,15 +923,34 @@ public final class RenderPipeline implements AutoCloseable {
     public void detail(World world, java.util.Set<ChunkPos> detailed, FrustumIntersection frustum,
                        ShaderProgram voxel, java.util.function.Consumer<Chunk> scenery) {
         var visible = visibility.available() ? new java.util.ArrayList<Chunk>() : null;
-        for (var entry : world.getLoadedChunks().entrySet()) {
-            ChunkPos p = entry.getKey();
-            if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) continue;
-            int x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
-            if (!frustum.testAab(x,y,z,x+16,y+16,z+16)) continue;
-            Chunk c=entry.getValue();
-            if (visible == null) drawDetail(voxel,c,p);
-            else visible.add(c);
-            if (!c.scenery().isEmpty()) scenery.accept(c);
+        ShaderProgram bound = voxel;
+        try {
+            for (var entry : world.getLoadedChunks().entrySet()) {
+                ChunkPos p = entry.getKey();
+                if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) continue;
+                int x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
+                if (!frustum.testAab(x,y,z,x+16,y+16,z+16)) continue;
+                Chunk c=entry.getValue();
+                if (visible != null) visible.add(c);
+                else {
+                    // Keep the original order, including equal-depth surfaces and page boundaries.
+                    ShaderProgram next = opaqueDetail != null && c.opaqueDetail() ? opaqueDetail : voxel;
+                    if (next != bound) {
+                        next.bind();
+                        bound = next;
+                    }
+                    drawDetail(bound,c,p);
+                }
+                if (!c.scenery().isEmpty()) {
+                    if (bound != voxel) {
+                        voxel.bind();
+                        bound = voxel;
+                    }
+                    scenery.accept(c);
+                }
+            }
+        } finally {
+            if (bound != voxel) voxel.bind();
         }
         if (visible == null) return;
         try {
@@ -937,10 +965,14 @@ public final class RenderPipeline implements AutoCloseable {
 
     private void drawDetail(ShaderProgram voxel, Chunk chunk, ChunkPos p) {
         voxel.setMatrix4("uModel",new Matrix4f().translation(p.chunkX()*16,p.chunkY()*16,p.chunkZ()*16));
-        chunk(chunk,p);
+        chunk(chunk,p,voxel == opaqueDetail);
     }
 
     public void chunk(Chunk chunk, ChunkPos p) {
+        chunk(chunk,p,false);
+    }
+
+    private void chunk(Chunk chunk, ChunkPos p, boolean opaque) {
         if (chunk.getMesh() == null) return;
         float x=p.chunkX()*16,y=p.chunkY()*16,z=p.chunkZ()*16;
         if (!hiZ.visible(viewProjection,x,y,z)) { occludedChunks++; return; }
@@ -952,6 +984,10 @@ public final class RenderPipeline implements AutoCloseable {
         }
         if (!visibility.draw(chunk))
             for (var page : chunk.meshPages()) gpuDraw.draw(page,viewProjection,x,y,z);
+        if (opaque) {
+            opaqueDetailChunks++;
+            opaqueDetailQuads += chunk.installedQuads();
+        }
         submittedDetailQuads += chunk.installedQuads();
         submittedDetailBytes += chunk.installedBytes();
     }
@@ -997,6 +1033,7 @@ public final class RenderPipeline implements AutoCloseable {
         glDeleteVertexArrays(vao);
         materials.close();
         atmosphere.close();
+        if (opaqueDetail != null) opaqueDetail.close();
         if (brickPass != null) brickPass.close();
         sky.close();
         far.close();

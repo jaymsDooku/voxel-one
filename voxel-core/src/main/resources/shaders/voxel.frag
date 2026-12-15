@@ -132,7 +132,9 @@ void main(){
     if(!brickHit(material))discard;
     if(uBrickDiagnostic==1){fragColor=vec4(vNormal,float(material));return;}
 #endif
+#ifndef OPAQUE_DETAIL
     if(vSurface.z==-2.)discard;
+#endif
     vec3 N=normalize(vNormal),L=normalize(-uLightDirection);vec3 albedo=uVertexColor==1?vColor:uColor;
     if(uLightingEnabled==0){fragColor=vec4(albedo*(.35+.65*max(dot(N,L),0.)),1.-uTransparency);return;}
     if(uVertexColor==1&&vSurface.z>=0.){

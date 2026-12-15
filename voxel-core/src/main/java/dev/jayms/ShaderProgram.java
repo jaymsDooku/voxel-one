@@ -24,10 +24,18 @@ public final class ShaderProgram implements AutoCloseable {
     }
 
     public static ShaderProgram brickTraversal() {
+        return voxelVariant("shaders/fullscreen.vert", "BRICK_TRAVERSAL");
+    }
+
+    public static ShaderProgram opaqueDetail() {
+        return voxelVariant("shaders/voxel.vert", "OPAQUE_DETAIL");
+    }
+
+    private static ShaderProgram voxelVariant(String vertex, String define) {
         String fragment = readFile("shaders/voxel.frag");
         int start = fragment.indexOf('\n') + 1;
-        return new ShaderProgram(readFile("shaders/fullscreen.vert"),
-                fragment.substring(0,start) + "#define BRICK_TRAVERSAL 1\n" + fragment.substring(start), null);
+        return new ShaderProgram(readFile(vertex),
+                fragment.substring(0,start) + "#define " + define + " 1\n" + fragment.substring(start), null);
     }
 
     public static ShaderProgram compute(String path) {
