@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T04:19:54+00:00",
+  "updatedAt": "2026-12-15T04:21:24+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6369,11 +6369,21 @@
           "kind": "link",
           "label": "Story 195",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/195"
+        },
+        {
+          "kind": "video",
+          "label": "phy010 bridge.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy010-bridge.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "phy010 bridge.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy010-bridge.png"
         }
       ],
       "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #285 merged.",
-      "updatedAt": "2026-12-15T04:08:45+00:00"
+      "note": "B control moved five timber blocks three cells down with both abutments intact. Seven F10 frames decoded on virtual X11 Mesa.",
+      "updatedAt": "2026-12-15T04:21:24+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
