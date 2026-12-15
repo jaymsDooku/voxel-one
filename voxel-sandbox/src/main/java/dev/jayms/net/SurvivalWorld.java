@@ -15,6 +15,9 @@ public class SurvivalWorld {
     public final WorldVoxels.History edits;
     public final long seed;
     public final int generatorVersion;
+    private SpanLedger span = SpanLedger.EMPTY;
+    public final SpanLedger span() { return span; }
+
     private int nextDrop;
     private float fallTop;
     private final Path save;
@@ -31,7 +34,7 @@ public class SurvivalWorld {
         if (Files.exists(save))
             try (var in = new DataInputStream(Files.newInputStream(save))) {
                 int version = in.readInt();
-                if (version < 3 || version > 9)
+                if (version < 3 || version > 10)
                     throw new IOException("Invalid offline world");
                 worldSeed = in.readLong();
                 generator = version >= 7 ? in.readInt() : Terrain.LEGACY_VERSION;
@@ -44,7 +47,7 @@ public class SurvivalWorld {
                 inventory = Inventory.read(in,version>=8);
                 health = in.readUnsignedByte();
                 if (health > 20) throw new IOException("Invalid saved health");
-                if (version == 9) {
+                if (version >= 9) {
                     loaded = WorldVoxels.History.restore(BrickEdits.read(in, generator, models, true), generator, models);
                 } else {
                     int n = in.readInt();
@@ -67,7 +70,8 @@ public class SurvivalWorld {
                     drops.put(d.id(), d);
                     nextDrop = Math.max(nextDrop, d.id());
                 }
-                if (version == 9 && in.read() != -1) throw new IOException("Trailing offline save data");
+                if (version == 10) span = SpanLedger.read(in, generator, loaded);
+                if (version >= 9 && in.read() != -1) throw new IOException("Trailing offline save data");
             }
         edits = loaded;
         Terrain.maxY(generator);
@@ -86,7 +90,44 @@ public class SurvivalWorld {
                 + ". Close the editor and select its hotbar slot to place it.";
     }
 
+    /** Owner-only relocation: no item generation or inventory consumption. */
+    protected final void relocate(dev.jayms.World world, SpanLedger next) throws IOException {
+        List<Protocol.Edit> batch;
+        if (!span.pending() && next.pending() && next.lastId() == span.lastId() + 1 && next.ticks() == 0) {
+            batch = next.removals();
+            var both = new ArrayList<>(batch);
+            both.addAll(next.destinations());
+            if (!edits.canRememberAll(both)) throw new IOException("Insufficient edit history");
+            for (var e : next.sources())
+                if (!e.equals(edits.get(e.key())) || !world.isLoaded(e.x(), e.y(), e.z())
+                        || world.getBlock(e.x(), e.y(), e.z()) != e.type())
+                    throw new IOException("Deck changed");
+        } else if (span.pending() && !next.pending() && next.lastId() == span.lastId()) {
+            batch = span.destinations();
+        } else throw new IOException("Stale bridge command");
+        for (var e : (next.pending() ? next : span).destinations()) {
+            if (!e.validFor(generatorVersion) || !world.isLoaded(e.x(), e.y(), e.z())
+                    || world.getBlock(e.x(), e.y(), e.z()) != Blocks.AIR)
+                throw new IOException("Landing blocked");
+        }
+        edits.applyBatch(BrickEdits.Frame.delta(generatorVersion, edits.revision(), batch), generatorVersion, models);
+        for (var e : batch) world.apply(e);
+        span = next;
+    }
+
+    protected final void spanProgress(int ticks) {
+        span = new SpanLedger(span.lastId(), span.sources(), span.fall(), ticks);
+    }
+
     public boolean edit(Protocol.Edit e, int old, int slot) {
+        if (span.pending()) {
+            if (span.sources().stream().anyMatch(cell -> cell.cellKey().equals(e.cellKey()))) return false;
+            // Keep room for the final write even if unrelated mining continues during the fall.
+            var reserve = new ArrayList<Protocol.Edit>();
+            reserve.add(e);
+            reserve.addAll(span.destinations());
+            if (!edits.canRememberAll(reserve)) return false;
+        }
         if (!e.validFor(generatorVersion) || !models.has(e.type()) || !edits.canRemember(e)) return false;
         if (e.type() == 0) {
             if (old == 0 || old == Blocks.PARTIAL) return false;
@@ -182,8 +223,8 @@ public class SurvivalWorld {
         Files.createDirectories(save.toAbsolutePath().getParent());
         Path temp = save.resolveSibling(save.getFileName() + ".tmp");
         try (var out = new DataOutputStream(Files.newOutputStream(temp))) {
-            boolean bricks = edits.revision() != 0;
-            out.writeInt(bricks ? 9 : 8);
+            boolean bricks = edits.revision() != 0 || span.lastId() != 0;
+            out.writeInt(span.lastId() != 0 ? 10 : bricks ? 9 : 8);
             out.writeLong(seed);
             out.writeInt(generatorVersion);
             models.write(out);
@@ -193,6 +234,7 @@ public class SurvivalWorld {
             else out.writeInt(0);
             out.writeInt(drops.size());
             for (var d : drops.values()) d.write(out);
+            if (span.lastId() != 0) span.write(out);
         }
         try {
             Files.move(
