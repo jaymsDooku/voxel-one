@@ -9,6 +9,20 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class TerrainSkirtTest {
+    @Test
+    void maskEdgesDistinguishHaloFromPartialAndFullCoverage() {
+        var tile = new Tile(0, 0, 32);
+        var ranges = new DistantTerrainMesher.Ranges(3, 6, 9, 3, null);
+        var selected = Set.of(tile, new Tile(-32, 0, 32), new Tile(32, 0, 32),
+                new Tile(0, -32, 32), new Tile(0, 32, 32));
+        int[] rows = new int[16];
+        rows[14] = rows[15] = 0xc000;
+        assertEquals(0, DistantTerrainRenderer.visibleIndices(tile, ranges, rows, -14, -14, selected, Set.of()));
+        assertEquals(9, DistantTerrainRenderer.visibleIndices(tile, ranges, rows, -15, -15, selected, Set.of()));
+        assertEquals(6, DistantTerrainRenderer.visibleIndices(tile, ranges, rows, -16, -16, selected, Set.of()));
+        assertEquals(3, DistantTerrainRenderer.visibleIndices(tile, ranges, rows, -17, -17, selected, Set.of()));
+    }
+
     @Test void v5AlwaysUsesTheCompleteMesh() {
         var terrain = Terrain.evolved(748291,8,AlpineSettings.Season.WINTER);
         var mesh = new DistantTerrainMesher(terrain,List.of()).prepare(new Tile(32,-480,32));
