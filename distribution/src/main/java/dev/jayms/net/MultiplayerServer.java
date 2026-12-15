@@ -307,8 +307,8 @@ public final class MultiplayerServer implements AutoCloseable {
         // Leave a command-processing window after slow city ticks. Fixed-rate catch-up can
         // monopolize this server monitor; simulation time already uses actual elapsed time.
         if (profile.mixed())
-            // Drain only changed near poses twice per 50 ms input frame. Far slots still run once.
-            saves.scheduleAtFixedRate(this::sendDetail, 6250, 6250, TimeUnit.MICROSECONDS);
+            // Spread 20 Hz detail and 5 Hz City updates over consecutive writer groups.
+            saves.scheduleAtFixedRate(this::sendDetail, 12500, 12500, TimeUnit.MICROSECONDS);
         else if (profile.detail())
             saves.scheduleAtFixedRate(this::sendDetail, 50, 50, TimeUnit.MILLISECONDS);
         saves.scheduleWithFixedDelay(this::tickItems, 100, 100, TimeUnit.MILLISECONDS);
@@ -987,10 +987,25 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private int stripe;
+    private CityStream.Publication publication;
+    private CityFrame publishedFrame;
+
     private synchronized void sendDetail() {
-        if (stripe == 0) detailTick++;
-        for (var receiver : peers.values())
-            if (!profile.mixed() || (receiver.pose.id() & 3) == (stripe & 3)) refresh(receiver, true);
+        if ((stripe & 3) == 0) detailTick++;
+        for (var receiver : peers.values()) {
+            int id = receiver.pose.id();
+            if (!profile.mixed() || (id & 3) == (stripe & 3)) refresh(receiver, true);
+            // A City burst can otherwise wake all 256 TLS readers at once. A later
+            // login already has a newer cut and must never apply the older frame.
+            if (publication != null && (id & 7) == stripe
+                    && receiver.cityCursor.revision() < publication.revision()) {
+                try {
+                    receiver.publishCity(publication,publishedFrame);
+                } catch (IOException invalid) {
+                    deadlines.execute(receiver::disconnect);
+                }
+            }
+        }
         if (profile.mixed()) stripe = (stripe+1) & 7;
     }
 
@@ -1017,7 +1032,7 @@ public final class MultiplayerServer implements AutoCloseable {
             if (!sent.containsKey(id)) {
                 receiver.enqueue(joinFrame(actor));
                 sent.put(id, actor.latest);
-            } else if (tick && actor.latest != sent.get(id) && (!far || stripe < 4) && DetailBudget.due(far, id, detailTick)) {
+            } else if (tick && actor.latest != sent.get(id) && DetailBudget.due(far, id, detailTick)) {
                 receiver.enqueue(far ? actor.distant : actor.latest);
                 sent.put(id, actor.latest);
             }
@@ -1216,8 +1231,11 @@ public final class MultiplayerServer implements AutoCloseable {
             else if (!peers.isEmpty()) {
                 var reference = city.frame();
                 try {
-                    var publication = new CityStream.Publication(++cityRevision,reference);
-                    for (var peer : peers.values()) peer.publishCity(publication,reference);
+                    var cut = new CityStream.Publication(++cityRevision,reference);
+                    if (profile.mixed()) {
+                        publication = cut;
+                        publishedFrame = reference;
+                    } else for (var peer : peers.values()) peer.publishCity(cut,reference);
                 } catch (IOException invalid) {
                     // A frame outside the transport budget must not stop scheduled simulation.
                     for (var peer : peers.values()) deadlines.execute(peer::disconnect);

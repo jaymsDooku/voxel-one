@@ -105,6 +105,8 @@ public final class CityStream {
         private final long revision;
         private final byte[] overview;
 
+        long revision() { return revision; }
+
         Publication(long revision, CityFrame frame) throws IOException {
             this.revision = revision;
             for (var c : frame.citizens()) add(c.id(), new Motion(c.x(),c.y(),c.z(),c.yaw(),c.phase()));
