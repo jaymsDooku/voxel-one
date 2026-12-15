@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T09:05:18+00:00",
+  "updatedAt": "2026-12-15T09:08:17+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6477,8 +6477,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "The fresh 2h trial kept 64 clients connected for 9,216,000 moves, 115,200 confirmed edits and 121 saves. Final state verification failed on an outstanding item drop. 27 pose samples exceeded the history buffer. Revising fault isolation and diagnostics before a clean repeat. No capacity change.",
-      "updatedAt": "2026-12-15T06:49:24+00:00"
+      "note": "Run 3 completed two hours with 64 active and all 9,216,000 moves and 115,200 edits. All final replicas converged in 49 ms. Default restart and gateway passed. Position p95 203 ms missed the 200 ms target. Fault latency also exceeded targets. Testing scheduling under measured host contention.",
+      "updatedAt": "2026-12-15T09:08:17+00:00"
     },
     {
       "id": "phy-009",
