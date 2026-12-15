@@ -61,7 +61,6 @@ public final class PhysicsWorld {
             if(weight(b)>0&&!b.sleeping) {
                 b.velocity.fma(h,gravity).fma(h*b.inverseMass,b.force);
                 b.angularVelocity.add(b.inverseInertiaWorld(b.torque).mul(h));
-                b.rotation.integrate(h,b.angularVelocity.x,b.angularVelocity.y,b.angularVelocity.z).normalize();
             }
         }
         if (d != null) d.phase(JOINTS);
@@ -82,7 +81,7 @@ public final class PhysicsWorld {
                     var hit = contacts.contact(pair);
                     if (hit == null) continue;
                     if (d != null) d.contact(pair, hit.normal(), false);
-                    contacts.resolve(pair, hit.normal());
+                    contacts.resolve(pair, hit.normal(), iteration == 0);
                     float correction = Math.max(0, hit.depth() - .0001f) / sum * .8f;
                     a.position.fma(correction * weight(a), hit.normal());
                     b.position.fma(-correction * weight(b), hit.normal());
@@ -126,6 +125,29 @@ public final class PhysicsWorld {
         return result;
     }
 
+    private boolean spins(RigidBody body) {
+        return moving(body) && body.angularVelocity.lengthSquared() > 0;
+    }
+
+    private Aabb sweptBounds(RigidBody b, float duration) {
+        var box = b.bounds().swept(motionVelocity(b).mul(duration));
+        if (!spins(b)) return box;
+        // Every child point stays within both its arc length and the diameter.
+        return box.expanded(Math.min(2, duration * b.angularVelocity.length()) * ShapeSweep.radius(b));
+    }
+
+    private Vector3f spin(RigidBody body, float duration) {
+        return spins(body) ? new Vector3f(body.angularVelocity).mul(duration) : new Vector3f();
+    }
+
+    private void advance(float elapsed) {
+        for (var b : bodies) if (moving(b)) {
+            b.position.fma(elapsed, motionVelocity(b));
+            if (spins(b)) b.rotation.integrate(elapsed, b.angularVelocity.x, b.angularVelocity.y,
+                    b.angularVelocity.z).normalize();
+        }
+    }
+
     /** Advance every body on the same clock so impulses affect only time after contact. */
     private void sweepMotion(float h, PhysicsDiagnostics d) {
         drift.clear();
@@ -137,25 +159,40 @@ public final class PhysicsWorld {
         for(int contact=0;contact<CCD_LIMIT && remaining>0;contact++) {
             final float duration=remaining;
             if (d != null) d.phase(BROADPHASE);
-            grid.rebuild(bodies,b->b.bounds().swept(motionVelocity(b).mul(duration)));
+            grid.rebuild(bodies,b->sweptBounds(b, duration));
             if (d != null) d.phase(CCD);
             float fraction = 1;
             ContactCache.Pair impact = null;
             Vector3f normal = null;
-            for(RigidBody a:bodies)for(RigidBody b:query(a.bounds().swept(motionVelocity(a).mul(duration)), d, CCD)) {
+            boolean stalled = false;
+            for(RigidBody a:bodies)for(RigidBody b:query(sweptBounds(a, duration), d, CCD)) {
                 if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)
                         ||weight(a)+weight(b)==0||!moving(a)&&!moving(b))continue;
+                boolean rotating = spins(a) || spins(b);
+                if (rotating && !sweptBounds(a, duration).expanded(.00001f).overlaps(sweptBounds(b, duration))) continue;
                 Vector3f relative=motionVelocity(a).sub(motionVelocity(b)).mul(duration);
                 for (int i = 0; i < a.boxCount(); i++) for (int j = 0; j < b.boxCount(); j++) {
                     var left = a.box(i);
                     var right = b.box(j);
-                    if (!BoxContact.aligned(left, right)
-                            && !left.bounds().swept(relative).expanded(.002f).overlaps(right.bounds())) continue;
-                    var hit = BoxContact.sweep(left, right, relative);
-                    if (hit != null && hit.time() <= fraction && relative.dot(hit.normal()) < -1e-8f) {
+                    if (rotating || !BoxContact.boxes(left, right)) {
+                        var pair = new ContactCache.Pair(a, i, b, j);
+                        var hit = ShapeSweep.cast(pair, relative, spin(a, duration), spin(b, duration));
+                        if (hit == null || hit.time() > fraction) continue;
+                        if (stalled && hit.time() == fraction) continue;
+                        fraction = hit.time();
+                        impact = pair;
+                        normal = hit.normal();
+                        stalled = normal == null;
+                    } else {
+                        if (!BoxContact.aligned(left, right)
+                                && !left.bounds().swept(relative).expanded(.002f).overlaps(right.bounds())) continue;
+                        var hit = BoxContact.sweep(left, right, relative);
+                        if (hit == null || hit.time() > fraction || relative.dot(hit.normal()) >= -1e-8f) continue;
+                        if (stalled && hit.time() == fraction) continue;
                         fraction = hit.time();
                         impact = new ContactCache.Pair(a, i, b, j);
                         normal = hit.normal();
+                        stalled = false;
                     }
                 }
             }
@@ -163,26 +200,43 @@ public final class PhysicsWorld {
             if (d != null) d.phase(TRIGGERS);
             recordSweptTriggers(elapsed);
             if (d != null) d.phase(CCD);
-            for(RigidBody b:bodies)if(moving(b))b.position.fma(elapsed,motionVelocity(b));
+            advance(elapsed);
             remaining-=elapsed;
-            if (impact == null) break;
+            if (impact == null || stalled) break;
             var first = impact.a();
             var second = impact.b();
             if (d != null) {
                 d.phase(CONTACTS);
                 d.contact(impact, normal, true);
             }
-            contacts.resolve(impact, normal);
+            contacts.resolve(impact, normal, false);
+            // Balance a new multi-point support before it can translate under
+            // static load. The warm start and restitution still happen once.
+            if (!BoxContact.boxes(first, second) && contacts.patches.containsKey(impact))
+                for (int pass = 1; pass < iterations; pass++) contacts.resolve(impact, normal, false);
             if (d != null) d.phase(CCD);
             // Normal-only clearance absorbs floating-point TOI roundoff without
             // shortening tangential travel or consuming rebound time.
             float sum=weight(first)+weight(second);
-            first.position.fma(.000001f*weight(first)/sum,normal);
-            second.position.fma(-.000001f*weight(second)/sum,normal);
-            // Spin can separate the contact points while centres still close.
-            // The sweep holds orientation fixed, so remove only that remaining
-            // normal travel without modifying the physical impulses.
+            float arc = spin(first, remaining).length() * ShapeSweep.radius(first)
+                    + spin(second, remaining).length() * ShapeSweep.radius(second);
+            float clearance = .000001f + Math.min(.00002f, arc * .0001f);
+            first.position.fma(clearance*weight(first)/sum,normal);
+            second.position.fma(-clearance*weight(second)/sum,normal);
+            // Remove residual closing travel at the contact, without changing
+            // momentum. Recompute the trajectory after every angular impulse.
             float closing = motionVelocity(first).sub(motionVelocity(second)).dot(normal);
+            if (spins(first) || spins(second)) {
+                float approach = Float.POSITIVE_INFINITY;
+                var omegaA = spin(first, 1);
+                var omegaB = spin(second, 1);
+                for (var p : ContactPatch.points(impact.first(), impact.second(), normal)) {
+                    var va = new Vector3f(omegaA).cross(new Vector3f(p).sub(first.position));
+                    var vb = new Vector3f(omegaB).cross(new Vector3f(p).sub(second.position));
+                    approach = Math.min(approach, va.sub(vb).dot(normal));
+                }
+                closing += approach;
+            }
             if (closing < 0) {
                 drift.computeIfAbsent(first, ignored -> new Vector3f()).fma(-closing * weight(first) / sum, normal);
                 drift.computeIfAbsent(second, ignored -> new Vector3f()).fma(closing * weight(second) / sum, normal);

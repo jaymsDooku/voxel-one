@@ -56,6 +56,7 @@ final class ContactPatch {
     }
 
     static List<Vector3f> points(RigidBody a, RigidBody b, Vector3f n) {
+        if (!BoxContact.boxes(a, b)) return ShapeGeometry.points(a, b, n);
         if (BoxContact.aligned(a, b)) return rectangle(a, b, n);
         var x = new Box(a);
         var y = new Box(b);

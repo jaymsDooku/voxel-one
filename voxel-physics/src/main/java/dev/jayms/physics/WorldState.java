@@ -150,6 +150,9 @@ final class WorldState {
 
     private static void writeBody(DataOutput out, RigidBody b) throws IOException {
         out.writeFloat(b.inverseMass);
+        out.writeByte(b.shape.ordinal());
+        out.writeFloat(b.staticFriction);
+        out.writeFloat(b.rollingResistance);
         out.writeInt(b.children.size());
         for (var child : b.children) {
             out.writeFloat(child.x());
@@ -187,12 +190,16 @@ final class WorldState {
 
     private static RigidBody readBody(DataInput in) throws IOException {
         float inverseMass = in.readFloat();
+        var shape = RigidBody.Shape.values()[in.readUnsignedByte()];
+        float grip = in.readFloat(), rolling = in.readFloat();
         var children = new ArrayList<VoxelCompound.Child>();
         for (int i = in.readInt(); i > 0; i--) {
             children.add(new VoxelCompound.Child(in.readFloat(), in.readFloat(), in.readFloat(),
                     in.readFloat(), in.readFloat(), in.readInt(), in.readFloat(), in.readFloat()));
         }
-        var b = new RigidBody(inverseMass, children);
+        var b = new RigidBody(inverseMass, children, shape);
+        b.staticFriction = grip;
+        b.rollingResistance = rolling;
         b.inverseProducts.set(readVector(in));
         b.position.set(readVector(in));
         b.halfSize.set(readVector(in));
