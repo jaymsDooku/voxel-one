@@ -19,7 +19,15 @@ public record CityFrame(
         CityEconomy.State economy,
         CityAddresses.State addresses,
         Agriculture.State agriculture,
-        RegionalPopulation.State population, Aviation.State aviation, Railway.State railway, StressGrid stressGrid) {
+        RegionalPopulation.State population, Aviation.State aviation, Railway.State railway, StressGrid stressGrid,
+        RoadWear.State wear) {
+    public CityFrame(GameConfig config, double elapsed, List<Road> roads, List<Zone> zones, List<Building> buildings,
+            List<Citizen> citizens, List<Horse> horses, CityEconomy.State economy, CityAddresses.State addresses,
+            Agriculture.State agriculture, RegionalPopulation.State population, Aviation.State aviation,
+            Railway.State railway, StressGrid stressGrid) {
+        this(config,elapsed,roads,zones,buildings,citizens,horses,economy,addresses,agriculture,population,
+                aviation,railway,stressGrid,RoadWear.State.EMPTY);
+    }
     public CityFrame(GameConfig config, double elapsed, List<Road> roads, List<Zone> zones, List<Building> buildings, List<Citizen> citizens, List<Horse> horses, CityEconomy.State economy, CityAddresses.State addresses, Agriculture.State agriculture, RegionalPopulation.State population, Aviation.State aviation, Railway.State railway) {
         this(config,elapsed,roads,zones,buildings,citizens,horses,economy,addresses,agriculture,population,aviation,railway,null);
     }
@@ -190,7 +198,13 @@ public record CityFrame(
     }
 
     public void write(DataOutput out) throws IOException {
-        write(out, 17);
+        // Untagged snapshots begin with the city boolean. Full snapshots with
+        // subgrade data carry a distinct tag. Network writers explicitly use v17.
+        if (wear.equals(RoadWear.State.EMPTY)) write(out, 17);
+        else {
+            out.writeByte(18);
+            write(out, 18);
+        }
     }
 
     public void write(DataOutput out, int version) throws IOException {
@@ -277,6 +291,7 @@ public record CityFrame(
         if (version >= 13) RoadOwnership.write(out, RoadOwnership.forFrame(this));
         if (version >= 14) railway.write(out);
         if (version >= 15) { out.writeBoolean(stressGrid != null); if (stressGrid != null) stressGrid.write(out); }
+        if (version >= 18) wear.write(out);
     }
 
     private static int count(DataInput in, int max) throws IOException {
@@ -292,15 +307,21 @@ public record CityFrame(
     }
 
     public static CityFrame read(DataInput in) throws IOException {
-        return read(in, false);
+        int tag = in.readUnsignedByte();
+        if (tag == 18) return read(in, 18);
+        if (tag > 1) throw new IOException("Invalid city snapshot tag");
+        return read(in, 17, GameConfig.read(in, 17, tag == 1));
     }
 
     public static CityFrame read(DataInput in, boolean legacy) throws IOException {
-        return read(in, legacy ? 1 : 17);
+        return legacy ? read(in, 1) : read(in);
     }
 
     public static CityFrame read(DataInput in, int version) throws IOException {
-        var config = GameConfig.read(in, version);
+        return read(in, version, GameConfig.read(in, version));
+    }
+
+    private static CityFrame read(DataInput in, int version, GameConfig config) throws IOException {
         double elapsed = in.readDouble();
         if (!Double.isFinite(elapsed) || elapsed < 0) throw new IOException("Invalid clock");
         var roads = new ArrayList<Road>();
@@ -475,6 +496,7 @@ public record CityFrame(
                 horses,
                 economy,
                 addresses,
-                agriculture, population, aviation, railway, grid);
+                agriculture, population, aviation, railway, grid,
+                version >= 18 ? RoadWear.State.read(in,roads) : RoadWear.State.EMPTY);
     }
 }

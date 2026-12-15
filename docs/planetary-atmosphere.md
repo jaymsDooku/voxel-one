@@ -34,7 +34,7 @@ heights. Saved world settings win on restart. Desktop quality is local:
 City snapshot version 17 adds atmosphere payload version 1 after the existing clock.
 `GameConfig.write(out)` and `read(in)` retain the original 18-byte clock layout.
 Only their versioned overloads add/read the fixed 277-byte atmosphere payload.
-City saves use magic `0x43495441`; old versions 1..16 retain their readers and receive
+City saves use `0x43495441` or `0x43495442` with [active road wear](physics.md#city-street-wear-and-repair-phy-019). Versions 1..16 retain their readers and receive
 the Earth default without changing their clock. Wire protocol 28 carries snapshot 17;
 older unsupported peers fail the existing version handshake instead of consuming a
 misaligned stream. Legacy supported client connections retain their versioned readers.

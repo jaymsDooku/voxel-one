@@ -503,3 +503,38 @@ The XPBD gust produced maximum downwind offsets from calm of **2.476 m** for clo
 On OpenJDK 21.0.13 the median tick cost was **42.03 µs calm** and **47.95 µs active**, about 14% more. The benchmark alternates five warmup and nine measured runs of 1,020 ticks per condition. Timing covers the three wind probes and six stationary tyre queries. It excludes setup, world stepping, soft-body and SPH updates, rendering and recording. These are observations on one host.
 
 The native smoke run exercises both solver settings, GPU integration and the **W** cycle. It checks movement of all three probes, fixed pins, snow, ice and recovery. It saves `physics-cloth-sph.png`, `physics-weather-ice.png`, `physics-weather-thaw.png` and the F10 clip `physics-weather.mp4`.
+
+## City street wear and repair (PHY-019)
+
+In **Voxel City One**, open the isometric inspector, select a public street and choose **Repair** below Delete. The mayor pays $4 per damaged cell through the road spending account. The receipt shows the number of cells, cost and lowest remaining support on the section. A second click before new damage costs nothing. Missing streets and insufficient funds leave the subgrade and budget unchanged. Regrading clears compaction, ruts and slope movement. It leaves water in place so a repaired street can still be slow.
+
+### From weather to travel time
+
+The city samples the terrain seed's `RegionalWeather` at road cell centres. One 0.1 s city step advances twelve 120 Hz weather ticks. The experiment repeats once a minute of simulation time. Snow starts melting after four seconds. During the melt, each step adds the drop in regional snow cover to soil saturation, reduced by up to half with compaction. Paving admits 40% as much water as dirt. Between melts saturation drains at 0.025 per second. A road built after the melt starts dry.
+
+Both lane and approach travel charge the current cell's time multiplier **after** choosing walking, riding or paid passenger speed. A successful movement of at most 25 cm contributes its actual horizontal distance to the midpoint cell. Waiting contributes zero. The wear calculation never calls the fare or fuel system. For each metre, the equivalent load is 1 for motorised passengers, 0.35 for mounts or 0.025 for walkers. Paving carries a quarter of this load into the soil. Repeated passes compact the remaining pore space and deepen tracks faster when wet. Wet loads also creep on slopes, proportional to the largest pre-grading height difference to a cardinal neighbour, capped at two metres.
+
+Support starts at 1 and loses up to 0.24 from saturation, 0.14 from plastic compaction, 0.28 from rutting (18 cm maximum) and 0.22 from lateral movement (12 cm maximum). Time per metre is multiplied by `1 + 1.6 * (1 - support)`. These are gameplay coefficients. Displacement is a scalar damage measure. It does not move voxel geometry or solve a building foundation. The city uses the same weather field as the lab with its own clock. The city has no rendered snowfall or separate hydrothermal simulation. The route planner, freight economy, rail simulation, procedural stress grid and sandbox vehicles are outside this model.
+
+### What survives a save
+
+A crossing has one physical record. Repainting preserves it. Deleting a road removes only cells with no surviving owner. The authoritative city file uses version 18 (magic `0x43495442`) for active state. It adds the 600-step phase, fractional step remainder and a sorted list of at most 8,192 cells. Each entry contains x, z and four floats. Loading rejects duplicate or missing road references, invalid counts, out-of-range values and non-finite numbers. Older saves start with intact dry roads and phase zero. Saving an empty wear state still uses version 17. Unversioned full-frame streams identify extended frames with a leading byte 18.
+
+The server's join and update messages retain the explicit version 17 city snapshot. The owner applies travel cost and reports repairs through command 16. Use matching client and server builds for repairs. Older servers on the same protocol cannot advertise support for this command. Serialized road state determines cost and support under the same traffic. A city reload can replan jobs, trades and transient lane queues, so arbitrary future itineraries and company fuel purchases can diverge.
+
+### Reproduce the service comparison
+
+Run `mvn -pl voxel-city -am -Dtest=RoadWearTest,RoadWearBenchmark -Dsurefire.failIfNoSpecifiedTests=false test`. The fixture uses the default terrain seed, a 1,200 s day starting at 02:00 and an isolated dirt street from (90, 90) to (120, 90). It equips a real private bus provider and fixes the passenger itinerary. Over 40 calls of 0.1 s, including one initial waypoint, the same fare and 351 fuel inventory units bought **23.2791 m dry** and **17.4882 m wet**. At cell (94, 91) after six wet passes, saturation was 0.8083, compaction 0.2155, rut depth 61.15 mm and lateral movement 14.65 mm. Support fell to 0.6539 and travel time reached 1.5538 times nominal.
+
+The reload test saves at step 52 plus 0.07 s during melting. It replays six more bus trips on the saved and live roads, compares all cells, fuel, travel distance and budget, then repairs 20 cells for $80 in each run. The 47.80 mm rut and 10.98 mm movement at (94, 91) return to zero while saturation stays at 0.5148. Both runs match on the next trip and after resuming the weather through step 63. The native inspector check repaired 22 cells for $88 and cleared a 0.185 mm track.
+
+On OpenJDK 21.0.13, 40 warmups and 100 measurements gave the following single-host timings. Route trials alternate wet and dry trips and accumulate wear. Frame trials use the same wet city with 840 road records and exclude disk I/O, history, rendering and network transfer. The extension adds 16 bytes plus 24 per stored cell. Timings vary with scheduling, garbage collection and JIT warmup.
+
+| Work | Median ms | p95 ms | Payload bytes |
+|---|---:|---:|---:|
+| Dry passenger trip | 1.689 | 6.165 | — |
+| Wet passenger trip | 1.510 | 7.883 | — |
+| v17 encode | 0.325 | 0.797 | 43,875 |
+| v18 encode | 0.354 | 1.029 | 64,051 |
+| v17 decode | 1.044 | 4.395 | 43,875 |
+| v18 decode | 0.821 | 1.647 | 64,051 |

@@ -60,7 +60,14 @@ public record GameConfig(boolean city, boolean cycle, double daySeconds, double 
         if(cityVersion>=17)atmosphere.write(out);
     }
     public static GameConfig read(DataInput in,int cityVersion)throws IOException {
-        GameConfig clock=read(in);
-        return cityVersion<17 ? clock : new GameConfig(clock.city,clock.cycle,clock.daySeconds,clock.startHour,AtmosphereConfig.read(in));
+        return read(in, cityVersion, in.readBoolean());
+    }
+    static GameConfig read(DataInput in, int cityVersion, boolean city) throws IOException {
+        try {
+            return new GameConfig(city, in.readBoolean(), in.readDouble(), in.readDouble(),
+                    cityVersion < 17 ? AtmosphereConfig.earth() : AtmosphereConfig.read(in));
+        } catch (IllegalArgumentException e) {
+            throw new IOException(e);
+        }
     }
 }

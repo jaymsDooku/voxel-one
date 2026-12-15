@@ -93,6 +93,10 @@ public final class CitySimulation {
     private Railway railway = new Railway();
     private final Map<Cell, Integer> roads = new LinkedHashMap<>();
     private final Map<Cell, Integer> roadTypes = new LinkedHashMap<>();
+    private final RoadWear wear;
+
+    public RoadWear.Condition roadCondition(int x, int z) { return wear.at(new Cell(x,z)); }
+
     private List<CityFrame.Zone> zones = new ArrayList<>();
     private StressGrid stressGrid;
     private final List<CityFrame.Building> buildings = new ArrayList<>();
@@ -122,6 +126,8 @@ public final class CitySimulation {
         population = new RegionalPopulation(saved == null ? RegionalPopulation.State.empty() : saved.population());
         this.ground = ground;
         this.terrain = terrain;
+        wear = new RoadWear(terrain, roadTypes, saved == null ? RoadWear.State.EMPTY : saved.wear());
+        if (saved != null) accumulator = saved.wear().remainder();
         harvesting =
                 new CityHarvesting(
                         ground,
@@ -573,6 +579,7 @@ public final class CitySimulation {
     private void step(float dt) {
         elapsed += dt;
         if (!config.city()) return;
+        if (stressGrid == null) wear.step();
         population.advance(dt, config.daySeconds());
         economy.logisticsSites(buildings);
         economy.logisticsClock(elapsed * 24 / config.daySeconds());
@@ -1554,17 +1561,20 @@ public final class CitySimulation {
             return;
         }
         double transit = publicRoad(p.x,p.z) ? economy.passengerSpeed(id, dt * 24 / config.daySeconds()) : 2.2;
-        float speed = (float)(Math.max(transit,h.horse == 0 ? 2.2 : 5.5) * 1200 / config.daySeconds());
+        float baseSpeed = (float)(Math.max(transit,h.horse == 0 ? 2.2 : 5.5) * 1200 / config.daySeconds());
         float remaining=dt;
         while(remaining>.000001f && !t.lanes.isEmpty()) {
             var target=t.lanes.peek();
             float distance=(float)Math.hypot(target.x()-p.x,target.z()-p.z);
             if(distance<.0001f) {consumeLanePoint(t);if(t.lanes.isEmpty())finishLaneSegment(t);continue;}
+            float speed = baseSpeed / wear.cost(p.x,p.z);
+            boolean mounted = h.horse != 0;
             float slice=Math.min(remaining,Math.min(.25f,distance)/speed);
             float x=p.x,z=p.z;
             laneTravelStep(id,p,h,t,slice,speed);
             remaining-=slice;
             if(p.x==x && p.z==z) break;
+            wear.moved(x,z,p.x,p.z,transit,mounted);
         }
         if(t.lanes.isEmpty() && remaining>.000001f && !t.route.isEmpty()) travel(id,p,h,t,remaining);
     }
@@ -1798,7 +1808,8 @@ public final class CitySimulation {
                 continue;
             }
             // Retain upstream's small collision steps, including on accelerated days.
-            float movement = Math.min(Math.min(remaining, dist), .25f);
+            float cost = wear.cost(p.x,p.z);
+            float movement = Math.min(Math.min(remaining / cost, dist), .25f);
             float nx = p.x + dx / dist * movement, nz = p.z + dz / dist * movement;
             if (!passable(nx, nz)) {
                 t.activity = "Route obstructed";
@@ -1835,10 +1846,11 @@ public final class CitySimulation {
             }
             dx = nx - p.x;
             dz = nz - p.z;
+            wear.moved(p.x,p.z,nx,nz,transit,h.horse != 0);
             travelled += (float) Math.hypot(dx, dz);
             p.x = nx;
             p.z = nz;
-            remaining -= movement;
+            remaining -= movement * cost;
             if (Math.hypot(p.x - target.x() - .5f, p.z - target.z() - .5f) < .0001)
                 consumeWaypoint(t);
         }
@@ -2125,12 +2137,13 @@ public final class CitySimulation {
     public String command(CityCommand c, int player, Protocol.Pose pose) {
         if (!config.city()) return "Join Voxel City One to use city tools";
         try {
-            if (stressGrid != null && (c.kind() == CityCommand.ROAD || c.kind() == CityCommand.DELETE_ROAD || c.kind() == CityCommand.EDIT_ROAD || c.kind() == CityCommand.RAIL || c.kind() == CityCommand.ZONE || c.kind() == CityCommand.PARCEL || c.kind() == CityCommand.SPECIAL || c.kind() == CityCommand.EXCHANGE))
+            if (stressGrid != null && (c.kind() == CityCommand.ROAD || c.kind() == CityCommand.REPAIR_ROAD || c.kind() == CityCommand.DELETE_ROAD || c.kind() == CityCommand.EDIT_ROAD || c.kind() == CityCommand.RAIL || c.kind() == CityCommand.ZONE || c.kind() == CityCommand.PARCEL || c.kind() == CityCommand.SPECIAL || c.kind() == CityCommand.EXCHANGE))
                 return "Prebuilt grid roads and zoning are fixed; buildings develop and can be inspected or demolished.";
             for (var point : c.points()) if (Math.abs(point.x()-8)>256 || Math.abs(point.z()-24)>256)
                 throw new IllegalArgumentException("City limits: 512 x 512 blocks around spawn");
             String result = switch (c.kind()) {
                 case CityCommand.ROAD -> road(c.points(), c.value());
+                case CityCommand.REPAIR_ROAD -> repairRoad(c.value());
                 case CityCommand.DELETE_ROAD -> changeRoad(c.value(), -1);
                 case CityCommand.EDIT_ROAD -> changeRoad(c.value(), (int)c.points().get(0).x());
                 case CityCommand.RAIL -> rail(c.points());
@@ -2679,6 +2692,27 @@ public final class CitySimulation {
                         + (int) (changedCells * CityEconomy.ROAD_COST);
     }
 
+    private String repairRoad(int id) {
+        var section = RoadGeometry.section(frame(), id);
+        if (section.isEmpty()) return "Road section is no longer available";
+        var damaged = new ArrayList<Cell>();
+        float support = 1;
+        for (var r : section) {
+            var cell = new Cell(r.x(),r.z());
+            var condition = wear.at(cell);
+            support = Math.min(support, condition.support());
+            if (condition.damaged()) damaged.add(cell);
+        }
+        if (damaged.isEmpty()) return "Road needs no repair | support " + Math.round(100 * support) + "%";
+        int cost = (int)(damaged.size() * CityEconomy.ROAD_COST);
+        if (!economy.roads(damaged.size())) return "Mayor budget too low for repair: needs $" + cost;
+        damaged.forEach(wear::repair);
+        float restored = 1;
+        for (var r : section) restored = Math.min(restored, roadCondition(r.x(),r.z()).support());
+        return String.format(Locale.ROOT,"Road repaired | %d cells $%d | support %.2f%%",
+                damaged.size(), cost, 100 * restored);
+    }
+
     private String changeRoad(int id, int type) {
         var before=frame();
         var section=RoadGeometry.section(before,id);
@@ -2697,7 +2731,7 @@ public final class CitySimulation {
         for(var r:section) {
             var cell=new Cell(r.x(),r.z()); var remaining=visible.get(cell);
             if(remaining==null) {
-                roads.remove(cell); roadTypes.remove(cell);
+                roads.remove(cell); roadTypes.remove(cell); wear.remove(cell);
                 edits.add(new Protocol.Edit(r.x(),r.y(),r.z(),Blocks.DIRT));
             } else {
                 roadTypes.put(cell,remaining.type());
@@ -3201,13 +3235,19 @@ public final class CitySimulation {
                 hs,
                 economy.state(),
                 addresses.state(buildings),
-                agriculture.state(), population.state(), new Aviation.State(flights), railway.state(), stressGrid);
+                agriculture.state(), population.state(), new Aviation.State(flights), railway.state(), stressGrid,
+                config.city() && stressGrid == null ? wear.snapshot(accumulator % .1) : RoadWear.State.EMPTY);
     }
 
     public static CityFrame load(Path file) throws IOException {
         if (file == null || !Files.exists(file)) return null;
         try (var in = new DataInputStream(Files.newInputStream(file))) {
             int magic = in.readInt();
+            if (magic == 0x43495442) {
+                var frame = CityFrame.read(in, 18);
+                if (in.read() != -1) throw new IOException("Trailing city save data");
+                return frame;
+            }
             if (magic != 0x43495431
                     && magic != 0x43495432
                     && magic != 0x43495433
@@ -3241,8 +3281,10 @@ public final class CitySimulation {
         collectHistory();
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         try (var out = new DataOutputStream(Files.newOutputStream(tmp))) {
-            out.writeInt(0x43495441);
-            frame().write(out,17);
+            var snapshot = frame();
+            int version = snapshot.wear().equals(RoadWear.State.EMPTY) ? 17 : 18;
+            out.writeInt(0x43495430 + version);
+            snapshot.write(out,version);
         }
         try {
             Files.move(

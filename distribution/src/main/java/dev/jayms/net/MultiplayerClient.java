@@ -276,6 +276,10 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             notice = "Coastal ports require a server update.";
             return false;
         }
+        if (serverProtocol < 30 && command.kind() == CityCommand.REPAIR_ROAD) {
+            notice = "Road repairs require a server update.";
+            return false;
+        }
         if (serverProtocol < 24 && (command.kind()==CityCommand.EDIT_ROAD || command.kind()==CityCommand.DELETE_ROAD)) {
             notice = "Road section actions require a server update.";
             return false;
