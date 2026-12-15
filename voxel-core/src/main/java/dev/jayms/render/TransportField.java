@@ -229,53 +229,108 @@ public final class TransportField {
         return steps;
     }
 
-    private static float[][] directions(int count){
-        float[][] d=new float[count][3];
-        for(int i=0;i<count;i++){
-            double y=1-2*(i+.5)/count,r=Math.sqrt(1-y*y),angle=i*2.399963229728653;
-            d[i]=new float[]{(float)(Math.cos(angle)*r),(float)y,(float)(Math.sin(angle)*r)};
+    private static float[][] directions(int count) {
+        float[][] directions = new float[count][];
+        double goldenAngle = 2.399963229728653;
+        for (int i = 0; i < count; i++) {
+            double y = 1 - 2 * (i + .5) / count;
+            double radius = Math.sqrt(1 - y * y);
+            double angle = i * goldenAngle;
+            directions[i] = new float[] {
+                (float) (Math.cos(angle) * radius), (float) y, (float) (Math.sin(angle) * radius)
+            };
         }
-        return d;
+        return directions;
     }
-    private void bakeProbes(int cascade,boolean[] solid){
-        int spacing=8<<cascade,w=(width+spacing-1)/spacing,h=(height+spacing-1)/spacing,l=(length+spacing-1)/spacing;
-        int angles=16<<(2*cascade);float[][] dirs=directions(angles);
-        probeSize[cascade]=new int[]{w,h,l*angles};float[] data=new float[w*h*l*angles*4];probes[cascade]=data;
-        int start=cascade==0?1:(8<<(cascade-1)),end=8<<cascade;
-        int[] parentAngle=new int[angles];
-        if(cascade<2){
-            float[][] parentDirs=directions(angles*4);
-            for(int i=0;i<angles;i++){
-                float best=-2;
-                for(int j=0;j<parentDirs.length;j++){
-                    float dot=dirs[i][0]*parentDirs[j][0]+dirs[i][1]*parentDirs[j][1]+dirs[i][2]*parentDirs[j][2];
-                    if(dot>best){best=dot;parentAngle[i]=j;}
+
+    // Each coarser grid doubles probe spacing and samples four times as many directions.
+    private static int[] closestParentAngles(float[][] directions) {
+        float[][] parents = directions(directions.length * 4);
+        int[] matches = new int[directions.length];
+        for (int i = 0; i < directions.length; i++) {
+            float[] direction = directions[i];
+            float best = Float.NEGATIVE_INFINITY;
+            for (int j = 0; j < parents.length; j++) {
+                float[] parent = parents[j];
+                float dot = direction[0] * parent[0]
+                        + direction[1] * parent[1]
+                        + direction[2] * parent[2];
+                if (dot > best) {
+                    best = dot;
+                    matches[i] = j;
                 }
             }
         }
-        for(int z=0;z<l;z++)for(int y=0;y<h;y++)for(int x=0;x<w;x++){
-            if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-            int ox=Math.min(width-1,x*spacing+spacing/2),oy=Math.min(height-1,y*spacing+spacing/2),oz=Math.min(length-1,z*spacing+spacing/2);
-            boolean valid=!solid[index(ox,oy,oz)];
-            for(int angle=0;angle<angles;angle++){
-                int base=(x+w*(y+h*(z+angle*l)))*4;boolean blocked=false;
-                float[] dir=dirs[angle];
-                for(int step=start;step<=end;step++){
-                    int a=ox+Math.round(dir[0]*step),b=oy+Math.round(dir[1]*step),c=oz+Math.round(dir[2]*step);
-                    if(a<0||b<0||c<0||a>=width||b>=height||c>=length)break;
-                    int i=index(a,b,c);if(solid[i]){
-                        if(valid)for(int channel=0;channel<3;channel++)data[base+channel]=radiance[i*4+channel];blocked=true;break;
+        return matches;
+    }
+
+    private void bakeProbes(int cascade, boolean[] solid) {
+        int spacing = 8 << cascade;
+        int gridWidth = (width + spacing - 1) / spacing;
+        int gridHeight = (height + spacing - 1) / spacing;
+        int gridLength = (length + spacing - 1) / spacing;
+        int angles = angleCount(cascade);
+        float[][] rays = directions(angles);
+        int[] parentAngles = cascade + 1 < probes.length ? closestParentAngles(rays) : null;
+        int start = cascade == 0 ? 1 : spacing / 2;
+
+        // Each angle occupies a complete stack of Z slices in the texture.
+        probeSize[cascade] = new int[] {gridWidth, gridHeight, gridLength * angles};
+        float[] data = new float[gridWidth * gridHeight * gridLength * angles * 4];
+        probes[cascade] = data;
+        for (int z = 0; z < gridLength; z++) {
+            int originZ = Math.min(length - 1, z * spacing + spacing / 2);
+            for (int y = 0; y < gridHeight; y++) {
+                int originY = Math.min(height - 1, y * spacing + spacing / 2);
+                for (int x = 0; x < gridWidth; x++) {
+                    if (Thread.currentThread().isInterrupted())
+                        throw new java.util.concurrent.CancellationException();
+                    int originX = Math.min(width - 1, x * spacing + spacing / 2);
+                    // A probe inside a solid stays invalid with zero RGB and alpha.
+                    if (solid[index(originX, originY, originZ)]) continue;
+
+                    for (int angle = 0; angle < angles; angle++) {
+                        int offset = probeOffset(probeSize[cascade], gridLength, x, y, z, angle);
+                        int hit = firstSolid(solid, originX, originY, originZ, rays[angle], start, spacing);
+                        if (hit >= 0) {
+                            System.arraycopy(radiance, hit * 4, data, offset, 3);
+                        } else if (parentAngles != null) {
+                            // Only transparent intervals inherit the next cascade's radiance.
+                            int parent = parentOffset(cascade, x, y, z, parentAngles[angle]);
+                            System.arraycopy(probes[cascade + 1], parent, data, offset, 3);
+                        }
+                        data[offset + 3] = 1;
                     }
                 }
-                // Far radiance is merged only when the near interval is transparent. Angular
-                // resolution grows fourfold as spatial probe density drops eightfold.
-                if(!blocked&&valid&&cascade<2){
-                    int[] dims=probeSize[cascade+1];int parentL=dims[2]/(angles*4);
-                    int parent=(x/2+dims[0]*(y/2+dims[1]*(z/2+parentAngle[angle]*parentL)))*4;
-                    for(int channel=0;channel<3;channel++)data[base+channel]+=probes[cascade+1][parent+channel];
-                }
-                data[base+3]=valid?1:0;
             }
         }
+    }
+
+    private int parentOffset(int cascade, int x, int y, int z, int parentAngle) {
+        int[] parentSize = probeSize[cascade + 1];
+        int parentLength = parentSize[2] / angleCount(cascade + 1);
+        return probeOffset(parentSize, parentLength, x / 2, y / 2, z / 2, parentAngle);
+    }
+
+    private static int angleCount(int cascade) {
+        return 16 << (2 * cascade);
+    }
+
+    private static int probeOffset(int[] size, int gridLength, int x, int y, int z, int angle) {
+        int slice = z + angle * gridLength;
+        return (x + size[0] * (y + size[1] * slice)) * 4;
+    }
+
+    private int firstSolid(
+            boolean[] solid, int x, int y, int z, float[] direction, int start, int end) {
+        for (int step = start; step <= end; step++) {
+            int sampleX = x + Math.round(direction[0] * step);
+            int sampleY = y + Math.round(direction[1] * step);
+            int sampleZ = z + Math.round(direction[2] * step);
+            if (!inBounds(sampleX, sampleY, sampleZ)) break;
+            int cell = index(sampleX, sampleY, sampleZ);
+            if (solid[cell]) return cell;
+        }
+        return -1;
     }
 }
