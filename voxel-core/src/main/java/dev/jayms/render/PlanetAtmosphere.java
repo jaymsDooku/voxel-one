@@ -41,12 +41,26 @@ public final class PlanetAtmosphere implements AutoCloseable {
         }
         void discard(){if(ownsAtlas)glDeleteTextures(atlas);glDeleteTextures(image);glDeleteTextures(multiple);}
     }
-    private final Vector3f worldCamera=new Vector3f(),viewDirection=new Vector3f(0,0,-1);
-    private boolean orthographic;private float overviewHaze=1;
-    public void view(Matrix4f view,boolean ortho){view(view,ortho,1);}
-    public void view(Matrix4f view,boolean ortho,float haze){overviewHaze=Float.isFinite(haze)?Math.max(0,Math.min(1,haze)):1;orthographic=ortho;new Matrix4f(view).invert().transformDirection(new Vector3f(0,0,-1),viewDirection).normalize();}
-    private Vec position=config.planetPosition(0,26,0),sun=new Vec(.45,.78,-.45).unit();
-    private Matrix3f transform=new Matrix3f();
+
+    private final Vector3f worldCamera = new Vector3f();
+    private final Vector3f viewDirection = new Vector3f(0, 0, -1);
+    private boolean orthographic;
+    private float overviewHaze = 1;
+    private Vec position = config.planetPosition(0, 26, 0);
+    private Vec sun = new Vec(.45, .78, -.45).unit();
+    private Matrix3f transform = new Matrix3f();
+
+    public void view(Matrix4f view, boolean ortho) {
+        view(view, ortho, 1);
+    }
+
+    public void view(Matrix4f view, boolean ortho, float haze) {
+        overviewHaze = Float.isFinite(haze) ? Math.max(0, Math.min(1, haze)) : 1;
+        orthographic = ortho;
+        viewDirection.set(0, 0, -1);
+        new Matrix4f(view).invert().transformDirection(viewDirection).normalize();
+    }
+
     private boolean dirty=true;
     private double lastAltitude=Double.NaN,lastSun=Double.NaN;
     private Vec lastDirection;
@@ -55,22 +69,51 @@ public final class PlanetAtmosphere implements AutoCloseable {
     public AtmosphereConfig config(){return config;}
     public void profile(AtmosphereConfig value) {if(!requestedConfig.equals(value)){requestedConfig=value;dirty=true;}}
     public void quality(Quality value) {if(requestedQuality!=value){requestedQuality=value;dirty=true;}}
-    private static Vector3f floatVector(Vec v){return new Vector3f((float)v.x(),(float)v.y(),(float)v.z());}
-    private Vec planetPosition(AtmosphereConfig c,Vector3f camera){Vec p=c.planetPosition(camera.x,camera.y,camera.z);return p.length()<c.radius()+1?p.unit().mul(c.radius()+1):p;}
-    private static Matrix3f matrix(AtmosphereConfig c){Vec up=c.up(),east=Math.abs(up.y())<.99?new Vec(0,1,0).cross(up).unit():new Vec(0,0,1).cross(up).unit().mul(-1);return new Matrix3f().set(floatVector(east),floatVector(up),floatVector(east.cross(up)));}
-    private static Vec planetSun(Matrix3f m,Vector3f sun){return new Vec(m.m00()*sun.x+m.m10()*sun.y+m.m20()*sun.z,m.m01()*sun.x+m.m11()*sun.y+m.m21()*sun.z,m.m02()*sun.x+m.m12()*sun.y+m.m22()*sun.z).unit();}
-    public void update(Vector3f camera,Vector3f worldSun) {
+
+    private static Vector3f floatVector(Vec v) {
+        return new Vector3f((float) v.x(), (float) v.y(), (float) v.z());
+    }
+
+    private static Vec planetPosition(AtmosphereConfig profile, Vector3f camera) {
+        Vec position = profile.planetPosition(camera.x, camera.y, camera.z);
+        double minimumRadius = profile.radius() + 1;
+        return position.length() < minimumRadius ? position.unit().mul(minimumRadius) : position;
+    }
+
+    private static Matrix3f worldToPlanet(AtmosphereConfig profile) {
+        Vec up = profile.up();
+        // Near the poles use the Z axis to avoid a nearly parallel cross product.
+        Vec east = Math.abs(up.y()) < .99
+                ? new Vec(0, 1, 0).cross(up).unit()
+                : new Vec(0, 0, 1).cross(up).unit().mul(-1);
+        return new Matrix3f().set(floatVector(east), floatVector(up), floatVector(east.cross(up)));
+    }
+
+    private static Vec planetSun(Matrix3f basis, Vector3f direction) {
+        float x = basis.m00() * direction.x + basis.m10() * direction.y + basis.m20() * direction.z;
+        float y = basis.m01() * direction.x + basis.m11() * direction.y + basis.m21() * direction.z;
+        float z = basis.m02() * direction.x + basis.m12() * direction.y + basis.m22() * direction.z;
+        return new Vec(x, y, z).unit();
+    }
+
+    private void updatePlanetView(Vector3f camera, Vector3f worldSun) {
+        position = planetPosition(config, camera);
+        transform = worldToPlanet(config);
+        sun = planetSun(transform, worldSun);
+    }
+
+    public void update(Vector3f camera, Vector3f worldSun) {
         worldCamera.set(camera);
-        position=planetPosition(config,camera);transform=matrix(config);sun=planetSun(transform,worldSun);
+        updatePlanetView(camera, worldSun);
         double altitude=position.length()-config.radius(),sunCos=position.unit().dot(sun);
         boolean changed=dirty||lastDirection==null||sun.sub(lastDirection).length()>.002||!Double.isFinite(lastAltitude)||Math.abs(altitude-lastAltitude)>Math.max(2,altitude*.002)||Math.abs(sunCos-lastSun)>.002;
         lastRowsSubmitted=0;frame++;
         if(job!=null){
-            Matrix3f requestedMatrix=matrix(requestedConfig);Vec nextPosition=planetPosition(requestedConfig,camera),nextSun=planetSun(requestedMatrix,worldSun);
+            Matrix3f requestedMatrix=worldToPlanet(requestedConfig);Vec nextPosition=planetPosition(requestedConfig,camera),nextSun=planetSun(requestedMatrix,worldSun);
             double previousHeight=job.p.length()-job.profile.radius(),nextHeight=nextPosition.length()-requestedConfig.radius();
             if(!job.profile.equals(requestedConfig)||job.q!=requestedQuality||Math.abs(nextHeight-previousHeight)>Math.max(100,Math.abs(previousHeight)*.1)||nextSun.sub(job.s).length()>.1){job.discard();job=null;dirty=true;}
         }
-        if(job==null&&changed){Matrix3f m=matrix(requestedConfig);job=new Job(requestedConfig,requestedQuality,planetPosition(requestedConfig,camera),planetSun(m,worldSun),m);}
+        if(job==null&&changed){Matrix3f m=worldToPlanet(requestedConfig);job=new Job(requestedConfig,requestedQuality,planetPosition(requestedConfig,camera),planetSun(m,worldSun),m);}
         if(job==null||initialized()&&frame%requestedQuality.interval!=0)return;
         long start=System.nanoTime();int oldFbo=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING),oldRead=glGetInteger(GL_READ_FRAMEBUFFER_BINDING),oldVao=glGetInteger(GL_VERTEX_ARRAY_BINDING);
         int[] viewport=new int[4];glGetIntegerv(GL_VIEWPORT,viewport);boolean depth=glIsEnabled(GL_DEPTH_TEST),blend=glIsEnabled(GL_BLEND),cull=glIsEnabled(GL_CULL_FACE),scissor=glIsEnabled(GL_SCISSOR_TEST);
@@ -90,7 +133,7 @@ public final class PlanetAtmosphere implements AutoCloseable {
                 if(j.row==total){
                     if(j.stage==1){glDisable(GL_SCISSOR_TEST);glActiveTexture(GL_TEXTURE15);glBindTexture(GL_TEXTURE_2D,j.atlas);glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,j.q.transHeight,0,0,j.q.multipleSize,j.q.multipleSize);glEnable(GL_SCISSOR_TEST);}
                     if(j.stage==2){if(trans!=0&&j.ownsAtlas)glDeleteTextures(trans);if(sky!=0)glDeleteTextures(sky);glDeleteTextures(j.multiple);
-                        trans=j.atlas;sky=j.image;config=j.profile;quality=j.q;position=planetPosition(config,camera);transform=matrix(config);sun=planetSun(transform,worldSun);
+                        trans=j.atlas;sky=j.image;config=j.profile;quality=j.q;updatePlanetView(camera, worldSun);
                         lastAltitude=j.p.length()-config.radius();lastSun=j.p.unit().dot(j.s);lastDirection=j.s;dirty=false;revision++;if(j.ownsAtlas)staticRevision++;job=null;
                     }else{j.stage++;j.row=0;}
                 }
