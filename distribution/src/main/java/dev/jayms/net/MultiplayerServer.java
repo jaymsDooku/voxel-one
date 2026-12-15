@@ -36,6 +36,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private final SSLContext tls;
     private final Set<Socket> admissions = ConcurrentHashMap.newKeySet();
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1);
+    private final ScheduledExecutorService flushTimers = Executors.newSingleThreadScheduledExecutor();
     private final AccountStore accounts;
     private final Set<Peer> writers = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Peer> peers = new HashMap<>();
@@ -1135,7 +1136,7 @@ public final class MultiplayerServer implements AutoCloseable {
         long lastModel, lastCity, lastHistory;
         final java.util.concurrent.atomic.AtomicBoolean historyPending=new java.util.concurrent.atomic.AtomicBoolean();
         int lastCraftRequest;
-        final Outbox box = new Outbox(metrics);
+        final Outbox box = new Outbox(metrics, flushTimers);
         final ServerMetrics.Output output;
 
         Peer(Socket transport, ServerMetrics.Output output, String name, Protocol.Pose pose) {
@@ -1320,6 +1321,7 @@ public final class MultiplayerServer implements AutoCloseable {
         listener.close();
         admissions.forEach(this::abortAdmission);
         deadlines.shutdownNow();
+        flushTimers.shutdownNow();
         for (var p : peers.values()) p.disconnect();
         workers.shutdownNow();
         saves.shutdownNow();

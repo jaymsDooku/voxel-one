@@ -12,7 +12,9 @@ import org.junit.jupiter.api.Test;
 
 class OutboxTest {
     final ServerMetrics metrics = new ServerMetrics();
-    final Outbox box = new Outbox(metrics);
+    final ScheduledThreadPoolExecutor timers = new ScheduledThreadPoolExecutor(1);
+    final Outbox box = new Outbox(metrics, timers);
+    @org.junit.jupiter.api.AfterEach void close() { timers.shutdownNow(); }
     Frame event(Family family) { return new Frame(family, 1, false, new byte[3]); }
     Frame move(int id) { return new Frame(MOVE, id, true, new byte[4]); }
 
@@ -34,30 +36,66 @@ class OutboxTest {
         assertFalse(box.expired(MAX_AGE));
     }
 
+    private FutureTask<List<Pending>> waitingWriter() throws InterruptedException {
+        var task = new FutureTask<>(box::take);
+        var thread = new Thread(task);
+        thread.setDaemon(true);
+        thread.start();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (thread.getState() != Thread.State.TIMED_WAITING) {
+            assertTrue(System.nanoTime() < deadline);
+            Thread.sleep(1);
+        }
+        return task;
+    }
+
+    @Test void idlePoseBatchArmsOnlyOneTimerAndFullBatchBypassesIt() throws Exception {
+        var writer = waitingWriter();
+        long future = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
+        for (int i=0;i<100;i++) assertTrue(box.offer(move(1),future));
+        assertEquals(1,timers.getQueue().size());
+        for (int i=2;i<=BATCH_COUNT;i++) assertTrue(box.offer(move(i),future));
+        assertEquals(BATCH_COUNT,writer.get(3,TimeUnit.SECONDS).size());
+        box.complete();
+        var stopped = waitingWriter();
+        assertTrue(box.offer(move(2),future));
+        assertEquals(1,timers.getQueue().size());
+        box.stop();
+        assertTrue(stopped.get(3,TimeUnit.SECONDS).isEmpty());
+    }
+
+    @Test void lonePoseWakesIdleWriterEvenDuringTimerShutdown() throws Exception {
+        for (boolean closing : List.of(false,true)) {
+            var task = waitingWriter();
+            if (closing) timers.shutdownNow();
+            var pose = move(1);
+            assertTrue(box.offer(pose,System.nanoTime()));
+            assertSame(pose,task.get(3,TimeUnit.SECONDS).get(0).frame());
+            box.complete();
+        }
+    }
+
     @Test void waitingWriterWakesOnBothBatchThresholds() throws Exception {
         // Synthetic enqueue times hold the delay timer open so a missing signal cannot pass.
         for (boolean byCount : List.of(false, true)) {
             long future = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
             assertTrue(box.offer(move(1), future));
-            var first = new FutureTask<>(box::take);
-            Thread writer = new Thread(first);
-            writer.setDaemon(true);
-            writer.start();
-            try {
-                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-                while (writer.getState() != Thread.State.TIMED_WAITING) {
-                    assertTrue(System.nanoTime() < deadline);
-                    Thread.sleep(1);
-                }
-                if (byCount) {
-                    for (int id = 2; id <= BATCH_COUNT; id++) assertTrue(box.offer(move(id), future));
-                } else assertTrue(box.offer(new Frame(BLOCK, 0, false, new byte[BATCH_BYTES - 4]), future));
-                assertEquals(byCount ? BATCH_COUNT : 2, first.get(3, TimeUnit.SECONDS).size());
-                box.complete();
-            } finally {
-                writer.interrupt();
-            }
+            var first = waitingWriter();
+            if (byCount) {
+                for (int id = 2; id <= BATCH_COUNT; id++) assertTrue(box.offer(move(id), future));
+            } else assertTrue(box.offer(new Frame(BLOCK, 0, false, new byte[BATCH_BYTES - 4]), future));
+            assertEquals(byCount ? BATCH_COUNT : 2, first.get(3, TimeUnit.SECONDS).size());
+            box.complete();
         }
+    }
+
+    @Test void readyWakesIdleWriterWithoutATimer() throws Exception {
+        var writer = waitingWriter();
+        var ready = event(READY);
+        assertTrue(box.offer(ready, System.nanoTime() + TimeUnit.MINUTES.toNanos(1)));
+        assertSame(ready, writer.get(3, TimeUnit.SECONDS).get(0).frame());
+        assertTrue(timers.getQueue().isEmpty());
+        box.complete();
     }
 
     @Test void dependenciesAndFairness() {
