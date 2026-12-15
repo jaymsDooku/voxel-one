@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T09:01:25+00:00",
+  "updatedAt": "2026-12-15T09:05:18+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6954,11 +6954,16 @@
           "kind": "report",
           "label": "ft1 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft1-results.md"
+        },
+        {
+          "kind": "report",
+          "label": "ft1 realtime.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft1-realtime.csv"
         }
       ],
       "status": "in_progress",
-      "note": "FT-001 adds a fixed route and separate reference captures. Four 100-frame software trials passed. With unchanged game code, median p95 was 366.0 ms on the base and 371.5 ms on the candidate. This establishes a noise baseline, with no speedup claimed.",
-      "updatedAt": "2026-12-15T08:59:38+00:00"
+      "note": "FT-001 passed the original 120-second 1080p route with all five sign changes. The base passed on GL 3.3 and the repeat on 4.5. The first 4.5 run missed one edit acknowledgement and remains in the results.",
+      "updatedAt": "2026-12-15T09:05:18+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
