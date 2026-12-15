@@ -1,0 +1,13 @@
+--- a/deploy/DenseCityReplay.java
++++ b/deploy/DenseCityReplay.java
+@@ -298,6 +298,10 @@
+ 
+     private void camera(float time) throws Exception {
+         point=DenseDistrict.camera(time);
++        // High flight with the same district, settings, edit/undo sequence and segment times.
++        float lift=Math.max(0f,Math.min(1f,Math.min((time-.62f)/.13f,(1f-time)/.03f)));
++        if(lift>0) point=new View(new org.joml.Vector3f(point.position()).add(0,64*lift,0),
++                point.yaw(),point.pitch()+(-65-point.pitch())*lift,point.segment());
+         player=new Player(point.position(),point.yaw(),point.pitch(),(Camera)get("camera"));
+         player.toggleFlight();
+         set("player",player);
