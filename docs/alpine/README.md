@@ -6,12 +6,12 @@ How can we make a climb from the valley floor to a summit feel alpine? Start wit
 
 ## Roadmap
 
-Only Lesson 01 is available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
+Lessons 01 and 02 are available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
 
 | Lesson | Learn | Experiment and compare |
 | --- | --- | --- |
 | 01 | Seeds, noise and elevation | Compare V3 terrain at the same coordinates under two seeds. |
-| 02 | Ridged noise and fractals | Layer ridges at several scales and compare peak silhouettes with V3. |
+| 02 | [Ridged noise and fractals](02-ridged-noise.md) | Layer ridges at several scales and compare peak silhouettes with V3. |
 | 03 | Domain warping | Bend sampling coordinates and compare range shapes from above. |
 | 04 | Slope and curvature | Distinguish cliffs, scree, crests and hollows on one mountainside. |
 | 05 | Climate simulation | Compare elevation and temperature rules for alpine zones and snowlines. |
@@ -38,3 +38,17 @@ echo "$out/lesson-01.html"
 Open the printed file in a browser. It contains the two seeds and all three profiles. [lesson.html](lesson.html) is the input template. [SampleTerrain.java](SampleTerrain.java) fills it with real field, biome and block values, checks two reference columns and compares forward and reverse sampling. A failed check means the baseline needs investigation before updating the lesson.
 
 The experiments leave world saves and generation rules untouched. Keep the same coordinates and seed for future comparisons. Record the generator version with any proposed change and check existing saves before adopting it.
+
+## Build the ridge lab
+
+For [Lesson 02](02-ridged-noise.md), run these commands from the repository root with JDK 17+ and Bash.
+
+```bash
+cd docs/alpine
+out=$(mktemp -d)
+javac -d "$out" ../../voxel-core/src/main/java/dev/jayms/net/{Blocks,LongLruCache,Geography,Terrain}.java RidgeLab.java
+java -cp "$out" RidgeLab "$out/ridge-lab.html"
+echo "$out/ridge-lab.html"
+```
+
+Open the printed file. The sampler reads V3's private noise method by reflection on the classpath so the exercise requires no engine changes. If its signature changes, review the sampler. At the default settings the browser compares every calculated height to the Java reference. Try both seeds, then select **Zero layers** to verify zero changed columns.

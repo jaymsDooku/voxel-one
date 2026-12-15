@@ -58,3 +58,5 @@ At seed 748291 the low coast measures 0.2790 and the high ridge measures 0.2806.
 The controls reclassify the sampled columns in the browser. They leave the height profile fixed. Counts cover each 1,601-column slice only.
 
 **Ready for Lesson 02?** Explain why raising the temperature cutoff can increase snow cover without sharpening a single peak. Then sketch what the folded ridge function would look like if a second, smaller ridge pattern were added. That sketch is our first hypothesis for improving the silhouette.
+
+[Continue to Lesson 02 · Ridged noise and fractals](02-ridged-noise.md)

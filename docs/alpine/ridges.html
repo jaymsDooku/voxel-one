@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ridge lab · Voxel One</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #101e27;
+      color: #edf6f5;
+      max-width: 1080px;
+      margin: auto;
+      padding: 3vw;
+      font:
+        16px/1.55 system-ui,
+        sans-serif;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0 0 14px;
+    }
+    h1 {
+      font-size: clamp(30px, 5vw, 50px);
+      letter-spacing: -0.04em;
+      line-height: 1.1;
+    }
+    h2 {
+      font-size: 21px;
+    }
+    p {
+      max-width: 78ch;
+      color: #c0d3db;
+    }
+    small,
+    b,
+    output,
+    a {
+      color: #93ebcb;
+    }
+    small {
+      display: block;
+      font: 600 12px monospace;
+      letter-spacing: 1.4px;
+      margin-bottom: 16px;
+    }
+    section {
+      background: #192e3a;
+      border-radius: 14px;
+      padding: clamp(12px, 2.5vw, 26px);
+      margin: 20px 0;
+    }
+    .controls,
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      background: #234455;
+      border: 1px solid #597782;
+      border-radius: 7px;
+      cursor: pointer;
+      padding: 7px 12px;
+    }
+    button:hover {
+      background: #305b62;
+    }
+    label {
+      display: block;
+    }
+    input {
+      display: block;
+      width: 100%;
+      accent-color: #8de4bf;
+      margin: 10px 0;
+      cursor: pointer;
+    }
+    canvas {
+      width: 100%;
+      height: 270px;
+      display: block;
+      background: #122630;
+      border-radius: 8px;
+      cursor: crosshair;
+      touch-action: pan-y;
+    }
+    .stats {
+      border-top: 1px solid #42616c;
+      margin-top: 18px;
+      padding-top: 14px;
+      font-size: 14px;
+      color: #bdd1da;
+    }
+    .stats strong {
+      display: block;
+      font-size: clamp(18px, 3vw, 27px);
+      color: white;
+      font-variant-numeric: tabular-nums;
+    }
+    .legend {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin: 16px 0;
+      font-size: 14px;
+    }
+    .legend button {
+      margin-left: auto;
+    }
+    .gold {
+      color: #ffd294;
+    }
+    .mint {
+      color: #92ebc8;
+    }
+    table {
+      width: 100%;
+      font-size: 14px;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    td,
+    th {
+      text-align: right;
+      padding: 7px 1px;
+      border-bottom: 1px solid #37535e;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    @media (max-width: 640px) {
+      .controls {
+        grid-template-columns: 1fr;
+        gap: 6px;
+      }
+      .legend {
+        gap: 10px;
+      }
+      .stats {
+        gap: 7px;
+        font-size: 12px;
+      }
+      body {
+        font-size: 15px;
+      }
+      .legend button {
+        margin-left: 0;
+      }
+      table {
+        font-size: 12px;
+      }
+    }
+  </style>
+  <body>
+    <small>VOXEL ONE &nbsp; / &nbsp; LESSON 02 &nbsp; / &nbsp; Z = −728</small>
+    <h1>Build a sharper skyline</h1>
+    <p>
+      Start with zero extra layers. Add one, then three. Look for places where a
+      summit splits or drops. Both lines use the same vertical scale.
+    </p>
+    <section>
+      <div class="controls">
+        <label
+          >Seed
+          <select id="seed">
+            <option>748291</option>
+            <option>748292</option>
+          </select></label
+        >
+        <label
+          >Extra layers <output id="layersOut"></output
+          ><input id="layers" type="range" min="0" max="4" value="3"
+        /></label>
+        <label
+          >Persistence <output id="persistOut"></output
+          ><input
+            type="range"
+            id="persist"
+            min="0"
+            max="0.8"
+            step="0.05"
+            value="0.5"
+        /></label>
+      </div>
+      <div class="legend">
+        <span class="gold">┄ V3 ground</span
+        ><span class="mint">━ Experiment</span
+        ><button id="zero">Zero layers</button><button id="reset">Reset</button>
+      </div>
+      <canvas
+        id="chart"
+        aria-label="Ground height Y across X. Select a column with the slider below for exact values."
+      ></canvas>
+      <label
+        >Inspect X <output id="xOut"></output
+        ><input id="pos" type="range" min="-800" max="800" value="-300"
+      /></label>
+      <div id="point" aria-live="polite"></div>
+      <div class="stats">
+        <div>Changed columns<strong id="changed"></strong></div>
+        <div>Highest Y · V3 → trial<strong id="highest"></strong></div>
+        <div>Total rise + fall<strong id="rough"></strong></div>
+      </div>
+    </section>
+    <section>
+      <h2>Inside this column</h2>
+      <p id="mask"></p>
+      <table>
+        <thead>
+          <tr>
+            <th>Spacing</th>
+            <th>Noise</th>
+            <th>Folded</th>
+            <th>Δ blocks</th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="sum"></p>
+    </section>
+    <p>
+      Spacing halves each layer. Persistence sets the fraction of amplitude kept
+      from one extra layer to the next. Each row shows the change after applying
+      the ridge mask. The lab rounds once, after summing the full precision
+      values.
+    </p>
+    <p>
+      Total rise + fall adds up every absolute height step across the 1,600
+      intervals. It measures vertical variation along this line. It cannot tell
+      whether a slope is walkable or whether a mountain looks realistic.
+    </p>
+    <p>
+      V3 heights come from Java. The trial adds detail to finished ground in
+      this profile only. It leaves the game, caves, climate and water unchanged.
+    </p>
+    <script>
+      const samples = /*RIDGE_DATA*/ null;
+      const el = (id) => document.getElementById(id);
+      const fold = (n) => 1 - Math.abs(2 * n - 1);
+      function mask(n) {
+        const t = Math.max(0, Math.min(1, (fold(n) - 0.52) / 0.48));
+        return t * t * (3 - 2 * t);
+      }
+      function draw() {
+        const profile = samples[el("seed").value],
+          layers = +el("layers").value,
+          p = +el("persist").value,
+          index = +el("pos").value + 800;
+        el("layersOut").value = layers;
+        el("persistOut").value = p.toFixed(2);
+        el("xOut").value = index - 800;
+        const base = profile.map((row) => row[0]);
+        const trial = profile.map((row, j) => {
+          let detail = 0,
+            terms = "";
+          const weight = mask(row[1]);
+          for (let i = 1; i <= layers; i++) {
+            const n = row[i + 1],
+              term = p ** (i - 1) * (2 * fold(n) - 1);
+            detail += term;
+            if (j === index)
+              terms +=
+                "<tr><td>" +
+                290 / 2 ** i +
+                "</td><td>" +
+                n.toFixed(3) +
+                "</td><td>" +
+                fold(n).toFixed(3) +
+                "</td><td>" +
+                (8 * weight * term).toFixed(2) +
+                "</td></tr>";
+          }
+          const raw = row[0] + 8 * weight * detail,
+            y = Math.round(raw);
+          if (layers === 3 && p === 0.5 && y !== row[6])
+            throw Error("Java comparison failed at " + j);
+          if (j === index) {
+            el("mask").textContent =
+              "V3 noise " +
+              row[1].toFixed(4) +
+              " → folded ridge " +
+              fold(row[1]).toFixed(4) +
+              " → mask " +
+              weight.toFixed(4) +
+              ".";
+            el("rows").innerHTML =
+              terms ||
+              '<tr><td colspan="4">No extra layers. The ground matches V3.</td></tr>';
+            el("sum").textContent =
+              "Before rounding: " + raw.toFixed(3) + " → Y = " + y;
+            el("point").textContent =
+              "V3 ground " +
+              row[0] +
+              " → trial " +
+              y +
+              "  (" +
+              (y > row[0] ? "+" : "") +
+              (y - row[0]) +
+              " blocks)";
+          }
+          return y;
+        });
+        const variation = (values) =>
+          values
+            .slice(1)
+            .reduce((sum, y, i) => sum + Math.abs(y - values[i]), 0);
+        el("changed").textContent =
+          trial.filter((y, i) => y !== base[i]).length + " / 1601";
+        el("highest").textContent =
+          Math.max(...base) + " → " + Math.max(...trial);
+        el("rough").textContent = variation(base) + " → " + variation(trial);
+        const c = el("chart"),
+          g = c.getContext("2d"),
+          w = c.clientWidth,
+          h = 270;
+        c.width = w * 2;
+        c.height = h * 2;
+        g.scale(2, 2);
+        const X = (i) => 36 + ((w - 52) * i) / 1600,
+          Y = (y) => 238 - 2.45 * y;
+        g.font = "12px system-ui";
+        g.fillStyle = "#a5bfcd";
+        for (let y = 0; y <= 90; y += 15) {
+          g.fillText(y, 7, Y(y) + 4);
+          g.fillStyle = "#294450";
+          g.fillRect(36, Y(y), w - 52, 1);
+          g.fillStyle = "#a5bfcd";
+        }
+        for (let i = 0; i <= 1600; i += 400)
+          g.fillText(i - 800, X(i) - 12, 258);
+        function path(values) {
+          g.beginPath();
+          values.forEach((y, i) => g.lineTo(X(i), Y(y)));
+        }
+        path(trial);
+        g.lineTo(X(1600), 238);
+        g.lineTo(X(0), 238);
+        g.fillStyle = "#23524e";
+        g.fill();
+        path(trial);
+        g.strokeStyle = "#92ebc8";
+        g.lineWidth = 2;
+        g.stroke();
+        path(base);
+        g.setLineDash([5, 4]);
+        g.strokeStyle = "#ffd294";
+        g.stroke();
+        g.fillStyle = "white";
+        g.fillRect(X(index), 12, 1, 226);
+        g.beginPath();
+        g.arc(X(index), Y(trial[index]), 4, 0, 7);
+        g.fill();
+      }
+      if (!samples)
+        throw Error("Run RidgeLab.java to build the interactive file");
+      for (const id of ["seed", "layers", "persist", "pos"])
+        el(id).oninput = draw;
+      el("chart").onclick = (e) => {
+        el("pos").value =
+          Math.round(
+            ((e.offsetX - 36) * 1600) / (el("chart").clientWidth - 52),
+          ) - 800;
+        draw();
+      };
+      el("zero").onclick = () => {
+        el("layers").value = 0;
+        draw();
+      };
+      el("reset").onclick = () => {
+        el("seed").value = "748291";
+        el("layers").value = 3;
+        el("persist").value = 0.5;
+        el("pos").value = -300;
+        draw();
+      };
+      window.onresize = draw;
+      draw();
+    </script>
+  </body>
+</html>
