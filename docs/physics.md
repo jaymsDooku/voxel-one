@@ -1,5 +1,7 @@
 # Engine physics
 
+See the [physics performance roadmap](physics-perf/README.md) for headless reproduction, archived runs and fixed budgets.
+
 Launch the native playground with `java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-lab` after `mvn package`. The lab uses synthetic scenes. It does not open a network connection, load an account, or edit a city or sandbox save. Escape closes it. F10 records the framebuffer through the game's recorder.
 
 Use 1–6 to switch scenes. Scene 6 replays a truck crossing and river flood. In scene 3, V opens or closes the gate, H changes the channel elevation and N freezes or thaws a sealed water sample. S starts a storm, A repeats it with drainage and R returns to the water lab. Scene 5 has its own driving controls described below. In scenes 1–4, D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles uniform wind in scenes 1–3. In scenes 4 and 5 it starts or clears the regional weather cycle. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.

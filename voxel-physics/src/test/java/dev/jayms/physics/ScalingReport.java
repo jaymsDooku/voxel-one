@@ -60,9 +60,10 @@ final class ScalingReport {
         Arrays.sort(ns);
         Arrays.sort(bytes);
         String row = """
-                {"task":"%s","size":%d,"p50Ns":%d,"p95Ns":%d,"p50Bytes":%s,"p95Bytes":%s,
+                {"task":"%s","size":%d,"p50Ns":%d,"p95Ns":%d,"p99Ns":%d,"p50Bytes":%s,"p95Bytes":%s,
                 "heapStart":%d,"heapPeak":%d,"gcCount":%d}""".formatted(task, size,
-                percentile(ns, 50), percentile(ns, 95), tracked ? percentile(bytes, 50) : null,
+                percentile(ns, 50), percentile(ns, 95), percentile(ns, 99),
+                tracked ? percentile(bytes, 50) : null,
                 tracked ? percentile(bytes, 95) : null,
                 startHeap, peak, collections() - gc);
         rows.add(row);
