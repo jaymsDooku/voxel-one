@@ -233,10 +233,16 @@ public final class LightVolume {
                 rgba[i * 4 + 3] = (byte) visibility;
             }
         }
+        packFineLighting(colors);
+    }
+
+    private void packFineLighting(int[] colors) {
         var packed = new ArrayList<Integer>();
-        for (var e : details.entrySet()) {
-            int root = pack(e.getValue(), colors, packed, 0, 0, 0, e.getValue().resolution);
-            roots[e.getKey()] = root >= 0 ? root + 1 : root;
+        for (var entry : details.entrySet()) {
+            Detail detail = entry.getValue();
+            int root = packNode(detail.nodes, colors, packed, 0, 0, 0, detail.resolution);
+            // Zero is reserved for coarse cells. Only root offsets are one-based.
+            roots[entry.getKey()] = root >= 0 ? root + 1 : root;
         }
         // Buffer textures require storage even when there are no refined cells.
         fine =
@@ -427,27 +433,34 @@ public final class LightVolume {
         return true;
     }
 
-    private int pack(Detail d, int[] colors, ArrayList<Integer> data, int x, int y, int z, int s) {
-        int node = d.nodes.uniform(x, y, z, s);
+    /** Return a negative packed color or a zero-based offset into the child buffer. */
+    private static int packNode(
+            SparseVoxelOctree nodes, int[] colors, ArrayList<Integer> packed,
+            int x, int y, int z, int size) {
+        int node = nodes.uniform(x, y, z, size);
         if (node != -1) return colors[node & 0xffffff];
-        int h = s / 2;
+
+        int half = size / 2;
         int[] children = new int[8];
-        for (int f = 0; f < 8; f++)
-            children[f] =
-                    pack(
-                            d,
-                            colors,
-                            data,
-                            x + ((f & 1) != 0 ? h : 0),
-                            y + ((f & 2) != 0 ? h : 0),
-                            z + ((f & 4) != 0 ? h : 0),
-                            h);
-        boolean same = children[0] < 0;
-        for (int child : children) same &= child == children[0];
-        if (same) return children[0];
-        int root = data.size();
-        for (int child : children) data.add(child);
-        return root;
+        for (int octant = 0; octant < children.length; octant++) {
+            int childX = x + ((octant & 1) != 0 ? half : 0);
+            int childY = y + ((octant & 2) != 0 ? half : 0);
+            int childZ = z + ((octant & 4) != 0 ? half : 0);
+            children[octant] = packNode(nodes, colors, packed, childX, childY, childZ, half);
+        }
+
+        if (shareLeafColor(children)) return children[0];
+        int offset = packed.size();
+        for (int child : children) packed.add(child);
+        return offset;
+    }
+
+    private static boolean shareLeafColor(int[] children) {
+        int first = children[0];
+        if (first >= 0) return false;
+        for (int i = 1; i < children.length; i++)
+            if (children[i] != first) return false;
+        return true;
     }
 
     public float[] sample(int a, int b, int c) {
