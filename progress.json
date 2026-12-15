@@ -8174,11 +8174,21 @@
           "kind": "link",
           "label": "Cloud epic",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/370"
+        },
+        {
+          "kind": "link",
+          "label": "FT-011 \u00b7 Avoid redundant clear-sky shading in the dense district",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/379"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-hd-summary.csv"
         }
       ],
       "status": "in_progress",
-      "note": "Compare clear and cloud-enabled sky costs from #359 at unchanged settings, geometry and lighting. Physical GPU qualification is separate.",
-      "updatedAt": "2026-12-15T16:40:57+00:00"
+      "note": "The trial at 4c59df87 showed no repeatable frame-time improvement. Three 1080p pairs on Mesa software moved median p95 from 650.2 to 655.8 ms. PR #379 retains the clear-sky default and tests both orders.",
+      "updatedAt": "2026-12-15T16:57:03+00:00"
     },
     {
       "id": "perf-06",
@@ -8194,21 +8204,6 @@
       "status": "in_progress",
       "note": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
       "updatedAt": "2026-12-15T16:41:51+00:00"
-    },
-    {
-      "id": "net-12",
-      "title": "NET-12 \u00b7 Replace global city frames with scoped updates",
-      "description": "Planning a versioned City feed for local entities, citywide changes and private results, with bounded pacing and a full reference for comparison.",
-      "evidence": [
-        {
-          "kind": "link",
-          "label": "Acceptance criteria",
-          "url": "https://github.com/jaymsDooku/voxel-one/issues/232"
-        }
-      ],
-      "status": "in_progress",
-      "note": "Planning a versioned City feed for local entities, citywide changes and private results, with bounded pacing and a full reference for comparison.",
-      "updatedAt": "2026-12-15T16:57:03+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
