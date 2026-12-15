@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T09:08:17+00:00",
+  "updatedAt": "2026-12-15T09:15:05+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6914,11 +6914,16 @@
           "kind": "image",
           "label": "phy021 predict.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy021-predict.png"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/313"
         }
       ],
-      "status": "in_progress",
-      "note": "Linux X11 network client with 109612b. F10 7 frames decoded. Overlapping load prediction corrected and regression tested.",
-      "updatedAt": "2026-12-15T09:01:25+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #313 merged at 2f4c76c. 1302 distribution tests passed, one skipped. Recovery matched uninterrupted collapse.",
+      "updatedAt": "2026-12-15T09:15:05+00:00"
     },
     {
       "id": "frame-time",
