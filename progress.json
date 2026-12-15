@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:59:18+00:00",
+  "updatedAt": "2026-12-15T02:01:01+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5884,10 +5884,31 @@
       "id": "voxel-density",
       "title": "Two billion occupied voxels",
       "description": "Preparing the density backlog and verification plan, beginning with a reproducible geometry and storage benchmark.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Voxel density backlog",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues?q=is%3Aissue%20label%3Avoxel-density"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-001 density benchmark",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/266"
+        },
+        {
+          "kind": "report",
+          "label": "den001 density mesh.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den001-density-mesh.csv"
+        },
+        {
+          "kind": "report",
+          "label": "den001 density packed.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den001-density-packed.csv"
+        }
+      ],
       "status": "in_progress",
-      "note": "Preparing the density backlog and verification plan, beginning with a reproducible geometry and storage benchmark.",
-      "updatedAt": "2026-12-15T01:41:47+00:00"
+      "note": "Six epics and twelve linked stories published. DEN-001 merged in #266, with the 13/14-block mesh boundary reproduced on V3 and V6 and every cell of the 2,013,265,920 occupied-cell standalone fixture verified. DEN-002 diagnostics in planning.",
+      "updatedAt": "2026-12-15T02:01:01+00:00"
     },
     {
       "id": "phy-003",
