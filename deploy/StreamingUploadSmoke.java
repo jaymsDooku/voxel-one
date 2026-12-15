@@ -299,11 +299,44 @@ public class StreamingUploadSmoke {
             }
         }
     }
+    private static void expectStoreError(Runnable action, String expected) {
+        try {
+            action.run();
+            throw new AssertionError("Expected " + expected);
+        } catch (IllegalStateException failure) {
+            check(expected.equals(failure.getMessage()), "Unexpected store failure: " + failure);
+        }
+    }
+
+    private static void storeOwnership() {
+        try (var stores = new LightingStores()) {
+            int firstSky = stores.texture("sky");
+            int secondSky = stores.texture("sky");
+            check(firstSky != secondSky && !stores.available(false), "Sky generations are exclusive");
+            expectStoreError(() -> stores.texture("sky"), "Lighting texture generations exceeded: sky");
+            check(stores.available(true, false), "Independent volume can omit a busy sky atlas");
+
+            int firstBuffer = stores.buffer();
+            int secondBuffer = stores.buffer();
+            check(firstBuffer != secondBuffer && !stores.available(true, false), "Both buffers borrowed");
+            expectStoreError(stores::buffer, "Lighting buffer generations exceeded");
+
+            stores.releaseTexture(firstSky);
+            stores.releaseBuffer(firstBuffer);
+            expectStoreError(() -> stores.releaseTexture(firstSky), "Lighting texture released twice");
+            expectStoreError(() -> stores.releaseBuffer(firstBuffer), "Lighting buffer released twice");
+            glFinish();
+            check(stores.texture("sky") == firstSky, "Retired sky texture reused");
+            check(stores.buffer() == firstBuffer, "Retired buffer reused");
+        }
+    }
+
     public static void main(String[] args)throws Exception {
         Path out=Path.of(args[0]);Files.createDirectories(out);long handle=0;
         try {
             check(glfwInit(),"GLFW init");glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
             handle=glfwCreateWindow(320,240,"Voxel One staged upload integration",0,0);check(handle!=0,"GL 3.3 window");glfwMakeContextCurrent(handle);GL.createCapabilities();glfwSwapInterval(0);
+            storeOwnership();
             skyPublication();
             ownerBudgets();skyDirectory();coverageRebase(false);coverageRebase(true);
             try(var world=new World(42);var scheduler=new SkyVisibilityScheduler()) {
