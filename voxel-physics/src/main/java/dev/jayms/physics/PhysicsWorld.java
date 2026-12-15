@@ -1,10 +1,13 @@
 package dev.jayms.physics;
 
+import static dev.jayms.physics.PhysicsDiagnostics.Phase.*;
+
 import java.util.*;
 import org.joml.Vector3f;
 
 /** Fixed-step broadphase, swept box motion and sequential normal/friction impulses. */
 public final class PhysicsWorld {
+    public static final int CCD_LIMIT = 256;
     public final List<RigidBody> bodies=new ArrayList<>();
     public final List<Constraints.Joint> joints=new ArrayList<>();
     public final Vector3f gravity=new Vector3f(0,-24,0),wind=new Vector3f();
@@ -35,16 +38,22 @@ public final class PhysicsWorld {
         return Set.copyOf(remaining);
     }
 
-    public void step(float dt) {
+    public void step(float dt) { step(dt, null, 0); }
+
+    /** The supplied index labels the entire call, including any internal substeps. */
+    public void step(float dt, PhysicsDiagnostics diagnostics, long index) {
         if(!Float.isFinite(dt)||dt<0||dt>.25f)throw new IllegalArgumentException("Physics time must be 0..0.25 seconds");
         if(dt==0)return;int steps=Math.max(1,(int)Math.ceil(dt/(1f/120)));float h=dt/steps;
+        if (diagnostics != null) diagnostics.begin(this);
         entered=new LinkedHashSet<>();exited=new LinkedHashSet<>();
-        for(int s=0;s<steps;s++) substep(h);
+        for(int s=0;s<steps;s++) substep(h, diagnostics);
         entered=Set.copyOf(entered);exited=Set.copyOf(exited);
         for(RigidBody b:bodies){b.force.zero();b.torque.zero();}
+        if (diagnostics != null) diagnostics.finish(index);
     }
     private float weight(RigidBody b){return b.kinematic?0:b.inverseMass;}
-    private void substep(float h) {
+    private void substep(float h, PhysicsDiagnostics d) {
+        if (d != null) d.phase(INTEGRATION);
         contacts.begin(bodies);
         for(RigidBody b:bodies) {
             b.previous.set(b.position);
@@ -55,12 +64,16 @@ public final class PhysicsWorld {
                 b.rotation.integrate(h,b.angularVelocity.x,b.angularVelocity.y,b.angularVelocity.z).normalize();
             }
         }
+        if (d != null) d.phase(JOINTS);
         for(var joint:joints)joint.beginStep();
-        sweepMotion(h);
+        if (d != null) d.phase(CCD);
+        sweepMotion(h, d);
         for(int iteration=0;iteration<iterations;iteration++) {
+            if (d != null) d.phase(BROADPHASE);
             grid.rebuild(bodies,RigidBody::bounds);
             Map<RigidBody,Integer> ids=new IdentityHashMap<>();for(int i=0;i<bodies.size();i++)ids.put(bodies.get(i),i);
-            for(RigidBody a:bodies)for(RigidBody b:grid.query(a.bounds().expanded(.002f))) {
+            if (d != null) d.phase(CONTACTS);
+            for(RigidBody a:bodies)for(RigidBody b:query(a.bounds().expanded(.002f), d, CONTACTS)) {
                 if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)||!a.bounds().expanded(.002f).overlaps(b.bounds()))continue;
                 float sum = weight(a) + weight(b);
                 if (sum == 0) continue;
@@ -68,20 +81,25 @@ public final class PhysicsWorld {
                     var pair = new ContactCache.Pair(a, i, b, j);
                     var hit = contacts.contact(pair);
                     if (hit == null) continue;
+                    if (d != null) d.contact(pair, hit.normal(), false);
                     contacts.resolve(pair, hit.normal());
                     float correction = Math.max(0, hit.depth() - .0001f) / sum * .8f;
                     a.position.fma(correction * weight(a), hit.normal());
                     b.position.fma(-correction * weight(b), hit.normal());
                 }
             }
+            if (d != null) d.phase(JOINTS);
             for(var joint:joints)if(!(joint instanceof Constraints.Spring))joint.solve(h);
         }
+        if (d != null) d.phase(JOINTS);
         for(var joint:joints)if(joint instanceof Constraints.Spring)joint.solve(h);
+        if (d != null) d.phase(TRIGGERS);
         Set<Overlap> current=new LinkedHashSet<>();
         for(int i=0;i<bodies.size();i++)for(int j=i+1;j<bodies.size();j++){
             var a=bodies.get(i);var b=bodies.get(j);if((a.trigger||b.trigger)&&a.interacts(b)&&overlapsAny(a,b))current.add(new Overlap(a,b));
         }
         recordOverlaps(Set.copyOf(current));
+        if (d != null) d.phase(SLEEP);
         contacts.finish();
         for(RigidBody b:bodies)if(weight(b)>0&&!b.trigger) {
             if(b.velocity.lengthSquared()<.015f&&b.angularVelocity.lengthSquared()<.015f&&b.force.lengthSquared()==0&&b.torque.lengthSquared()==0) {
@@ -100,21 +118,31 @@ public final class PhysicsWorld {
         if (drift.containsKey(b)) velocity.add(drift.get(b));
         return velocity;
     }
+    private Set<RigidBody> query(Aabb box, PhysicsDiagnostics d, PhysicsDiagnostics.Phase resume) {
+        if (d == null) return grid.query(box);
+        d.phase(BROADPHASE);
+        var result = grid.query(box);
+        d.phase(resume);
+        return result;
+    }
+
     /** Advance every body on the same clock so impulses affect only time after contact. */
-    private void sweepMotion(float h) {
+    private void sweepMotion(float h, PhysicsDiagnostics d) {
         drift.clear();
         float remaining=h;
         Map<RigidBody,Integer> ids=new IdentityHashMap<>();
         for(int i=0;i<bodies.size();i++)ids.put(bodies.get(i),i);
         // A finite contact budget keeps pathological piles bounded. Unconsumed time is
         // held at the last safe pose rather than advanced through unchecked obstacles.
-        for(int contact=0;contact<256 && remaining>0;contact++) {
+        for(int contact=0;contact<CCD_LIMIT && remaining>0;contact++) {
             final float duration=remaining;
+            if (d != null) d.phase(BROADPHASE);
             grid.rebuild(bodies,b->b.bounds().swept(motionVelocity(b).mul(duration)));
+            if (d != null) d.phase(CCD);
             float fraction = 1;
             ContactCache.Pair impact = null;
             Vector3f normal = null;
-            for(RigidBody a:bodies)for(RigidBody b:grid.query(a.bounds().swept(motionVelocity(a).mul(duration)))) {
+            for(RigidBody a:bodies)for(RigidBody b:query(a.bounds().swept(motionVelocity(a).mul(duration)), d, CCD)) {
                 if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)
                         ||weight(a)+weight(b)==0||!moving(a)&&!moving(b))continue;
                 Vector3f relative=motionVelocity(a).sub(motionVelocity(b)).mul(duration);
@@ -132,13 +160,20 @@ public final class PhysicsWorld {
                 }
             }
             float elapsed=remaining*fraction;
+            if (d != null) d.phase(TRIGGERS);
             recordSweptTriggers(elapsed);
+            if (d != null) d.phase(CCD);
             for(RigidBody b:bodies)if(moving(b))b.position.fma(elapsed,motionVelocity(b));
             remaining-=elapsed;
             if (impact == null) break;
             var first = impact.a();
             var second = impact.b();
+            if (d != null) {
+                d.phase(CONTACTS);
+                d.contact(impact, normal, true);
+            }
             contacts.resolve(impact, normal);
+            if (d != null) d.phase(CCD);
             // Normal-only clearance absorbs floating-point TOI roundoff without
             // shortening tangential travel or consuming rebound time.
             float sum=weight(first)+weight(second);
@@ -153,6 +188,7 @@ public final class PhysicsWorld {
                 drift.computeIfAbsent(second, ignored -> new Vector3f()).fma(closing * weight(second) / sum, normal);
             }
         }
+        if (d != null && remaining > 0) d.exhausted(remaining);
     }
     static boolean overlapsAny(RigidBody a, RigidBody b) {
         for (int i = 0; i < a.boxCount(); i++) for (int j = 0; j < b.boxCount(); j++)

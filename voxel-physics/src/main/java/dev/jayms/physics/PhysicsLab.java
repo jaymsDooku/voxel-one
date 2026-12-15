@@ -17,6 +17,10 @@ public final class PhysicsLab {
     public PhysicsScene scene;public long window;public int width=960,height=640;
     public int lastKey;public volatile long inputSequence,renderedInputSequence;public boolean gpuActive;public volatile long frames;private float yaw=.7f,distance=25;
     private boolean gpuRequested;
+    private boolean overload;
+    public PhysicsClock clock = new PhysicsClock();
+    public PhysicsDiagnostics diagnostics;
+
     public void run(Observer observer) throws Exception {
         if(!glfwInit())throw new IllegalStateException("GLFW initialization failed");
         glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,4);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
@@ -37,7 +41,17 @@ public final class PhysicsLab {
                     if(key>=GLFW_KEY_1&&key<=GLFW_KEY_5)scene.scene=key-GLFW_KEY_1+1;
                     if(key==GLFW_KEY_D)scene.destroySupport();if(key==GLFW_KEY_X)scene.explode();if(key==GLFW_KEY_F)scene.fracture();
                     if(key==GLFW_KEY_SPACE)scene.paused=!scene.paused;
-                    if(key==GLFW_KEY_R){int tab=scene.scene;scene.close();scene=new PhysicsScene();scene.scene=tab;}
+                    if (key == GLFW_KEY_R) {
+                        int tab = scene.scene;
+                        scene.close();
+                        scene = new PhysicsScene();
+                        scene.scene = tab;
+                        clock = new PhysicsClock();
+                        overload = false;
+                        if (diagnostics != null) diagnostics = new PhysicsDiagnostics();
+                    }
+                    if (key == GLFW_KEY_F3) diagnostics = diagnostics == null ? new PhysicsDiagnostics() : null;
+                    if (key == GLFW_KEY_O && diagnostics != null && !scene.paused) overload = true;
                     if(key==GLFW_KEY_P)scene.xpbd=!scene.xpbd;
                     if(key==GLFW_KEY_G)gpuRequested=!gpuRequested;
                     if(key==GLFW_KEY_B)for(var j:scene.physics.joints){if(j instanceof Constraints.Distance d)d.breakForce=1;if(j instanceof Constraints.Spring s)s.breakForce=1;}
@@ -45,21 +59,31 @@ public final class PhysicsLab {
                     if(key==GLFW_KEY_F10)recorder.toggle(width,height);
                 } catch(Exception e){throw new IllegalStateException(e);}finally{inputSequence++;}
             });
-            double before=glfwGetTime();float accumulator=0;
+            long before = System.nanoTime();
             while(!glfwWindowShouldClose(window)) {
-                glfwPollEvents();double now=glfwGetTime();float dt=(float)Math.min(.1,now-before);before=now;
+                var previousClock = clock;
+                boolean paused = scene.paused;
+                glfwPollEvents();
+                long now = System.nanoTime();
+                long elapsed = now - before;
+                before = now;
+                float dt = Math.min(.1f, elapsed * 1e-9f);
                 if(glfwGetKey(window,GLFW_KEY_LEFT)==GLFW_PRESS)yaw-=dt;if(glfwGetKey(window,GLFW_KEY_RIGHT)==GLFW_PRESS)yaw+=dt;
                 float drive=(glfwGetKey(window,GLFW_KEY_UP)==GLFW_PRESS?1:0)-(glfwGetKey(window,GLFW_KEY_DOWN)==GLFW_PRESS?1:0);
                 Vector3f walking=new Vector3f((glfwGetKey(window,GLFW_KEY_L)==GLFW_PRESS?3:0)-(glfwGetKey(window,GLFW_KEY_J)==GLFW_PRESS?3:0),0,(glfwGetKey(window,GLFW_KEY_K)==GLFW_PRESS?3:0)-(glfwGetKey(window,GLFW_KEY_I)==GLFW_PRESS?3:0));
-                accumulator+=dt;
-                while(accumulator>=1f/120){scene.step(1f/120,drive,walking,glfwGetKey(window,GLFW_KEY_U)==GLFW_PRESS);accumulator-=1f/120;}
+                if (paused || previousClock != clock) elapsed = 0;
+                if (overload) elapsed = 1_000_000_000L;
+                overload = false;
+                boolean jump = glfwGetKey(window, GLFW_KEY_U) == GLFW_PRESS;
+                clock.advance(elapsed, scene.paused,
+                        tick -> scene.step(PhysicsClock.DT, drive, walking, jump, diagnostics, tick));
                 gpuActive=gpuRequested&&compute.available();
                 if(gpuRequested&&!scene.paused&&scene.scene==4) {
                     float[] data=new float[scene.particles.positions.size()*8];
                     for(int i=0;i<scene.particles.positions.size();i++){var p=scene.particles.positions.get(i);var v=scene.particles.velocities.get(i);int k=i*8;data[k]=p.x;data[k+1]=p.y;data[k+2]=p.z;data[k+3]=1;data[k+4]=v.x;data[k+5]=v.y;data[k+6]=v.z;}
                     // Zero gravity here: SPH owns forces; compute advances only the wind drift.
                     for(int i=0;i<data.length;i+=8){data[i+4]=scene.physics.wind.x*.05f;data[i+5]=0;data[i+6]=0;}
-                    compute.integrate(data,dt,0);
+                    compute.integrate(data,clock.executed() * PhysicsClock.DT,0);
                     for(int i=0;i<scene.particles.positions.size();i++)scene.particles.positions.get(i).set(data[i*8],data[i*8+1],data[i*8+2]);
                 }
                 draw(shader,cube,ui);
@@ -82,8 +106,10 @@ public final class PhysicsLab {
         shader.setInt("uReflectionProbe",14);
         shader.setInt("uTransmittance",15);
         Vector3f eye=new Vector3f(8+(float)Math.sin(yaw)*distance,12,8+(float)Math.cos(yaw)*distance);
-        shader.setMatrix4("uProjection",new Matrix4f().perspective((float)Math.toRadians(48),(float)width/Math.max(1,height),.1f,100));
-        shader.setMatrix4("uView",new Matrix4f().lookAt(eye,new Vector3f(8,2,8),new Vector3f(0,1,0)));
+        var projection = new Matrix4f().perspective((float)Math.toRadians(48),(float)width/Math.max(1,height),.1f,100);
+        var view = new Matrix4f().lookAt(eye,new Vector3f(8,2,8),new Vector3f(0,1,0));
+        shader.setMatrix4("uProjection",projection);
+        shader.setMatrix4("uView",view);
         shader.setInt("uVertexColor",0);shader.setInt("uInstanced",0);shader.setInt("uLightingEnabled",0);shader.setFloat("uTransparency",0);shader.setVector3("uLightDirection",-.5f,-1,-.3f);
         if(scene.scene==1||scene.scene==2||scene.scene==5) {
             for (var parent : scene.physics.bodies) for (int i = 0; i < parent.boxCount(); i++) {
@@ -131,7 +157,7 @@ public final class PhysicsLab {
         ui.begin(width,height);ui.rectangle(0,0,width,105,.04f,.06f,.09f,.95f);
         ui.text("VOXEL ONE / PHYSICS LAB",18,15,2);
         ui.text("1 Collapse   2 Joints   3 Water / fire   4 Cloth / SPH   5 Vehicle",18,43,1.4f);
-        ui.text("D Cut support  X Blast  F Fracture  R Reset  SPACE Pause  F10 Record",18,67,1.2f);
+        ui.text("D Cut support  X Blast  F Fracture  R Reset  SPACE Pause  F10 Record  F3 Diagnostics",18,67,1.2f);
         if (scene.lastFailure != null) {
             var failure = scene.lastFailure;
             var c = failure.cell();
@@ -141,6 +167,8 @@ public final class PhysicsLab {
                     failure.mode(), c.x(), c.y(), c.z(), failure.stressPa() / 1e6, failure.limitPa() / 1e6),
                     18, 114, 1.3f);
         }
+        if (diagnostics != null)
+            PhysicsOverlay.draw(ui, projection.mul(view), width, height, scene, clock, diagnostics);
         ui.rectangle(0,height-67,width,67,.04f,.06f,.09f,.95f);
         ui.text("Arrows: drive / orbit   IJKL: walk   U: jump   B: break joints   W: wind   P: PBD / XPBD   G: GPU",18,height-55,1.1f);
         ui.text("Scene "+scene.scene+"   Debris "+scene.detached+"   "+(scene.paused?"PAUSED":"RUNNING")+"   "+(scene.xpbd?"XPBD":"PBD")+"   "+(gpuActive?"GPU compute":gpuRequested?"CPU fallback":"CPU")+"   Triggers "+scene.character.overlaps().size(),18,height-28,1.2f);ui.end();
