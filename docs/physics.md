@@ -53,3 +53,40 @@ Hinge anchor corrections likewise update linear velocity and accumulate anchor r
 `PhysicsWorld.entered()` and `exited()` collect transitions across every substep and actual CCD motion segment of one `step` call. A complete trigger crossing can appear in both sets while `overlaps()` is empty at the final pose. The sets reset on the next positive-duration step. Swept trigger checks use relative linear AABB motion, bilateral masks and a positive overlap interval; grazing touches do not count. Solid obstacles limit the tested motion segments. Trigger events are pair sets, so repeated transitions of the same pair within one call are coalesced. Meaningful contact impulses also wake sleeping dynamic bodies, including slow impacts below the restitution threshold.
 
 The lab vehicle rotates wheel mount offsets with the chassis and samples mount velocity including `angularVelocity × offset`. Suspension uses vertical ground rays. Support acts vertically; traction follows the chassis's horizontal forward direction. Each wheel force adds `contactOffset × force` to chassis torque. Wheel traction requires compression and positive available normal load, capped by suspension support and the supplied load limit. An airborne wheel retains spin without drive/brake torque; engine and brake torque still affect free spin.
+
+## Headless Physics Lab baseline (PHY-001)
+
+Run from a clean Git checkout at the repository root with JDK 17+ and Maven.
+The first command includes correctness checks in the regular suite. The loop
+explicitly selects the benchmark twice in separate JVMs and saves both reports.
+
+```sh
+mvn -pl voxel-physics -am test -Djava.awt.headless=true
+for run in 1 2; do
+  mvn -pl voxel-physics -am test -Djava.awt.headless=true \
+    -Dtest=PhysicsBenchmark -Dsurefire.failIfNoSpecifiedTests=false || exit 1
+  cp voxel-physics/target/physics-baseline.json "voxel-physics/target/baseline-$run.json"
+done
+```
+
+Each scene warms up for 360 ticks, then starts fresh for 360 measured
+ticks at 120 Hz. The rigid scenes use the default ten solver iterations.
+Seed 186 controls the four falling boxes' horizontal offsets. The other two
+scenes have fixed layouts. A nine-plank span has fixed ends, eight distance
+joints and a fivefold midspan mass. A 13 × 6 × 6 basin starts with 144 water
+units above an empty floor on one side of a solid partition.
+
+`PhysicsFixturesTest` checks stack heights and speeds, bridge sag and
+supports, and water bounds, movement, conservation and containment. Its
+negative control opens a single floor-level hole and prints the caught
+containment assertion. A missing failure or unrelated assertion fails the test.
+
+The JSON records Git HEAD (excluding uncommitted changes), JVM and
+OS details, CPU model when available, and JVM-visible resources. Compare
+nearest-rank p50 and p95 nanoseconds and allocated bytes per tick on the
+same host and JVM. Only the step call is timed. Allocation deltas count
+the calling thread's managed allocations, including any timer overhead.
+Unsupported counters produce null byte values and `allocationTracked=false`.
+These short runs include settling, JIT and GC variability. They exclude
+rendering, native allocations and full game workloads. Timing is diagnostic
+and has no pass threshold.
