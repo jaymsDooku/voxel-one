@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T04:38:53+00:00",
+  "updatedAt": "2026-12-15T04:38:56+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6399,6 +6399,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #287 merged at 031fab4. 68 focused tests, 8 bridge tests, dense edit history and native offline sandbox verified.",
       "updatedAt": "2026-12-15T04:38:53+00:00"
+    },
+    {
+      "id": "phy-011",
+      "title": "PHY-011 \u00b7 Inspect simulation events and budgets",
+      "description": "Planning and testing in isolated feature worktree after PR #287 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 196",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/196"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #287 merged.",
+      "updatedAt": "2026-12-15T04:38:56+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
