@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T14:21:06+00:00",
+  "updatedAt": "2026-12-15T14:40:10+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7854,11 +7854,16 @@
           "kind": "link",
           "label": "Story #348",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/348"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/361"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
-      "updatedAt": "2026-12-15T14:21:06+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #361 merged at 2c8c5cb. Grid batch p95 605.403 us and 706640 median bytes. Exact candidate order verified.",
+      "updatedAt": "2026-12-15T14:40:10+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
