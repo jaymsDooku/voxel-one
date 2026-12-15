@@ -21,8 +21,12 @@ public final class BaselineHost {
     static int z(int i) { return 12 * (i / 16); }
 
     static List<Protocol.Edit> fixture(boolean old) {
+        return fixture(old, 32);
+    }
+
+    static List<Protocol.Edit> fixture(boolean old, int players) {
         var cells = new ArrayList<Protocol.Edit>();
-        for (int i = 0; i < 32; i += 4)
+        for (int i = 0; i < players; i += 4)
             for (int j = 0; j < 12; j++)
                 for (int y = HEIGHT - 1; y <= HEIGHT; y++)
                     cells.add(new Protocol.Edit(x(i) + j % 6, y, z(i) + j / 6, Blocks.STONE));
@@ -32,13 +36,16 @@ public final class BaselineHost {
     }
 
     static void seed(Path save, boolean old) throws IOException {
+        seed(save, old, fixture(old));
+    }
+
+    static void seed(Path save, boolean old, List<Protocol.Edit> cells) throws IOException {
         try (var out = new DataOutputStream(Files.newOutputStream(save, StandardOpenOption.CREATE_NEW))) {
             out.writeInt(Protocol.MAGIC);
             out.writeInt(old ? -7 : -8);
             out.writeLong(SEED);
             out.writeInt(Terrain.CURRENT_VERSION);
             new ModelLibrary().write(out);
-            var cells = fixture(old);
             out.writeInt(cells.size());
             for (var e : cells) e.write(out);
             out.writeInt(0);
