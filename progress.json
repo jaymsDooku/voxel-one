@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T14:58:29+00:00",
+  "updatedAt": "2026-12-15T14:58:38+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7929,6 +7929,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #363 merged at 8e12e2c. Overloaded 224.579 us and reinforced 174.434 us p95. 2520 replay states identical.",
       "updatedAt": "2026-12-15T14:58:29+00:00"
+    },
+    {
+      "id": "perf-05",
+      "title": "PERF-05 \u00b7 Optimise mixed district ticks and verify the complete roadmap",
+      "description": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story #351",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/351"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
+      "updatedAt": "2026-12-15T14:58:38+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
