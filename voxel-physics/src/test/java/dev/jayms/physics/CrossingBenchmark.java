@@ -25,8 +25,8 @@ class CrossingBenchmark {
         for (int i=0; i<trials.length; i++) {
             long[] sample = time[i];
             Arrays.sort(sample);
-            System.out.printf("crossing=%s n=%d p50_ns=%d p95_ns=%d%n",trials[i],sample.length,
-                    sample[sample.length/2-1],sample[sample.length*95/100-1]);
+            System.out.printf("crossing=%s n=%d p50_ns=%d p95_ns=%d p99_ns=%d%n",trials[i],sample.length,
+                    sample[sample.length/2-1],sample[sample.length*95/100-1],sample[sample.length*99/100-1]);
         }
     }
 }

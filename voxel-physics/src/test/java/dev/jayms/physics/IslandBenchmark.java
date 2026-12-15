@@ -65,9 +65,10 @@ class IslandBenchmark {
             }
             long[] sample = times[mode];
             Arrays.sort(sample);
-            System.out.printf(Locale.ROOT, "islands %s n=%d p50_ns=%d p95_ns=%d B_per_tick=%d "
+            System.out.printf(Locale.ROOT, "islands %s n=%d p50_ns=%d p95_ns=%d p99_ns=%d B_per_tick=%d "
                     + "island_passes=%d contact_visits=%d%n", MODES[mode], sample.length,
-                    sample[sample.length/2], sample[sample.length*95/100], bytes[mode]/sample.length,
+                    sample[sample.length/2], sample[sample.length*95/100], sample[sample.length*99/100],
+                    bytes[mode]/sample.length,
                     passes, contacts);
         }
     }
