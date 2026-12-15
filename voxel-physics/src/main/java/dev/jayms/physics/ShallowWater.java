@@ -4,8 +4,11 @@ package dev.jayms.physics;
 public final class ShallowWater {
     public final int width,height;public final float[] depth,momentumX,momentumZ,bed;
     public final boolean[] solid;
+    private final float[] dh,dx,dz;
     public float gravity=9.81f,cellSize=1;
-    public ShallowWater(int width,int height){if(width<2||height<2||(long)width*height>65536)throw new IllegalArgumentException("Invalid basin");this.width=width;this.height=height;int n=width*height;depth=new float[n];momentumX=new float[n];momentumZ=new float[n];bed=new float[n];solid=new boolean[n];}
+    public ShallowWater(int width,int height){if(width<2||height<2||(long)width*height>65536)throw new IllegalArgumentException("Invalid basin");this.width=width;this.height=height;int n=width*height;depth=new float[n];momentumX=new float[n];momentumZ=new float[n];bed=new float[n];solid=new boolean[n];
+        dh=new float[n];dx=new float[n];dz=new float[n];
+    }
     /** Optional partial wall across +Z faces of a flat, metre-cell channel. */
     interface Gate {
         float open(int a, float wetDepth);
@@ -20,7 +23,10 @@ public final class ShallowWater {
             float speed=.01f;
             for(int i=0;i<depth.length;i++)speed=Math.max(speed,(float)Math.sqrt(gravity*Math.max(0,depth[i]))+(Math.abs(momentumX[i])+Math.abs(momentumZ[i]))/Math.max(.001f,depth[i]));
             float h=Math.min(remaining,.2f*cellSize/speed);remaining-=h;
-            float[] dh=new float[depth.length],dx=new float[depth.length],dz=new float[depth.length];
+            // Each CFL substep accumulates independent fluxes into zeroed deltas.
+            java.util.Arrays.fill(dh,0);
+            java.util.Arrays.fill(dx,0);
+            java.util.Arrays.fill(dz,0);
             for(int z=0;z<height;z++)for(int x=0;x<width;x++) {
                 int a=z*width+x;
                 if(x+1<width)flux(a,a+1,true,h,dh,dx,dz,null);
