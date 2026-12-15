@@ -9,9 +9,11 @@ public final class PhysicsDiagnostics {
     public enum Phase { INTEGRATION, CCD, BROADPHASE, CONTACTS, JOINTS, TRIGGERS, SLEEP }
     public record Contact(int a, int b, int childA, int childB, float x, float y, float z,
                           float nx, float ny, float nz) {}
+    /** Island counts and summed island iterations across all substeps. */
+    public record Work(int near, int middle, int far, int skipped, int passes, int wakes) {}
     public record Tick(long index, long totalNanos, Map<Phase, Long> nanos, List<Integer> bodyIds,
                        int sleeping, int joints, int overlaps, int contactVisits, int ccdImpacts,
-                       float ccdUnservedSeconds, List<Contact> samples, boolean truncated) {
+                       float ccdUnservedSeconds, List<Contact> samples, boolean truncated, Work work) {
         public Tick {
             nanos = Collections.unmodifiableMap(new EnumMap<>(nanos));
             bodyIds = List.copyOf(bodyIds);
@@ -30,6 +32,7 @@ public final class PhysicsDiagnostics {
     private final Set<ContactCache.Pair> seen = new HashSet<>();
     private final List<Contact> samples = new ArrayList<>();
     private PhysicsWorld owner;
+    private int near, middle, far, skipped, passes, wakes;
     private int nextId, visits, impacts;
     private long started, previous;
     private Phase phase;
@@ -52,6 +55,7 @@ public final class PhysicsDiagnostics {
         for (var body : world.bodies) if (!ids.containsKey(body)) ids.put(body, nextId++);
         Arrays.fill(durations, 0);
         visits = impacts = 0;
+        near = middle = far = skipped = passes = wakes = 0;
         truncated = false;
         unserved = 0;
         seen.clear();
@@ -82,6 +86,18 @@ public final class PhysicsDiagnostics {
                 p.x, p.y, p.z, normal.x, normal.y, normal.z));
     }
 
+    void island(IslandSchedule.Band band, int iterations) {
+        switch (band) {
+            case NEAR -> near++;
+            case MIDDLE -> middle++;
+            case FAR -> far++;
+        }
+        if (iterations == 0) skipped++;
+        passes += iterations;
+    }
+
+    void wakes(int count) { wakes += count; }
+
     void exhausted(float remaining) { unserved += remaining; }
 
     void finish(long index) {
@@ -95,7 +111,8 @@ public final class PhysicsDiagnostics {
             order.add(ids.get(body));
         }
         latest = new Tick(index, previous - started, times, order, asleep, owner.joints.size(),
-                owner.overlaps().size(), visits, impacts, unserved, samples, truncated);
+                owner.overlaps().size(), visits, impacts, unserved, samples, truncated,
+                new Work(near, middle, far, skipped, passes, wakes));
         if (worst == null || latest.totalNanos > worst.totalNanos) worst = latest;
     }
 }
