@@ -3,18 +3,20 @@ package dev.jayms.net;
 import dev.jayms.BlockRaycaster;
 import dev.jayms.ChunkPos;
 import dev.jayms.net.BridgeWire.*;
+import dev.jayms.net.BridgeJournal.*;
 import dev.jayms.net.Protocol.Edit;
 import dev.jayms.net.Protocol.Pose;
 import dev.jayms.player.PlayerDimensions;
 import java.io.IOException;
 import java.util.*;
-import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.joml.Vector3f;
 
 /** Server monitor only. One compound at a time, with an edit reservation until landing. */
 final class BridgeAuthority {
-    private record Receipt(Load request, Result result) {}
+    interface Commit {
+        void apply(List<Edit> batch, boolean settling) throws IOException;
+    }
 
     private static final class Account {
         long last;
@@ -25,15 +27,16 @@ final class BridgeAuthority {
     private final BlockRaycaster.View world;
     private final WorldVoxels.History edits;
     private final Predicate<Edit> occupied;
-    private final Consumer<List<Edit>> commit;
+    private final Commit commit;
     private long tick, remainder, lastBody;
     private SpanLedger deck;
     private BridgeFall simulation;
     private List<Edit> landing = List.of();
-    private final Set<ChunkPos> chunks = new HashSet<>();
+    private final TreeMap<Long,Body> sleeping = new TreeMap<>();
+    private final Map<ChunkPos,Set<Long>> chunks = new HashMap<>();
 
     BridgeAuthority(BlockRaycaster.View world, WorldVoxels.History edits, Predicate<Edit> occupied,
-                    Consumer<List<Edit>> commit) {
+                    Commit commit) {
         this.world = world;
         this.edits = edits;
         this.occupied = occupied;
@@ -52,16 +55,17 @@ final class BridgeAuthority {
     Result request(String name, Pose pose, boolean eligible, Load load) {
         if (load.sequence() <= 0) return denied(load,"Invalid bridge sequence");
         // Never evict a high-water mark and accidentally admit a replay.
-        if (accounts.size() >= 4096 && !accounts.containsKey(name)) return denied(load,"Bridge account limit");
+        if (accounts.size() >= BridgeJournal.MAX_ACCOUNTS && !accounts.containsKey(name)) return denied(load,"Bridge account limit");
         var account = accounts.computeIfAbsent(name, key -> new Account());
         var old = account.recent.get(load.sequence());
         if (old != null)
-            return old.request.equals(load) ? old.result : denied(load,"Conflicting bridge request");
+            return old.request().equals(load) ? old.result() : denied(load,"Conflicting bridge request");
         if (load.sequence() <= account.last) return denied(load,"Stale bridge request");
         Result result;
         try {
             if (!eligible || pose.flying()) throw new IOException("Load bridges on foot in Sandbox");
             if (deck != null || lastBody == Long.MAX_VALUE) throw new IOException("Bridge operation pending");
+            if (sleeping.size() >= BridgeJournal.MAX_BODIES) throw new IOException("Bridge body limit");
             var eye = new Vector3f(pose.x(), pose.y() + (float)PlayerDimensions.EYE_HEIGHT, pose.z());
             double yaw = Math.toRadians(pose.yaw()), pitch = Math.toRadians(pose.pitch());
             var aim = new Vector3f((float)(Math.cos(yaw)*Math.cos(pitch)), (float)Math.sin(pitch),
@@ -76,21 +80,32 @@ final class BridgeAuthority {
             changes.addAll(plan.destinations());
             if (!edits.canRememberAll(changes)) throw new IOException("Cannot reserve bridge edits");
             var fall = new BridgeFall(plan);
-            commit.accept(plan.removals());
+
             lastBody = plan.lastId();
             deck = plan;
             landing = plan.destinations();
             simulation = fall;
-            for (var e : plan.sources())
-                for (int d=0; d<=plan.fall(); d++)
-                    chunks.add(ChunkPos.fromBlock(e.x(),e.y()-d,e.z()));
+            index(plan,false,true);
             result = new Result(tick, load.sequence(), lastBody, "Timber bridge overloaded");
         } catch (IOException invalid) {
             result = denied(load,invalid.getMessage());
         }
         account.last = load.sequence();
         account.recent.put(account.last,new Receipt(load,result));
-        if (account.recent.size() > 32) account.recent.remove(account.recent.keySet().iterator().next());
+        if (account.recent.size() > BridgeJournal.MAX_RECEIPTS)
+            account.recent.remove(account.recent.keySet().iterator().next());
+        if (result.accepted()) {
+            try {
+                // Stage ID, receipt and pose before the checkpoint. The owner publishes
+                // voxel edits only after the atomic file replacement succeeds.
+                commit.apply(deck.removals(),false);
+            } catch (IOException failure) {
+                clearMoving();
+                lastBody--;
+                result = denied(load,"Could not save bridge load");
+                account.recent.put(account.last,new Receipt(load,result));
+            }
+        }
         return result;
     }
 
@@ -127,21 +142,51 @@ final class BridgeAuthority {
         }
         for (int i=0; i<steps; i++) {
             if (simulation.advance(1f/120)) {
-                commit.accept(landing);
-                deck = null;
-                simulation = null;
-                landing = List.of();
-                chunks.clear();
+                try {
+                    commit.apply(landing,true);
+                } catch (IOException failure) {
+                    return; // Retry this landed pose without moving or publishing a partial batch.
+                }
+                var body = body(true);
+                clearMoving();
+                sleeping.put(body.id(),body);
+                index(body.span(),true,true);
                 break;
             }
         }
     }
 
+    private void clearMoving() {
+        index(deck,false,false);
+        deck = null;
+        simulation = null;
+        landing = List.of();
+    }
+
+    private void index(SpanLedger span, boolean resting, boolean add) {
+        for (var e : span.sources()) {
+            for (int d=resting ? span.fall() : 0; d<=span.fall(); d++) {
+                var chunk=ChunkPos.fromBlock(e.x(),e.y()-d,e.z());
+                if (add) chunks.computeIfAbsent(chunk,key -> new HashSet<>()).add(span.lastId());
+                else {
+                    var members=chunks.get(chunk);
+                    if (members!=null && members.remove(span.lastId()) && members.isEmpty()) chunks.remove(chunk);
+                }
+            }
+        }
+    }
+
+    Set<Long> bodiesIn(ChunkPos chunk) {
+        return Set.copyOf(chunks.getOrDefault(chunk,Set.of()));
+    }
+
     private boolean interested(Pose p) {
         var here = ChunkPos.fromBlock((int)Math.floor(p.x()), (int)Math.floor(p.y()), (int)Math.floor(p.z()));
-        for (var c : chunks)
-            if (Math.abs(c.chunkX()-here.chunkX())<=1 && Math.abs(c.chunkZ()-here.chunkZ())<=1
-                    && Math.abs(c.chunkY()-here.chunkY())<=1) return true;
+        for (int x=-1;x<=1;x++) for (int y=-1;y<=1;y++) for (int z=-1;z<=1;z++) {
+            var key=new ChunkPos(here.chunkX()+x,here.chunkY()+y,here.chunkZ()+z);
+            var members=chunks.get(key);
+            if (members!=null && members.contains(deck.lastId())) return true;
+        }
         return false;
     }
 
@@ -169,15 +214,81 @@ final class BridgeAuthority {
         }
     }
 
-    // Checkpoints have no body section yet. Materialize the already reserved landing
-    // into a separate save image without touching the live revision or active body.
-    BrickEdits.Frame projectedLanding() {
-        if (deck == null) return null;
-        var destinations = new HashSet<String>();
-        for (var e : landing) destinations.add(e.cellKey());
-        var saved = new ArrayList<Edit>();
-        for (var e : edits.values()) if (!destinations.contains(e.cellKey())) saved.add(e);
-        saved.addAll(landing);
-        return new BrickEdits.Frame(world.terrain().version,-1,edits.revision()+landing.size(),saved);
+    private Body body(boolean resting) {
+        var span = new SpanLedger(deck.lastId(),deck.sources(),deck.fall(),simulation.ticks());
+        return new Body(span,resting,resting ? -deck.fall() : simulation.displacement(),
+                resting ? 0 : simulation.speed());
+    }
+
+    private boolean touched(Body body, Edit edit) {
+        for (var e : body.span().sources())
+            if (e.x()==edit.x() && e.z()==edit.z() && e.y()-body.span().fall()==edit.y()) return true;
+        return false;
+    }
+
+    // Once a resting voxel is edited, the remaining material is ordinary terrain.
+    void edited(Edit edit) {
+        if (sleeping.isEmpty()) return;
+        for (long id : bodiesIn(ChunkPos.fromBlock(edit.x(),edit.y(),edit.z()))) {
+            var body = sleeping.get(id);
+            if (body!=null && touched(body,edit)) {
+                sleeping.remove(id);
+                index(body.span(),true,false);
+            }
+        }
+    }
+
+    boolean hasJournal() { return !accounts.isEmpty(); }
+
+    BridgeJournal journal(List<Edit> staged, boolean settling) {
+        var bodies = new ArrayList<Body>();
+        for (var body : sleeping.values())
+            if (staged.stream().noneMatch(e -> touched(body,e))) bodies.add(body);
+        if (deck!=null) bodies.add(body(settling));
+        var history = new TreeMap<String,List<Receipt>>();
+        accounts.forEach((name,account) -> history.put(name,List.copyOf(account.recent.values())));
+        return new BridgeJournal(edits.revision()+staged.size(),tick,remainder,lastBody,bodies,history);
+    }
+
+    void restore(BridgeJournal state) throws IOException {
+        tick=state.tick();
+        remainder=state.remainder();
+        lastBody=state.lastBody();
+        var occupiedCells = new HashSet<String>();
+        for (var body : state.bodies()) {
+            var span=body.span();
+            if (body.sleeping()) {
+                for (var e : span.destinations())
+                    if (!occupiedCells.add(e.cellKey()) || !e.equals(edits.get(e.key()))
+                            || world.getBlock(e.x(),e.y(),e.z())!=e.type())
+                        throw new IOException("Resting bridge does not match terrain");
+                sleeping.put(body.id(),body);
+            } else {
+                for (var e : span.removals())
+                    if (!e.equals(edits.get(e.key()))) throw new IOException("Missing bridge removal");
+                landing=span.destinations();
+                var first=span.sources().get(0);
+                var last=span.sources().get(span.sources().size()-1);
+                int dx=Integer.signum(last.x()-first.x()), dz=Integer.signum(last.z()-first.z());
+                if (world.getBlock(first.x()-dx,first.y(),first.z()-dz)!=Blocks.STONE
+                        || world.getBlock(last.x()+dx,last.y(),last.z()+dz)!=Blocks.STONE
+                        || !edits.canRememberAll(landing) || !BridgeFall.clear(world,span,e -> false,false))
+                    throw new IOException("Invalid bridge landing");
+                simulation=new BridgeFall(span);
+                if (Float.compare(simulation.displacement(),body.dy())!=0
+                        || Float.compare(simulation.speed(),body.speed())!=0)
+                    throw new IOException("Inconsistent bridge pose");
+                deck=new SpanLedger(span.lastId(),span.sources(),span.fall(),0);
+            }
+            index(span,body.sleeping(),true);
+        }
+        for (var entry : state.accounts().entrySet()) {
+            var account=new Account();
+            for (var receipt : entry.getValue()) {
+                account.last=receipt.request().sequence();
+                account.recent.put(account.last,receipt);
+            }
+            accounts.put(entry.getKey(),account);
+        }
     }
 }

@@ -19,7 +19,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     private volatile boolean subscribed;
     private boolean bridgeReady;
     private long sequence;
-    private BridgeWire.Snapshot bridge;
+    private final BridgePresentation presentation = new BridgePresentation();
     private BridgeWire.Result bridgeResult;
     private BrickEdits.Cursor bricks;
     public final String username;
@@ -354,7 +354,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                         throw new IOException("Invalid bridge subscription order");
                     ready = true;
                     if (!(message instanceof BridgeWire.Result)) {
-                        if (message.tick() < bodyTick) throw new IOException("Stale bridge tick");
+                        if (message.tick() < bodyTick || message instanceof BridgeWire.Delta
+                                && message.tick()==bodyTick) continue;
                         bodyTick = message.tick();
                     }
                     if (message instanceof BridgeWire.Snapshot state) {
@@ -370,7 +371,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                         if (body != removal.body()) throw new IOException("Invalid bridge removal");
                         body = 0;
                     }
-                    event = () -> acceptBridge(message);
+                    long received = System.nanoTime();
+                    event = () -> acceptBridge(message,received);
                 } else if(type==Protocol.HISTORY_REPLY) {
                     long request=in.readLong();boolean accepted=in.readBoolean();
                     var reply=accepted?HistoryWire.read(in):null;
@@ -517,6 +519,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         Runnable event;
         while ((event = events.poll()) != null) event.run();
         if (!connected) {
+            presentation.clear();
             java.util.function.Consumer<String> completion;
             while ((completion = cityResults.poll()) != null) completion.accept("Disconnected: road placement not confirmed");
         }
@@ -552,13 +555,18 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         return subscribed;
     }
 
-    public BridgeWire.Snapshot bridge() { return connected ? bridge : null; }
+    public BridgeWire.Snapshot bridge() { return connected ? presentation.authoritative() : null; }
+    public BridgeWire.Snapshot displayedBridge(long now) { return connected ? presentation.display(now) : null; }
     public BridgeWire.Result bridgeResult() { return bridgeResult; }
     public boolean bridgeReady() { return connected && bridgeReady; }
 
     public boolean loadBridge(Protocol.Pose pose, int x, int y, int z) {
         if (!bridgeReady() || sequence == Long.MAX_VALUE) {
             notice = bridgeCapable ? "Bridge service unavailable" : "Bridge loads require a server update";
+            return false;
+        }
+        if (!presentation.requested(sequence+1)) {
+            notice = "Wait for pending bridge requests";
             return false;
         }
         move(pose);
@@ -569,19 +577,14 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         return bridgeReady() && send(() -> { load.write(out); out.flush(); });
     }
 
-    private void acceptBridge(BridgeWire.Message message) {
+    private void acceptBridge(BridgeWire.Message message, long received) {
+        presentation.accept(message,received);
         if (message instanceof BridgeWire.Ready ready) {
             bridgeReady = true;
             sequence = ready.lastSequence();
         } else if (message instanceof BridgeWire.Result result) {
             bridgeResult = result;
             notice = result.message();
-        } else if (message instanceof BridgeWire.Snapshot snapshot) {
-            bridge = snapshot;
-        } else if (message instanceof BridgeWire.Remove) {
-            bridge = null;
-        } else if (message instanceof BridgeWire.Delta delta) {
-            bridge = new BridgeWire.Snapshot(delta.tick(), bridge.deck(), delta.displacement());
         }
     }
 

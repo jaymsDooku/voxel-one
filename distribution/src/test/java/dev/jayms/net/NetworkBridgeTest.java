@@ -29,8 +29,12 @@ class NetworkBridgeTest {
     }
 
     private MultiplayerServer start(SessionProfile profile, Path save) throws Exception {
+        return start(profile,save,new MultiplayerServer.Streams() {});
+    }
+
+    private MultiplayerServer start(SessionProfile profile, Path save, MultiplayerServer.Streams streams) throws Exception {
         var server = new MultiplayerServer("127.0.0.1",0,save,accounts,tls.context(),
-                Terrain.DEFAULT_SEED,GameConfig.sandbox(),ProductionCatalog.cityGame(),3,profile);
+                Terrain.DEFAULT_SEED,GameConfig.sandbox(),ProductionCatalog.cityGame(),3,streams,profile);
         var listener = new FutureTask<Void>(() -> { server.run(); return null; });
         new Thread(listener).start();
         return server;
@@ -139,8 +143,11 @@ class NetworkBridgeTest {
                 assertThrows(IllegalStateException.class, () -> server.applyCityEdits(List.of(new Edit(13,80,24,0))));
                 server.persist();
                 var saved=readCheckpoint(file);
-                assertEquals(5,saved.stream().filter(e -> SpanLedger.timber(e.type())).count());
-                assertTrue(saved.containsAll(deck.destinations()));
+                assertTrue(saved.edits.stream().noneMatch(e -> SpanLedger.timber(e.type())));
+                assertTrue(saved.edits.containsAll(deck.removals()));
+                assertEquals(1,saved.journal.bodies().size());
+                assertEquals(deck.sources(),saved.journal.bodies().get(0).span().sources());
+                assertFalse(saved.journal.bodies().get(0).sleeping());
                 assertNotNull(a.bridge());
                 // Chunk 2 is near only the eastern end of the span in chunk 1.
                 b.move(spectator(b,32.5f,81,27.5f));
@@ -254,18 +261,195 @@ class NetworkBridgeTest {
         }
     }
 
-    private static List<Edit> readCheckpoint(Path file) throws IOException {
+    private static final class Clock implements MultiplayerServer.Streams {
+        volatile long nanos;
+        volatile boolean fail;
+        public long bridgeNanos() { return nanos; }
+        public OutputStream checkpoint(Path file) throws IOException {
+            if (fail) throw new IOException("Checkpoint unavailable");
+            return Files.newOutputStream(file);
+        }
+    }
+
+    private static void assertIndexed(MultiplayerServer server, long id, int y) {
+        for (int x : List.of(15,16))
+            assertEquals(Set.of(id),server.bridgeBodies(dev.jayms.ChunkPos.fromBlock(x,y,24)));
+    }
+
+    @Test void interruptedCrossChunkFallMatchesUninterruptedAndSleepingReplay() throws Exception {
+        Path live=directory.resolve("live.dat"), interrupted=directory.resolve("interrupted.dat");
+        Clock time=new Clock();
+        BridgeJournal blocked, moving;
+        Checkpoint settled;
+        Result receipt;
+        try (var server=start(SessionProfile.BRICKS,live,time)) {
+            server.applyCityEdits(fixture());
+            try (var a=join(server,"alice"); var b=join(server,"bob")) {
+                assertTrue(a.subscribeBridges());
+                assertTrue(b.subscribeBridges());
+                a.move(aim(a,15));
+                b.move(aim(b,17));
+                until(() -> a.bridgeReady() && b.bridgeReady(),a,b);
+                assertTrue(a.loadBridge(aim(a,15),15,80,24));
+                until(() -> a.bridgeResult()!=null && a.bridge()!=null && b.bridge()!=null,a,b);
+                receipt=a.bridgeResult();
+                assertTrue(receipt.accepted());
+                assertEquals(server.bridgeJournal(),readCheckpoint(live).journal);
+                assertIndexed(server,1,80);
+                time.nanos+=250_000_001L;
+                until(() -> a.bridge().tick()==30 && b.bridge().tick()==30,a,b);
+                assertEquals(a.bridge(),b.bridge());
+                b.move(spectator(b,16.5f,75,24.5f));
+                until(() -> a.players.get(b.id).y()==75,a,b);
+                time.nanos+=300_000_000L;
+                until(() -> server.bridgeJournal().tick()==66,a,b);
+                server.persist();
+                blocked=readCheckpoint(live).journal;
+                assertEquals(120,blocked.remainder());
+                assertEquals(30,blocked.bodies().get(0).span().ticks());
+                assertEquals(a.bridge().displacement(),blocked.bodies().get(0).dy());
+                try (var observer=join(server,"visitor")) {
+                    assertTrue(observer.subscribeBridges());
+                    observer.move(spectator(observer,32.5f,81,27.5f));
+                    until(() -> observer.bridge()!=null,observer);
+                    assertEquals(66,observer.bridge().tick());
+                    assertEquals(a.bridge().deck(),observer.bridge().deck());
+                    assertEquals(a.bridge().displacement(),observer.bridge().displacement());
+                    Files.copy(live,interrupted);
+                }
+                b.move(aim(b,17));
+                until(() -> a.players.get(b.id).y()>80,a,b);
+                time.nanos+=350_000_000L;
+                until(() -> a.bridge().tick()==108 && b.bridge().tick()==108,a,b);
+                moving=server.bridgeJournal();
+                assertEquals(72,moving.bodies().get(0).span().ticks());
+                time.nanos+=500_000_000L;
+                until(() -> a.bridge()==null && b.bridge()==null,a,b);
+                settled=readCheckpoint(live);
+                assertTrue(settled.journal.bodies().get(0).sleeping());
+                assertEquals(server.bridgeJournal(),settled.journal);
+                assertIndexed(server,1,70);
+            }
+        }
+        // A fresh owner reads the interrupted world without a city sidecar.
+        try (var server=start(SessionProfile.BRICKS,interrupted,time);
+             var a=join(server,"Alice"); var b=join(server,"bob"); var observer=join(server,"visitor")) {
+            assertEquals(blocked,server.bridgeJournal());
+            assertIndexed(server,1,80);
+            assertIndexed(server,1,70);
+            assertThrows(IllegalStateException.class, () -> server.applyCityEdits(List.of(new Edit(16,70,24,0))));
+            for (var client : List.of(a,b,observer)) {
+                assertTrue(client.initialEdits.stream().noneMatch(e -> SpanLedger.timber(e.type())));
+                assertTrue(client.subscribeBridges());
+            }
+            a.move(aim(a,15));
+            b.move(aim(b,17));
+            observer.move(spectator(observer,32.5f,81,27.5f));
+            until(() -> a.bridge()!=null && b.bridge()!=null && observer.bridge()!=null,a,b,observer);
+            assertEquals(66,a.bridge().tick());
+            assertEquals(blocked.bodies().get(0).dy(),a.bridge().displacement());
+            assertEquals(a.bridge(),b.bridge());
+            assertEquals(a.bridge(),observer.bridge());
+            assertEquals(receipt,send(a,new Load(1,15,80,24)));
+            assertTrue(observed.get(a.id).isEmpty());
+            time.nanos+=350_000_000L;
+            until(() -> a.bridge().tick()==108 && b.bridge().tick()==108 && observer.bridge().tick()==108,a,b,observer);
+            assertEquals(moving,server.bridgeJournal());
+            assertEquals(moving.bodies().get(0).dy(),a.bridge().displacement());
+            assertEquals(a.bridge(),b.bridge());
+            assertEquals(a.bridge(),observer.bridge());
+            time.nanos+=500_000_000L;
+            until(() -> a.bridge()==null && b.bridge()==null && observer.bridge()==null,a,b,observer);
+            for (var client : List.of(a,b,observer)) {
+                assertNull(client.displayedBridge(System.nanoTime()));
+                assertEquals(moving.bodies().get(0).span().destinations(),observed.get(client.id));
+            }
+            assertEquals(settled,readCheckpoint(interrupted));
+            assertEquals(settled.journal,server.bridgeJournal());
+            System.out.printf(Locale.ROOT,"restart tick=%d steps=%d pose=%.6f speed=%.6f sleeping=%d revision=%d%n",
+                    moving.tick(),moving.bodies().get(0).span().ticks(),moving.bodies().get(0).dy(),
+                    moving.bodies().get(0).speed(),settled.journal.lastBody(),settled.journal.revision());
+        }
+        // Sleeping geometry is represented once by the global voxel stream.
+        try (var server=start(SessionProfile.STANDARD,interrupted,time); var a=join(server,"alice")) {
+            assertEquals(settled.journal,server.bridgeJournal());
+            assertIndexed(server,1,70);
+            assertEquals(settled.edits,a.initialEdits);
+            assertEquals(5,a.initialEdits.stream().filter(e -> SpanLedger.timber(e.type())).count());
+            assertTrue(a.subscribeBridges());
+            until(a::bridgeReady,a);
+            assertEquals(receipt,send(a,new Load(1,15,80,24)));
+            assertNull(a.bridge());
+            assertTrue(observed.get(a.id).isEmpty());
+            server.applyCityEdits(List.of(new Edit(16,70,24,0)));
+            assertTrue(server.bridgeJournal().bodies().isEmpty());
+            for (int x : List.of(15,16))
+                assertTrue(server.bridgeBodies(dev.jayms.ChunkPos.fromBlock(x,70,24)).isEmpty());
+            var rebuild=new ArrayList<>(fixture());
+            for(int x=14;x<=18;x++) rebuild.add(new Edit(x,70,24,0));
+            server.applyCityEdits(rebuild);
+            assertTrue(a.loadBridge(aim(a,15),15,80,24));
+            until(() -> a.bridgeResult().sequence()==2,a);
+            assertEquals(2,a.bridgeResult().body());
+        }
+    }
+
+    @Test void checkpointFailureCannotPublishAPartialTransition() throws Exception {
+        var time=new Clock();
+        var file=directory.resolve("rollback.dat");
+        try(var server=start(SessionProfile.STANDARD,file,time)) {
+            server.applyCityEdits(fixture());
+            try(var a=join(server,"alice")) {
+                assertTrue(a.subscribeBridges());
+                until(a::bridgeReady,a);
+                time.fail=true;
+                assertTrue(a.loadBridge(aim(a,15),15,80,24));
+                until(() -> a.bridgeResult()!=null,a);
+                assertFalse(a.bridgeResult().accepted());
+                assertTrue(observed.get(a.id).isEmpty());
+                assertEquals(0,server.bridgeJournal().lastBody());
+                assertTrue(server.bridgeJournal().bodies().isEmpty());
+                time.fail=false;
+                assertTrue(a.loadBridge(aim(a,15),15,80,24));
+                until(() -> a.bridge()!=null,a);
+                assertEquals(1,a.bridge().deck().lastId());
+                var committed=readCheckpoint(file);
+                time.fail=true;
+                time.nanos+=1_000_000_000L;
+                until(() -> server.bridgeJournal().tick()==120,a);
+                assertFalse(server.bridgeJournal().bodies().get(0).sleeping());
+                assertEquals(committed,readCheckpoint(file));
+                assertEquals(5,observed.get(a.id).size());
+                time.fail=false;
+                time.nanos+=100_000_000L;
+                until(() -> a.bridge()==null,a);
+                assertEquals(10,observed.get(a.id).size());
+                assertTrue(readCheckpoint(file).journal.bodies().get(0).sleeping());
+            } finally {
+                time.fail=false;
+            }
+        }
+    }
+
+    private record Checkpoint(List<Edit> edits, BridgeJournal journal) {}
+
+    private static Checkpoint readCheckpoint(Path file) throws IOException {
         try (var in=new DataInputStream(Files.newInputStream(file))) {
             assertEquals(Protocol.MAGIC,in.readInt());
-            int version=in.readInt();
+            assertEquals(-10,in.readInt());
             in.readLong();
             int generator=in.readInt();
             var models=ModelLibrary.read(in);
-            if (version==-9) return BrickEdits.read(in,generator,models,true).edits();
-            assertEquals(-8,version);
-            var edits=new ArrayList<Edit>();
-            for(int n=in.readInt();n>0;n--) edits.add(Edit.read(in));
-            return edits;
+            var frame=BrickEdits.read(in,generator,models,true);
+            for(int n=in.readInt();n>0;n--) {
+                in.readUTF();
+                Inventory.read(in,true);
+                in.readUnsignedByte();
+            }
+            for(int n=in.readInt();n>0;n--) ItemDrop.read(in,true);
+            var journal=BridgeJournal.read(in,generator,frame.revision());
+            assertEquals(-1,in.read());
+            return new Checkpoint(frame.edits(),journal);
         }
     }
 }
