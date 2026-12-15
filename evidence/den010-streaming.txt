@@ -1,0 +1,46 @@
+revision=3d0694f1b7a5320d818451404ded33549203c7d7 renderer=llvmpipe (LLVM 19.1.7, 256 bits) version=4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 seed=748291 V3 projection=1080p70deg y=90 radius=2048 error=6 cache_MiB=64 sleep_ms=2
+cold covered frames=1 elapsed_ms=64.63
+cold roots frames=4 elapsed_ms=78.70
+cold step1 frames=31 elapsed_ms=185.87
+cold admitted frames=258 elapsed_ms=922.46
+turn covered frames=1 elapsed_ms=0.33
+turn roots frames=1 elapsed_ms=0.61
+turn step1 frames=3 elapsed_ms=5.27
+turn admitted frames=75 elapsed_ms=174.79
+undo covered frames=1 elapsed_ms=0.81
+undo roots frames=1 elapsed_ms=1.01
+undo step1 frames=7 elapsed_ms=18.19
+undo admitted frames=10 elapsed_ms=25.27
+jump covered frames=1 elapsed_ms=6.74
+jump roots frames=6 elapsed_ms=18.27
+jump step1 frames=23 elapsed_ms=58.88
+jump admitted frames=197 elapsed_ms=468.66
+jump-again covered frames=1 elapsed_ms=4.12
+jump-again roots frames=5 elapsed_ms=13.79
+jump-again step1 frames=21 elapsed_ms=51.96
+jump-again admitted frames=109 elapsed_ms=249.30
+frames=731 max_admission_frames=419 max_cover_ms=16.76 max_upload_ms=1.99 update_p50_ms=0.11 update_p95_ms=2.83 update_max_ms=56.67 peak_resident=62885760 peak_ready=625968
+Streaming[cpuCache=216440, cpuReady=0, cpuReserved=0, cpuScratch=0, cpuPeak=57232760, cpuLimit=70123520, gpuReserved=62636544, gpuReservedPeak=62906208, gpuStage=0, gpuStagePeak=299160, gpuPeak=62885760, duplicatePeak=299160, evictions=2345, cancelled=408, failures=0, oldestNanos=0, maxQueueNanos=26522725, maxBuildNanos=19399512, maxReadyNanos=58751099, coverNanos=0, provisional=0, missingArea=0, blocked=0, cameraStep=1, oldestAdmittedFrames=0]
+revision=3d0694f1b7a5320d818451404ded33549203c7d7 renderer=llvmpipe (LLVM 19.1.7, 256 bits) version=4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 seed=748291 V6 projection=1080p70deg y=90 radius=2048 error=6 cache_MiB=64 sleep_ms=2
+cold covered frames=1 elapsed_ms=135.94
+cold roots frames=682 elapsed_ms=1673.50
+cold step1 frames=1834 elapsed_ms=4224.14
+cold admitted frames=5156 elapsed_ms=11457.14
+turn covered frames=1 elapsed_ms=0.11
+turn roots frames=16 elapsed_ms=32.69
+turn step1 frames=148 elapsed_ms=334.23
+turn admitted frames=1067 elapsed_ms=2339.01
+undo covered frames=1 elapsed_ms=1.37
+undo roots frames=1 elapsed_ms=1.58
+undo step1 frames=109 elapsed_ms=243.25
+undo admitted frames=112 elapsed_ms=249.99
+jump covered frames=1 elapsed_ms=31.13
+jump roots frames=154 elapsed_ms=374.55
+jump step1 frames=401 elapsed_ms=919.42
+jump admitted frames=1571 elapsed_ms=3469.77
+jump-again covered frames=1 elapsed_ms=58.27
+jump-again roots frames=1271 elapsed_ms=2794.83
+jump-again step1 frames=3526 elapsed_ms=7665.70
+jump-again admitted frames=7780 elapsed_ms=16861.81
+frames=15768 max_admission_frames=7771 max_cover_ms=86.08 max_upload_ms=1.99 update_p50_ms=0.00 update_p95_ms=0.01 update_max_ms=117.32 peak_resident=62892792 peak_ready=1356432
+Streaming[cpuCache=988960, cpuReady=0, cpuReserved=0, cpuScratch=0, cpuPeak=58005280, cpuLimit=70123520, gpuReserved=62892792, gpuReservedPeak=62911968, gpuStage=0, gpuStagePeak=438048, gpuPeak=62892792, duplicatePeak=366552, evictions=1225, cancelled=68, failures=0, oldestNanos=0, maxQueueNanos=1314909494, maxBuildNanos=234352359, maxReadyNanos=546172229, coverNanos=0, provisional=0, missingArea=0, blocked=0, cameraStep=1, oldestAdmittedFrames=0]
