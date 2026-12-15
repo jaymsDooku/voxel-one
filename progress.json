@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T22:13:30+00:00",
+  "updatedAt": "2026-12-15T22:34:22+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8664,11 +8664,51 @@
           "kind": "report",
           "label": "ft13 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-results.md"
+        },
+        {
+          "kind": "link",
+          "label": "FT-014 \u00b7 Avoid redundant direct lighting in occluded and back-facing voxels",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/397"
+        },
+        {
+          "kind": "report",
+          "label": "ft14raw check45 Parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14raw-check45-Parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14raw check45 Measure.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14raw-check45-Measure.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14raw check33 Parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14raw-check33-Parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14raw check33 Measure.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14raw-check33-Measure.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 lighting probe.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-lighting-probe.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 smoke.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-smoke.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 shadows.patch",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-shadows.patch"
         }
       ],
       "status": "in_progress",
-      "note": "FT-013 trial rejected after warm p95 rose 8.0% at 640\u00d7360 and 1.9% at 1080p on Mesa software. PR #396 retains the filter regression test and findings. Production unchanged.",
-      "updatedAt": "2026-12-15T22:13:30+00:00"
+      "note": "PR #396 merged with production code unchanged. PR #397 fixes an invalid lighting result on both GL paths while matching every previously valid channel. About 47% of sampled direct lighting computations skipped. Measuring frame times with shadows off and on.",
+      "updatedAt": "2026-12-15T22:34:22+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
