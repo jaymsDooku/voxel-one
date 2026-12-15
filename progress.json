@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:01:01+00:00",
+  "updatedAt": "2026-12-15T02:10:44+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5919,11 +5919,16 @@
           "kind": "link",
           "label": "Story 188",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/188"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/268"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #245 merged.",
-      "updatedAt": "2026-12-15T01:53:33+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #268 merged at d88fcfb. 402 tests passed. Packaged configuration verified. Material swap confirmed density, grip and strength differences.",
+      "updatedAt": "2026-12-15T02:10:44+00:00"
     },
     {
       "id": "net-02",
