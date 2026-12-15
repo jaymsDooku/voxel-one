@@ -1,0 +1,16 @@
+DenseCityReplay diagnostic, baseline 101f65497da458a6554184252c2f544ea02aec9e
+Mesa llvmpipe GL 4.5, 640x360. Frame 93 including cold frames, pixel (130,15) from the lower left.
+An untimed third draw used the same uniforms and shading inputs, replacing the final output with four diagnostic channels.
+R = sum of flags for invalid values. 1 before point lights, 2 after point lights, 4 after fog, 8 reflection Fresnel, 16 direct Fresnel, 32 direct BRDF, 64 solar, 128 indirect light, 256 surface normal, 512 albedo
+G = (dot(N,V)-1)*8388608, limited to half-float range
+B = (dot(H,V)-1)*8388608
+A = length(V+L)
+DIAG [55.0, -65504.0, 1.0, 2.0]
+Parity frame=93 channels=1152000 baselineNonfinite=3 different=0 depthDiff=0 quads=15046 lights=77 cluster=1 transport=1 fog=1 atm=1 mode=1 distant=154 old_ns=24171308 new_ns=23802301 volume=true sky=true
+55 = 1+2+4+16+32. Direct Fresnel input exceeded one by 2^-23. Raising a negative base to a power with GLSL pow has undefined results.
+f14rawcheck33.log:Delta frame=93 index=38920 xy=130,15 rgba=0 old=NaN new=0.11853027 depth=0.995804
+f14rawcheck33.log:Delta frame=93 index=38921 xy=130,15 rgba=1 old=NaN new=0.5800781 depth=0.995804
+f14rawcheck33.log:Delta frame=93 index=38922 xy=130,15 rgba=2 old=NaN new=0.115234375 depth=0.995804
+f14rawcheck45.log:Delta frame=93 index=38920 xy=130,15 rgba=0 old=NaN new=0.11853027 depth=0.995804
+f14rawcheck45.log:Delta frame=93 index=38921 xy=130,15 rgba=1 old=NaN new=0.5800781 depth=0.995804
+f14rawcheck45.log:Delta frame=93 index=38922 xy=130,15 rgba=2 old=NaN new=0.115234375 depth=0.995804
