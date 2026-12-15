@@ -30,6 +30,36 @@ class SkyVisibilitySchedulerTest {
         while(packed.get(sky)==null&&System.nanoTime()<end)sky.update(world,10_000_000);
         assertNotNull(packed.get(sky));((Future<?>)packed.get(sky)).get(10,TimeUnit.SECONDS);
     }
+    @Test
+    void fullNearbyBacklogStillReservesLastSlotForDistantWork() throws Exception {
+        try (var world = new World(42); var sky = new SkyVisibilityScheduler()) {
+            for (int x = -2; x <= 2; x++) {
+                for (int z = -2; z <= 2; z++) {
+                    world.addChunk(new ChunkPos(x, 4, z), new Chunk());
+                }
+            }
+            var distant = new ChunkPos(100, 0, 0);
+            world.addChunk(new ChunkPos(100, 4, 0), new Chunk());
+
+            // Fix the persistent scan order independently of the world's map iteration order.
+            var scan = SkyVisibilityScheduler.class.getDeclaredField("scan");
+            scan.setAccessible(true);
+            scan.set(sky, java.util.List.of(distant).iterator());
+            sky.update(world, 0, 0, TimeUnit.SECONDS.toNanos(5));
+
+            // The owner collects this batch only on the next update.
+            var field = SkyVisibilityScheduler.class.getDeclaredField("tickets");
+            field.setAccessible(true);
+            var tickets = (java.util.List<?>) field.get(sky);
+            assertEquals(8, tickets.size());
+            var column = tickets.get(0).getClass().getDeclaredMethod("column");
+            column.setAccessible(true);
+            assertEquals(new ChunkPos(0, 0, 0), column.invoke(tickets.get(0)));
+            assertEquals(distant, column.invoke(tickets.get(7)));
+            assertEquals(1, sky.scanChecks);
+        }
+    }
+
     @Test void loadedForwardAndSideEdgesDoNotWaitForGlobalFairnessScan()throws Exception {
         for(var edge:java.util.List.of(new ChunkPos(4,0,0),new ChunkPos(0,0,4))){
         var release=new CountDownLatch(1);var entered=new CountDownLatch(1);
