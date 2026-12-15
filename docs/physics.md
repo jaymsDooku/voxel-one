@@ -642,3 +642,68 @@ The benchmark rotates seven modes through three warmups and five measured runs e
 | Loads alone, near | 34.29 | 51.77 | 118,834 | 9,620 |
 
 The full-rate run visited sleeping contacts 38,480 times. Scheduled runs skipped these visits. With only the active loads, scheduling added 3.0 µs median and about 8.6 kB per tick. Grid rebuilds still cover the entire world while any island needs another pass. Sweeps and trigger checks also remain global. This small fixture measures solver costs without rendering or networking. The error bound applies to this route only. Long chains, sensitive impacts and dense scenes need their own comparisons. Host load and garbage collection affect tail timings.
+
+## Scaling the physics workload (PHY-023 and epic #184)
+
+The [headless measurements](physics-scaling/physics-scaling.json) and [OpenGL measurements](physics-scaling/physics-compute.json) were taken on source revision `52060c0c0b87d668a46472be542cba48793d1360`. Both record seed 208, the host, workload size, median and p95 times in nanoseconds, allocations in bytes and validation results. **The OpenGL renderer was Mesa llvmpipe on the CPU.** The shader measurements establish correctness and software dispatch costs. Physical GPU performance remains unmeasured.
+
+![Six physics scaling curves for cell processing, allocations, workers, mixed city districts and CPU and shader particles](physics-scaling/curves.svg)
+
+### Reproduction and measurement
+
+Run from the repository root. The first two commands work without a display. The third selects a deliberately absent driver library in a fresh test JVM. The LWJGL load warning is expected.
+
+```sh
+mvn -pl voxel-physics -am -DstackDrift=true test
+mvn -pl voxel-physics -am -Dtest=PhysicsScalingBenchmark -Dsurefire.failIfNoSpecifiedTests=false -DargLine=-Xmx768m test
+mvn -pl voxel-physics -am -Dtest=ScalingTest#noContextUsesCpuAndPreservesPins -Dsurefire.failIfNoSpecifiedTests=false -Dorg.lwjgl.opengl.libname=absent-physics-test-driver test
+```
+
+The native benchmark creates a hidden GLFW window and requires OpenGL 4.3. To repeat on Linux with Mesa and Xvfb, use the following commands. To test local hardware, run the Maven command directly in a graphics session and check the recorded renderer. The optional plotter uses Matplotlib and reads both reports.
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1 MESA_SHADER_CACHE_DISABLE=true xvfb-run -a mvn -pl voxel-physics -am -Dtest=ParticleComputeBenchmark -Dsurefire.failIfNoSpecifiedTests=false -DargLine=-Xmx768m test
+python3 deploy/plot_physics_scaling.py voxel-physics/target
+```
+
+OpenJDK 21.0.13 saw four processors on an AMD EPYC 9V74 host. Each benchmark discarded a complete pass. Each subsequent row warmed up for 120 iterations before timing 120 more in one JVM. Times use nearest-rank percentiles. Setup, replay hashing, validation runs and allocation reads are outside the timed steps. The curves use evenly spaced size labels and separate vertical scales. Small samples are sensitive to compilation, garbage collection and host contention. For example, the single water pair took longer at p95 than two pairs in this run.
+
+The allocation counter sums the calling thread and all pool threads. Heap samples cover the process at the start of each row and after each measured step. They include other live objects and garbage awaiting collection. The maximum sampled heap was 161.5 MiB in the headless process and 57.2 MiB in the native process. The measured intervals saw ten and zero collections respectively. These figures exclude native buffers, graphics driver memory and allocations by driver threads.
+
+### Sparse storage and collider work
+
+Each sparse step changes 64, 256 or 1,024 distributed cells in a 256³ octree, reads each cell and probes one empty neighbour. Each collider step mirrors all selected stone cells of a loaded 16³ chunk through `Destruction.registerLoaded`. This includes material lookup, removal, replacement and dirty marking. Connectivity scans and terrain generation are excluded. At 1,024 cells, p95 was 331 µs for the octree and 2,077 µs for collider replacement.
+
+Both broadphase modes rebuild a 2 m spatial grid and query every collider. One allocates the grid and query results afresh. The other retains the grid and refills one caller-owned ordered set. At 1,024 cells both returned 15,618 total candidates. Median allocations fell from 1,495,928 to 1,199,776 bytes per batch and p95 went from 1,030 to 999 µs. Bucket lists, keys and set entries still allocate. The scratch overload requires a distinct set for any query whose previous results are still needed.
+
+### Independent worlds and deterministic replay
+
+The test harness assigns each independent `PhysicsWorld` a stable index. Each holds one two-link suspended load, a moving kinematic cart and a trigger. A caller steps the serial control directly. Fixed pools submit one strided batch per worker to a queue bounded by the worker count and join all results every tick. No worker mutates a shared solver or contact cache. The benchmark covers up to 16 independent worlds. It does not split interacting bodies across workers or enable parallel play.
+
+| Worlds | Serial p95 µs | 2 workers p95 µs | 4 workers p95 µs |
+|---:|---:|---:|---:|
+| 4 | 150.81 | 178.94 | 183.88 |
+| 8 | 222.47 | 232.92 | 386.31 |
+| 16 | 451.71 | 404.33 | 377.81 |
+
+Only the largest case improved at p95. A separate run compared every tick's canonical hash and ordered events against uninterrupted serial replay for both pool sizes, restoring all worker snapshots at tick 60 of 120. Two impulses and the cart's entry and exit produced four events per world. All 6,720 tick comparisons matched, including the command scheduled after restoration. The JSON contains a SHA-256 digest of the individual hashes concatenated in tick and world order.
+
+### Mixed district workload
+
+Each synthetic district adds three swinging loads spanning the near, middle and far bands, a sleeping crate on a support, and a loaded cell alternating between stone and planks every tick. The fixture mirrors the changed collider, scans its support, steps the common rigid world, exchanges water between an 8×2×8 basin and an 8×8 channel, and integrates 1,024 particles per district on the CPU. The edit is separate from the moving loads. This measures concurrent demands on a tick budget without traffic, rendering, networking or fluid forces on those loads.
+
+| Districts | Full p50 / p95 µs | Scheduled p50 / p95 µs | Full / scheduled median allocated bytes |
+|---:|---:|---:|---:|
+| 1 | 123 / 208 | 117 / 190 | 196,296 / 209,256 |
+| 2 | 135 / 242 | 141 / 249 | 398,920 / 425,000 |
+| 4 | 283 / 431 | 304 / 445 | 798,392 / 850,056 |
+
+For four districts the separate 240-tick check counted eight near islands, four middle and four far per tick. Four sleeping groups skipped solving each tick. The active groups used 20,196 passes within the 28,800 limit. Each support scan visited four cells within its 8,192 limit. No CCD impacts or budget exhaustions occurred. This case exercises quiet work. The fast-impact and exhaustion regressions run separately in the reactor.
+
+Peak position error against full solving was 4.322 mm or less at all three scales, within the 1 cm fixture limit. Peak per-basin water balance error stayed below 0.000004 m³. Particle arrays matched. The four-district p95 used about 5.3% of an 8.33 ms physics tick. Global grid and trigger work persists while near islands remain active. The small pass savings here did not offset scheduling costs consistently, so full solving remains the default.
+
+### Particle fallback and shader comparison
+
+Both paths advance eight floats per particle at 120 Hz using semi-implicit Euler with −24 m/s² gravity. Every seventh particle is pinned. The test checks 63, 64 and 65 particles around a 64-lane workgroup boundary, then 1,024, 16,384 and 65,536. Across 120 consecutive validation steps the maximum absolute component error was zero for both automatic fallback and software OpenGL. Pins stayed fixed. The shader test allows 0.001 absolute error for driver arithmetic and also checks the final timed arrays within 0.002.
+
+At 65,536 particles, headless p95 was 111 µs for direct CPU integration and 123 µs for automatic fallback. Without a current context the repeated LWJGL capability check allocated 2,104 bytes per call. Known headless loops can call `ComputeParticles.cpu` directly. In the separate native process CPU p95 was 175 µs and software compute p95 was 766 µs. The latter includes a 2 MiB upload, dispatch, memory barrier and a blocking 2 MiB readback each step. Rendering, cloth constraints and fluid transport are excluded. A missing context or GL library selects the CPU path. Native compilation or dispatch failures on an advertised 4.3 context still surface as errors.
