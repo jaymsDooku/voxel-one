@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T05:28:48+00:00",
+  "updatedAt": "2026-12-15T05:30:16+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6084,11 +6084,51 @@
           "kind": "image",
           "label": "den009 bridge.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den009-bridge.png"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-010 \u00b7 Prioritize visible pages and enforce residency limits",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/292"
+        },
+        {
+          "kind": "report",
+          "label": "den010 streaming.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den010-streaming.txt"
+        },
+        {
+          "kind": "report",
+          "label": "den010 v3.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den010-v3.csv"
+        },
+        {
+          "kind": "report",
+          "label": "den010 v6.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den010-v6.csv"
+        },
+        {
+          "kind": "image",
+          "label": "den010 arrival before.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den010-arrival-before.png"
+        },
+        {
+          "kind": "image",
+          "label": "den010 arrival after.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den010-arrival-after.png"
+        },
+        {
+          "kind": "video",
+          "label": "den010 flight.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den010-flight.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "den010 f3.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den010-f3.png"
         }
       ],
       "status": "in_progress",
-      "note": "DEN-009 merged in #290. 150 authored shaft, arch, rail, bridge and foliage cases, plus 400 independent cold-versus-cached checks, matched. Mesa GL replay preserved the bridge approach. Starting streaming pressure and recovery tests.",
-      "updatedAt": "2026-12-15T05:05:51+00:00"
+      "note": "Fifth epic merged in #290 and #292. Jumping between distant areas now presents temporary coarse terrain immediately. V6 needed up to 7.67 seconds to return to step 1 in the 64 MiB replay. Next is optional finer visual detail.",
+      "updatedAt": "2026-12-15T05:30:16+00:00"
     },
     {
       "id": "phy-003",
