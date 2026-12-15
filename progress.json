@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:46:33+00:00",
+  "updatedAt": "2026-12-15T17:51:40+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8324,11 +8324,86 @@
           "kind": "report",
           "label": "ft12 cold summary.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-cold-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 cumulative on summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-cumulative-on-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 cumulative on all.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-cumulative-on-all.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 cumulative off summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-cumulative-off-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 cumulative off all.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-cumulative-off-all.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "On Mesa software, 1080p rooftop p95 fell from 1,638 to 651 ms across three pairs. All 3 controlled rooftop captures match outside the FPS display. Empty-cache startup rose about 4.2 seconds. Checking cumulative performance with clouds on and off.",
-      "updatedAt": "2026-12-15T17:40:18+00:00"
+      "note": "FT-012 reduced median 1080p p95 by 60.3% in visible-cloud rooftop views and 5.7% on the standard district route. Only the rooftop gain repeated in every pair. Mesa software rendering. Empty-cache startup cost rose by 4.2 seconds.",
+      "updatedAt": "2026-12-15T17:51:40+00:00"
     },
     {
       "id": "perf-06",
