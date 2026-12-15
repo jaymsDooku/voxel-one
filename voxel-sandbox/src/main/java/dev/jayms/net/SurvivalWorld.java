@@ -110,7 +110,12 @@ public class SurvivalWorld {
                     || world.getBlock(e.x(), e.y(), e.z()) != Blocks.AIR)
                 throw new IOException("Landing blocked");
         }
-        edits.applyBatch(BrickEdits.Frame.delta(generatorVersion, edits.revision(), batch), generatorVersion, models);
+        // A permanent game-thread move needs no editor undo snapshot. An empty
+        // landing can have thousands of old fractional AIR keys per cell.
+        // Validate every edit and every prefix before committing either view.
+        for (var e : batch) BrickEdits.validate(e, generatorVersion, models);
+        if (!edits.canRememberAll(batch)) throw new IOException("Insufficient edit history");
+        for (var e : batch) WorldVoxels.remember(edits, e);
         for (var e : batch) world.apply(e);
         span = next;
     }

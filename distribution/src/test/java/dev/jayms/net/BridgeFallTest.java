@@ -234,6 +234,32 @@ class BridgeFallTest {
         }
     }
 
+    @Test void denseButEmptyLandingSurvivesReloadAndSettlesWithoutUndo() throws Exception {
+        try (var world = open()) {
+            build(world);
+            for (int x = 4; x <= 6; x++) {
+                for (int n = 0; n < 3000; n++)
+                    put(world, new Edit(x, 21, 7, Blocks.AIR, 4, n % 16, n / 16 % 16, n / 256));
+                assertEquals(Blocks.AIR, world.getBlock(x, 21, 7));
+            }
+            assertTrue(game.edits.size() > BrickEdits.BATCH);
+            load(world, 1);
+            game.save();
+        }
+        try (var world = open()) {
+            settle(world);
+            assertFalse(game.span().pending());
+            assertEquals(18, game.edits.size()); // 13 original cells plus five full landing cells
+            check(world);
+            game.save();
+        }
+        try (var world = open()) {
+            check(world);
+            assertEquals(Blocks.WOOD, world.getBlock(5, 21, 7));
+            assertEquals(IDLE, game.tickBridge(world, .1f, e -> false));
+        }
+    }
+
     @Test void corruptOrTruncatedLedgerFailsClosed() throws Exception {
         try (var world = open()) {
             build(world);
