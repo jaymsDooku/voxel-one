@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T09:15:08+00:00",
+  "updatedAt": "2026-12-15T09:24:31+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6964,11 +6964,56 @@
           "kind": "report",
           "label": "ft1 realtime.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft1-realtime.csv"
+        },
+        {
+          "kind": "link",
+          "label": "FT-002 \u00b7 Reduce opaque terrain overdraw",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/315"
+        },
+        {
+          "kind": "report",
+          "label": "ft2 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft2-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft2 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft2-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft2 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft2-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft2 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft2-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft2 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft2-results.md"
+        },
+        {
+          "kind": "report",
+          "label": "ft2 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft2-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft2 parity.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft2-parity.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft2 probe.py",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft2-probe.py"
         }
       ],
       "status": "in_progress",
-      "note": "FT-001 passed the original 120-second 1080p route with all five sign changes. The base passed on GL 3.3 and the repeat on 4.5. The first 4.5 run missed one edit acknowledgement and remains in the results.",
-      "updatedAt": "2026-12-15T09:05:18+00:00"
+      "note": "FT-002 remains off by default. The opaque detail shader increased median p95 by 3.1% across three pairs. The 1080p pair was also slower. Untimed same-frame comparisons matched all tested HDR and depth values.",
+      "updatedAt": "2026-12-15T09:24:31+00:00"
     },
     {
       "id": "phy-022",
