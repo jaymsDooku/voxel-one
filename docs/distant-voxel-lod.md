@@ -53,3 +53,19 @@ Run `mvn -pl voxel-core -Dtest=AdaptiveTerrainTest,TerrainLodImageTest test`. Th
 | Rough (−128, −512) | 4 → 4 | 1.148 → 1.148 |
 
 The test reconstructs the previous footprint and shoreline estimate and compares selected mesh tops at 4,096 block centres with fixed step-one surface samples. One tile uses step four and four siblings use step two. This top-down metric omits oblique visibility, shading and frame cost. An aligned cliff can already be exact and still trigger refinement. In the strip fixture the improvement comes from the natural ground between plateaus. Features missed by every sample can still disappear.
+
+## Forest silhouettes
+
+The forest pass keeps the same world-aligned sample lattice and ground tint. At steps 8–64 each accepted site has a one-block-wide wooden support from the rendered ground to a crown ending at the seeded tree height above that ground. Broadleaf crowns occupy up to three vertical blocks and needles up to five, leaving at least one block of trunk. Width is limited to 80% of the step and to 100% of tree height for broadleaf or 65% for needles. Buildings use half this width for overlap checks. The four trunk sides and six crown faces enter the opaque caster range. The 12×12 probe bound allows at most 1,440 forest quads or 241,920 bytes per coarse tile within the existing 4 MiB worker result cap.
+
+Run `mvn -pl voxel-core -Dtest=DistantForestTest test`. On V6 seed 748291 the birch at lattice (−16, −16) belongs to the tile containing world (−92, −95) at each step. The same probe ran on the original meshes at revision `40c2f1b6` and the updated meshes. Looking down −Z, it counts distinct quarter-block X rays through indexed front-facing foliage triangles within the tile. Open rays count the part of this birch's projected crown width clear below the crown, excluding the support. Each pair shows original → updated. Triangle and byte counts cover the entire indexed tile including skirts and optional surface attributes.
+
+| Step | Tile foliage rays | Open rays under birch | Triangles | Mesh bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 160 → 160 | 12 → 12 | 2,118 → 2,118 | 228,744 → 228,744 |
+| 8 | 328 → 293 | 0 → 22 | 2,544 → 2,784 | 213,696 → 233,856 |
+| 16 | 280 → 135 | 0 → 24 | 3,602 → 3,666 | 302,568 → 307,944 |
+| 32 | 0 → 64 | 0 → 24 | 1,644 → 1,704 | 138,096 → 143,136 |
+| 64 | 0 → 139 | 0 → 24 | 1,652 → 1,832 | 138,768 → 153,888 |
+
+The birch reaches seven blocks above the rendered surface at all five steps. Its old representation ended after step 16. Narrower crowns reduce coverage at steps 8 and 16. Tint still represents unsampled trees. The water overlay has zero trees at every tested step. Tile footprint grows with step, so compare paired results within each row. This projection measures geometry without terrain occlusion, perspective, motion or GPU timing.

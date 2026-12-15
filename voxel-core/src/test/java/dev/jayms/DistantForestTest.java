@@ -46,33 +46,130 @@ class DistantForestTest {
         }
     }
 
-    @Test void nestedStandSamplesBecomeTintOnlyAtLongRange() {
+    // Orthographic view down -Z. Project indexed front triangles onto quarter-block
+    // X rays. The whole tile counts each foliage ray once even when stands overlap.
+    private record Profile(int rays, int crown, int support, float bottom, float trunkTop, float join, float top) {}
+
+    private static Profile profile(DistantTerrainMesher.Prepared mesh, Tile tile, Terrain.TreeSite site) {
+        float cx = site.x()-tile.x()+.5f, cz = site.z()-tile.z()+.5f;
+        float bottom = Float.POSITIVE_INFINITY, join = Float.NEGATIVE_INFINITY, top = join, trunkTop = join;
+        var rays = new BitSet();
+        int crown = 0, support = 0;
+        var v = mesh.data().vertices();
+        var indices = mesh.data().indices();
+        for (int i=0;i<mesh.ranges().base();i+=3) {
+            int a=indices[i]*9, b=indices[i+1]*9, c=indices[i+2]*9;
+            if (v[a+5]!=1) continue;
+            boolean foliage = matches(v,a,Blocks.LEAVES) || matches(v,a,Blocks.PINE_NEEDLES);
+            if (!foliage && !matches(v,a,Blocks.WOOD)) continue;
+            if (tile.step()>=8) assertTrue(i<mesh.ranges().casters());
+            float x0=Math.min(v[a],Math.min(v[b],v[c])), x1=Math.max(v[a],Math.max(v[b],v[c]));
+            float y0=Math.min(v[a+1],Math.min(v[b+1],v[c+1])), y1=Math.max(v[a+1],Math.max(v[b+1],v[c+1]));
+            int left=Math.max(0,Math.round(4*x0)), right=Math.min(tile.size()*4,Math.round(4*x1));
+            if (foliage && right>left) rays.set(left,right);
+            // Isolate the square stand centred on this sampled site, excluding overlaps in depth.
+            if (Math.abs((x0+x1)*.5f-cx)>.001 || Math.abs(v[a+2]-(x1-x0)*.5f-cz)>.001) continue;
+            if (foliage) {
+                assertTrue(matches(v,a,site.foliage()));
+                crown = right-left;
+                top = y1;
+                join = y0;
+            } else {
+                support = right-left;
+                bottom = y0;
+                trunkTop = y1;
+            }
+        }
+        return new Profile(rays.cardinality(),crown,support,bottom,trunkTop,join,top);
+    }
+
+    private static boolean matches(float[] vertices, int offset, int type) {
+        var color = Blocks.color(type);
+        for (int k=0;k<3;k++) if (Math.abs(vertices[offset+6+k]-color[k])>1e-5) return false;
+        return true;
+    }
+
+    @Test void indexedCrownsStaySupportedAcrossAllCutsAndReturnAfterUndo() {
         Terrain terrain = new Terrain(748291,6);
         var site = terrain.treeSite(-16,-16);
         assertEquals(Blocks.LEAVES,site.foliage());
         var edit = new Protocol.Edit(site.x()+1,site.ground()+site.height(),site.z(),Blocks.AIR);
-        for (int size : new int[]{128,256,512}) {
-            var tile = owner(site,size);
+        var mesher = new DistantTerrainMesher(terrain,List.of());
+        for (int step : new int[]{4,8,16,32,64}) {
+            var tile = owner(site,step*16);
+            var full = mesher.prepare(tile);
+            var p = profile(full,tile,site);
+            long bytes = DetailedMeshScheduler.bytes(full.data());
+            System.out.printf("Forest step %d %s %d triangles %d bytes%n",step,p,
+                    full.data().indices().length/3,bytes);
+            assertTrue(bytes<=TerrainBuildQueue.RESULT);
+            assertTrue(p.rays>=p.crown && p.crown>p.support && p.crown<=4*site.height());
+            assertEquals(4,p.support);
+            float grade = TerrainPalette.coverage(terrain,Math.floorDiv(site.x(),step)*step,
+                    Math.floorDiv(site.z(),step)*step,step).top();
+            assertEquals(grade,p.bottom);
+            assertEquals(p.trunkTop,p.join);
+            assertEquals(grade+site.height(),p.top);
+            assertEquals(3,p.top-p.join);
             assertTrue(DistantTerrainMesher.affected(terrain,tile,edit));
-            var full = new DistantTerrainMesher(terrain,List.of()).prepare(tile);
             var cut = new DistantTerrainMesher(terrain,List.of(edit)).prepare(tile);
-            assertEquals(0,faces(full,Blocks.WOOD));
-            assertEquals(size <= 256 ? 36 : 0,full.ranges().base()-cut.ranges().base());
-            assertFalse(Arrays.equals(full.data().vertices(),cut.data().vertices()));
+            assertEquals(0,profile(cut,tile,site).crown);
+            assertEquals(step==4 ? 72 : 60,full.ranges().base()-cut.ranges().base());
             assertEquals(full.error(),cut.error());
+            var restored = new DistantTerrainMesher(terrain,List.of()).build(tile);
+            assertArrayEquals(full.data().vertices(),restored.vertices());
+            assertArrayEquals(full.data().indices(),restored.indices());
+        }
+    }
+
+    @Test void needleCrownCrossingNegativeSeamHasOneOwner() {
+        var terrain = new Terrain(748291,6);
+        var fir = terrain.treeSite(-992,0);
+        assertEquals(Blocks.PINE_NEEDLES,fir.foliage());
+        var mesher = new DistantTerrainMesher(terrain,List.of());
+        for (int step : new int[]{8,16,32,64}) {
+            var tile = owner(fir,16*step);
+            var p = profile(mesher.prepare(tile),tile,fir);
+            assertEquals(5,p.top-p.join);
+            assertEquals(p.trunkTop,p.join);
+            assertTrue(p.crown<4*fir.height() && p.crown/8f>fir.z()+.5f);
+            var neighbour = new Tile(tile.x(),-tile.size(),tile.size());
+            assertEquals(0,profile(mesher.prepare(neighbour),neighbour,fir).crown);
+        }
+    }
+
+    @Test void buildingExcludesOnlyOverlappingStand() {
+        var terrain = new Terrain(748291,6);
+        var site = terrain.treeSite(-16,-16);
+        var tile = owner(site,512);
+        // Both edits are outside the tree's voxel footprint. Only the nearer
+        // brick intersects the expanded crown of the sampled stand.
+        for (int dx : new int[]{3,4}) {
+            var brick = new Protocol.Edit(site.x()+dx,34,site.z()+1,Blocks.BRICKS);
+            var full = new DistantTerrainMesher(terrain,List.of(brick)).prepare(tile);
+            assertEquals(dx==3 ? 0 : 28,profile(full,tile,site).crown);
         }
     }
 
     @Test void waterAndOverlayHaveNoTrees() {
         var terrain = new Terrain(748291,6);
+        var fir = terrain.treeSite(16,0);
+        assertEquals(Blocks.WATER,TerrainPalette.coverage(terrain,96,0,32).material());
+        var tile = owner(fir,512);
+        var wet = new DistantTerrainMesher(terrain,List.of()).prepare(tile);
+        assertEquals(0,profile(wet,tile,fir).crown);
         terrain.stressGrid(new Terrain.SurfaceOverlay() {
             public boolean contains(int x, int z) { return true; }
             public int grade() { return 12; }
             public int surface(int x, int z) { return Blocks.WATER; }
         });
-        var mesh = new DistantTerrainMesher(terrain,List.of()).prepare(new Tile(-128,-128,128));
-        assertEquals(0,faces(mesh,Blocks.LEAVES)+faces(mesh,Blocks.PINE_NEEDLES)+faces(mesh,Blocks.WOOD));
-        assertEquals(256,faces(mesh,Blocks.WATER));
+        var mesher = new DistantTerrainMesher(terrain,List.of());
+        for (int size=64;size<=1024;size*=2) {
+            var mesh = mesher.prepare(new Tile(-size,-size,size));
+            assertEquals(0,faces(mesh,Blocks.LEAVES)+faces(mesh,Blocks.PINE_NEEDLES)+faces(mesh,Blocks.WOOD));
+            assertEquals(256,faces(mesh,Blocks.WATER));
+            assertEquals(0,mesh.ranges().casters());
+        }
     }
 
     @Test void globallyAlignedProbeBudgetAndOwnership() {
