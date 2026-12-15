@@ -1309,7 +1309,7 @@ public class Main {
                 (isometric ? overview.camera() : camera).position(),
                 isometric,
                 shader);
-        var detailed=world.renderedColumns(location.x,location.z,graphics.transaction.effective().integer(GraphicsProfile.Key.DETAIL));
+        var detailed=distant.detailMask(world,location.x,location.z,detailBlocks);
         rendering.distant(distant, frustum, detailed, shader);
         var density = AlpineScenery.Density.valueOf(graphics.transaction.effective().get(GraphicsProfile.Key.SCENERY));
         for (var entry : world.getLoadedChunks().entrySet()) {

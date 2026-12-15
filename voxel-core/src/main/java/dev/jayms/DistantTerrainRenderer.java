@@ -130,6 +130,40 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                         });
     }
 
+    private final Set<ChunkPos> near = new HashSet<>();
+    private final Set<ChunkPos> visibleDetail = new HashSet<>();
+
+    private void selectTiles() {
+        if (selectedGeneration == meshGeneration) return;
+        selectedCache = plan.select(meshes.keySet());
+        selectedSet = new HashSet<>(selectedCache);
+        selectedGeneration = meshGeneration;
+    }
+
+    static boolean fullDetail(boolean wasNear, float distance) {
+        return distance <= (wasNear ? 40 : 32);
+    }
+
+    /** Keep full geometry until a one-block surface tile can replace it.
+     * Always prefer resident edits and non-generator content within the graphics range. */
+    public Set<ChunkPos> detailMask(World world, float x, float z, int range) {
+        var complete = world.renderedColumns(x,z,range);
+        if (!Terrain.detailedVersion(terrain.version)) return complete;
+        selectTiles();
+        near.retainAll(complete);
+        visibleDetail.clear();
+        for (var p : complete) {
+            float distance = Math.max(Math.abs(p.chunkX()*16+8-x),Math.abs(p.chunkZ()*16+8-z));
+            if (fullDetail(near.contains(p),distance)) near.add(p);
+            else near.remove(p);
+            if (near.contains(p) || world.skyEditRevision(p) != 0
+                    || world.geometryRevision(p.chunkX(),p.chunkZ()) != 0
+                    || !selectedSet.contains(new DistantTerrainPlan.Tile(p.chunkX()*16,p.chunkZ()*16,16)))
+                visibleDetail.add(p);
+        }
+        return visibleDetail;
+    }
+
     public void render(ShaderProgram shader, FrustumIntersection frustum, Set<ChunkPos> detailed) {
         int ox = Math.floorDiv(centerX, 16) - 7, oz = Math.floorDiv(centerZ, 16) - 7;
         int[] rows = new int[16];
@@ -145,7 +179,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         shader.setInt("uVertexColor", 1);
         shader.setInt("uInstanced", 0);
         rendered = 0;
-        if(selectedGeneration!=meshGeneration){selectedCache=plan.select(meshes.keySet());selectedSet=new HashSet<>(selectedCache);selectedGeneration=meshGeneration;}
+        selectTiles();
         java.util.Set<DistantTerrainPlan.Tile> selected=selectedSet;fadingParents.clear();
         float now=(float)org.lwjgl.glfw.GLFW.glfwGetTime();
         for(var tile:selected) {
