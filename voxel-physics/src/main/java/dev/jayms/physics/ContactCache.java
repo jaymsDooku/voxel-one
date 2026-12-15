@@ -31,7 +31,7 @@ final class ContactCache {
     }
 
     private static boolean active(RigidBody b) {
-        return dynamic(b) && !b.sleeping;
+        return (dynamic(b) && !b.sleeping) || movingSupport(b);
     }
 
     void begin(List<RigidBody> bodies) {

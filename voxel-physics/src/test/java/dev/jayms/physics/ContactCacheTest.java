@@ -58,6 +58,37 @@ class ContactCacheTest {
         assertEquals(0, world.contacts.reused);
     }
 
+    @Test void firstKinematicContactWakesSleepingTargetInEitherOrder() {
+        for (boolean reverse : new boolean[]{false, true}) {
+            for (boolean rotating : new boolean[]{false, true}) {
+                var world = new PhysicsWorld();
+                world.gravity.zero();
+                var pusher = new RigidBody(new Vector3f(-2, 0, 0), new Vector3f(.5f), 0);
+                pusher.kinematic = true;
+                var target = new RigidBody(new Vector3f(), new Vector3f(.5f), 1);
+                world.bodies.addAll(reverse ? List.of(target, pusher) : List.of(pusher, target));
+                for (int tick = 0; tick < 120; tick++) world.step(DT);
+                assertTrue(target.sleeping);
+                assertTrue(world.contacts.patches.isEmpty());
+
+                if (rotating) {
+                    pusher.position.x = -1;
+                    pusher.angularVelocity.z = 2;
+                } else {
+                    pusher.velocity.x = 480;
+                }
+                world.step(DT);
+                assertFalse(target.sleeping);
+                assertTrue(target.velocity.x > 0);
+                if (!rotating) {
+                    assertEquals(528, target.velocity.x, .001);
+                    assertEquals(3.3, target.position.x, .001);
+                    assertEquals(2, pusher.position.x, .001);
+                }
+            }
+        }
+    }
+
     @Test void sleepingStackWakesThroughPreviousContactsBeforeGravity() {
         for (boolean remove : new boolean[]{false, true}) {
             var world = PhysicsFixtures.stack();
