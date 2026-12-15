@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T06:38:47+00:00",
+  "updatedAt": "2026-12-15T06:44:34+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6719,11 +6719,21 @@
           "kind": "link",
           "label": "Story 201",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/201"
+        },
+        {
+          "kind": "video",
+          "label": "phy016 thermal.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy016-thermal.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "phy016 thermal.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy016-thermal.png"
         }
       ],
       "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #297 merged.",
-      "updatedAt": "2026-12-15T06:38:47+00:00"
+      "note": "Linux X11 flood cooling and sealed freeze and thaw sample. Dry timber 447 C vs cooled 144 C in captured frame. F10 decoded 59 frames.",
+      "updatedAt": "2026-12-15T06:44:34+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
