@@ -1,0 +1,21 @@
+fb660b460e88c08ef1c64439e6bc95ad17e5610a
+vendor=Mesa renderer=llvmpipe (LLVM 19.1.7, 256 bits) GL=3.3 (Core Profile) Mesa 25.0.7-2+deb13u1 size=321x219 RGBA16F D24 single sample, unlit voxel materials
+sparse triangles 24576 -> 24576
+hidden triangles 491520 -> 491520
+teleport triangles 491520 -> 491520
+near triangles 491520 -> 491520
+inside triangles 491520 -> 491520
+behind triangles 491520 -> 491520
+ortho edge triangles 491520 -> 491520
+ortho seam triangles 491520 -> 491520
+perspective seam triangles 491520 -> 491520
+scissor triangles 491520 -> 491520
+depth range triangles 491520 -> 491520
+MSAA policy triangles 491520 -> 491520
+dirty retained triangles 491520 -> 491520
+one-block opening triangles 491520 -> 491520
+glass triangles 491520 -> 491520
+water triangles 491520 -> 491520
+closed triangles 491520 -> 491520
+evicted triangles 491520 -> 491520
+PASS exact RGBA/depth pixels=1265382 compute=false
