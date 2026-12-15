@@ -98,6 +98,26 @@ class OutboxTest {
         box.complete();
     }
 
+    @Test void delayedBatchCannotResurrectAPreviousMembership() {
+        box.offer(move(1), 0);
+        var writing = box.drain(1);
+        box.offer(move(1), 2);
+        box.offer(event(LEAVE), 3);
+        box.offer(event(JOIN), 4);
+        box.offer(move(1), 5);
+        box.offer(new Frame(DROP, 0, false, new byte[3]), 6);
+        box.offer(new Frame(MODEL_DEFINE, 0, false, new byte[3]), 7);
+        var latest = move(1);
+        box.offer(latest, 8);
+        assertEquals(1, metrics.coalesced.sum());
+        assertEquals(MOVE, writing.get(0).frame().family());
+        box.complete();
+        var trace = box.drain(9).stream().map(Pending::frame).toList();
+        assertEquals(List.of(LEAVE, JOIN, DROP, MODEL_DEFINE, MOVE),
+                trace.stream().map(Frame::family).toList());
+        assertSame(latest, trace.get(4));
+    }
+
     @Test void dependenciesAndFairness() {
         box.offer(event(READY), 0);
         box.offer(event(JOIN), 1);
