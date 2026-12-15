@@ -191,22 +191,19 @@ class ServerMetricsTest {
                 var task = new FutureTask<Void>(() -> { server.persist(); return null; });
                 new Thread(task).start();
                 assertTrue(save.entered.await(5, TimeUnit.SECONDS));
+                long completedTicks = server.metricsSnapshot().activity().get(TICK).work().completed();
                 client.swap(0, 1);
-                until(() -> server.metricsSnapshot().activity().get(COMMAND).lockWait().active() == 1
-                        && server.metricsSnapshot().activity().get(TICK).lockWait().active() == 1);
-                var stalled = server.metricsSnapshot();
-                assertTrue(stalled.activity().get(CHECKPOINT).work().oldestActiveNanos() > 0);
-                assertTrue(stalled.activity().get(COMMAND).lockWait().oldestActiveNanos() > 0);
-                assertEquals(0, stalled.activity().get(COMMAND).work().active());
-                assertEquals(0, stalled.backlog().oldestPendingNanos());
-                long completedTicks = stalled.activity().get(TICK).work().completed();
-                save.release.countDown();
-                task.get(5, TimeUnit.SECONDS);
                 until(() -> {
                     var activity = server.metricsSnapshot().activity();
                     return activity.get(COMMAND).work().completed() == 1
                             && activity.get(TICK).work().completed() > completedTicks;
                 });
+                var stalled = server.metricsSnapshot();
+                assertTrue(stalled.activity().get(CHECKPOINT).work().oldestActiveNanos() > 0);
+                assertEquals(1, stalled.activity().get(CAPTURE).work().completed());
+                assertFalse(task.isDone());
+                save.release.countDown();
+                task.get(5, TimeUnit.SECONDS);
                 assertTrue(server.metricsSnapshot().activity().get(TICK).work().totalNanos() > 0);
             } finally {
                 writer.release.countDown();
@@ -237,7 +234,9 @@ class ServerMetricsTest {
             public OutputStream checkpoint(Path path) throws IOException { throw new IOException("test"); }
         });
         assertThrows(IOException.class, server::close);
+        assertThrows(IOException.class, server::close);
         var m = server.metricsSnapshot();
+        server = null; // Both close attempts reported the failed final save.
         var work = m.activity().get(CHECKPOINT).work();
         assertEquals(1, work.failures());
         assertEquals(0, work.active());

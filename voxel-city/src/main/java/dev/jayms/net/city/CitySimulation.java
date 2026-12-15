@@ -3275,23 +3275,40 @@ public final class CitySimulation {
         }
     }
 
-    public void save(Path file) throws IOException {
-        if (file == null) return;
-        Files.createDirectories(file.toAbsolutePath().getParent());
+    public Checkpoint capture() {
         collectHistory();
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        try (var out = new DataOutputStream(Files.newOutputStream(tmp))) {
-            var snapshot = frame();
-            int version = snapshot.wear().equals(RoadWear.State.EMPTY) ? 17 : 18;
-            out.writeInt(0x43495430 + version);
-            snapshot.write(out,version);
+        return new Checkpoint(frame(), config.city() ? history.detached() : null);
+    }
+
+    public static final class Checkpoint {
+        private final CityFrame snapshot;
+        private final CityHistory history;
+
+        private Checkpoint(CityFrame snapshot, CityHistory history) {
+            this.snapshot = snapshot;
+            this.history = history;
         }
-        try {
-            Files.move(
-                    tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+
+        public boolean hasHistory() { return history != null; }
+
+        public void save(Path file) throws IOException {
+            Files.createDirectories(file.toAbsolutePath().getParent());
+            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
+            try (var out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
+                int version = snapshot.wear().equals(RoadWear.State.EMPTY) ? 17 : 18;
+                out.writeInt(0x43495430 + version);
+                snapshot.write(out, version);
+            }
+            try {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+            if (history != null) history.save(file.resolveSibling(file.getFileName()+".history"), file);
         }
-        if(config.city())history.save(file.resolveSibling(file.getFileName()+".history"),file);
+    }
+
+    public void save(Path file) throws IOException {
+        if (file != null) capture().save(file);
     }
 }

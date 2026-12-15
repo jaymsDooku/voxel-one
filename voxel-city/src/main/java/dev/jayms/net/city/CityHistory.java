@@ -243,6 +243,44 @@ public final class CityHistory {
         }
         return new Reply(identity,revision,request,epochs,catalog(),result,Double.isFinite(available)?available:latest(),latest(),note+" | detail caps: companies "+HistoryCatalog.COMPANY_CAP+", products "+HistoryCatalog.PRODUCT_CAP+", districts "+HistoryCatalog.DISTRICT_CAP+", workplaces "+HistoryCatalog.WORKPLACE_CAP);
     }
+    // Only immutable metrics, epochs, config and previous (Map.copyOf) can be shared.
+    synchronized CityHistory detached() {
+        var copy = new CityHistory();
+        copy.identity = identity;
+        copy.events = events;
+        copy.revision = revision;
+        copy.catalog.putAll(catalog);
+        copy.metricStarts.putAll(metricStarts);
+        copy.epochs.addAll(epochs);
+        copy.previous = previous;
+        copy.last = last;
+        copy.latestEvent = latestEvent;
+        copy.clock = clock;
+        copy.config = config;
+        copy.note = note;
+        data.forEach((key, levels) -> {
+            var target = new ArrayList<ArrayDeque<Bucket>>();
+            for (var rows : levels) {
+                var buckets = new ArrayDeque<Bucket>(rows.size());
+                for (var b : rows) {
+                    var c = new Bucket(b.start, b.end, b.epoch);
+                    c.sum = b.sum;
+                    c.weight = b.weight;
+                    c.averageWeight = b.averageWeight;
+                    c.lastCapture = b.lastCapture;
+                    c.min = b.min;
+                    c.max = b.max;
+                    c.last = b.last;
+                    c.gap = b.gap;
+                    buckets.add(c);
+                }
+                target.add(buckets);
+            }
+            copy.data.put(key, target);
+        });
+        return copy;
+    }
+
     public synchronized void save(Path history,Path world) throws IOException {
         if(history==null)return;
         Path tmp=history.resolveSibling(history.getFileName()+".tmp");
