@@ -455,24 +455,37 @@ public final class LightVolume {
     }
 
     /** Exact same nearest-cell / sparse-leaf lookup as the fragment shader. */
-    public float[] sample(float a,float b,float c){return Arrays.copyOf(sampleLighting(a,b,c),3);}
+    public float[] sample(float x, float y, float z) {
+        return Arrays.copyOf(sampleLighting(x, y, z), 3);
+    }
 
     /** RGB local light plus outdoor visibility, including fractional voxel leaves. */
-    public float[] sampleLighting(float a,float b,float c) {
-        a -= x;
-        b -= y;
-        c -= z;
-        if (a < 0 || b < 0 || c < 0 || a >= width || b >= height || c >= length)
-            return separateSky?new float[4]:new float[] {.24f,.32f,.45f,1};
-        int i = index((int) a, (int) b, (int) c), node = roots[i];
-        if (node == 0)
-            return new float[] {
-                (rgba[i * 4] & 255) / 127f,
-                (rgba[i * 4 + 1] & 255) / 127f,
-                (rgba[i * 4 + 2] & 255) / 127f, ((rgba[i*4+3]&255)-128)/127f
-            };
-        if (node > 0) node--;
-        float fx = a - (int) a, fy = b - (int) b, fz = c - (int) c;
+    public float[] sampleLighting(float worldX, float worldY, float worldZ) {
+        float localX = worldX - x, localY = worldY - y, localZ = worldZ - z;
+        if (localX < 0 || localY < 0 || localZ < 0
+                || localX >= width || localY >= height || localZ >= length)
+            return separateSky ? new float[4] : new float[] {.24f, .32f, .45f, 1};
+
+        int cellX = (int) localX, cellY = (int) localY, cellZ = (int) localZ;
+        int cellIndex = index(cellX, cellY, cellZ);
+        int root = roots[cellIndex];
+        if (root == 0) return sampleUniformCell(cellIndex);
+        return sampleFineCell(root, localX - cellX, localY - cellY, localZ - cellZ);
+    }
+
+    private float[] sampleUniformCell(int cellIndex) {
+        int offset = cellIndex * 4;
+        return new float[] {
+            (rgba[offset] & 255) / 127f,
+            (rgba[offset + 1] & 255) / 127f,
+            (rgba[offset + 2] & 255) / 127f,
+            ((rgba[offset + 3] & 255) - 128) / 127f
+        };
+    }
+
+    private float[] sampleFineCell(int root, float fx, float fy, float fz) {
+        // Positive roots use one-based offsets. Negative values already encode a leaf.
+        int node = root > 0 ? root - 1 : root;
         for (int depth = 0; node >= 0 && depth < 5; depth++) {
             fx *= 2;
             fy *= 2;
@@ -484,7 +497,10 @@ public final class LightVolume {
             node = fine[node + child];
         }
         return new float[] {
-            (node & 255) / 127f, (node >> 8 & 255) / 127f, (node >> 16 & 255) / 127f, ((node>>>24)&127)/127f
+            (node & 255) / 127f,
+            (node >> 8 & 255) / 127f,
+            (node >> 16 & 255) / 127f,
+            (node >>> 24 & 127) / 127f
         };
     }
 }
