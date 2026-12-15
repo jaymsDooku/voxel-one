@@ -15,7 +15,10 @@ final class Outbox {
     static final long DELAY = 1_000_000L, MAX_AGE = 2_000_000_000L;
 
     // Serialized once per broadcast. The byte array is never mutated.
-    record Frame(Family family, int entity, boolean replaceable, byte[] bytes, int messages) {
+    record Frame(Family family, int entity, boolean replaceable, byte[] bytes, int messages, boolean distant) {
+        Frame(Family family, int entity, boolean replaceable, byte[] bytes, int messages) {
+            this(family, entity, replaceable, bytes, messages, false);
+        }
         Frame(Family family, int entity, boolean replaceable, byte[] bytes) {
             this(family, entity, replaceable, bytes, 1);
         }
@@ -122,7 +125,7 @@ final class Outbox {
         metrics.peakPeerBytes.accumulate(bytes);
         if (replacing) metrics.coalesced.increment();
         if (frame.replaceable) {
-            // At most one per admitted entity (64). Keep the original place and age.
+            // At most one per admitted entity (up to 128). Keep the original place and age.
             // JOIN and corrective poses precede the first update. A newer held item
             // may also depend on a model definition received since then.
             poses.put(frame.entity, new Pending(frame, replacing ? prior.queuedAt : now,

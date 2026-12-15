@@ -93,11 +93,15 @@ class SubscriptionTest {
     SecureTransport.ServerIdentity identity;
 
     MultiplayerServer start(MultiplayerServer.Streams streams, Subscriptions.Mode mode) throws Exception {
+        return start(streams,mode,SessionProfile.STAGING);
+    }
+
+    MultiplayerServer start(MultiplayerServer.Streams streams, Subscriptions.Mode mode, SessionProfile profile) throws Exception {
         identity=SecureTransport.server(root.resolve("tls"));
         var file=root.resolve("pile.dat");
         var server=new MultiplayerServer("127.0.0.1",0,java.nio.file.Files.exists(file) ? file : null,new AccountStore(null),identity.context(),
                 Terrain.DEFAULT_SEED,GameConfig.sandbox(),ProductionCatalog.cityGame(),3,streams,
-                SessionProfile.STAGING,mode);
+                profile,mode);
         new Thread(new FutureTask<Void>(() -> { server.run(); return null; })).start();
         return server;
     }
@@ -167,6 +171,23 @@ class SubscriptionTest {
                 until(() -> a.players.containsKey(again.id),a,again);
                 roster(a,Set.of(again.id));
             }
+        }
+    }
+
+    @Test void detailReentryBeforeFirstPose() throws Exception {
+        var streams=new MultiplayerServer.Streams(){};
+        assertThrows(IllegalArgumentException.class,()->start(streams,Subscriptions.Mode.OFF,SessionProfile.DETAIL));
+        try (var server=start(streams,Subscriptions.Mode.FILTER,SessionProfile.DETAIL);
+             var a=login(server,"idle",true)) {
+            try (var b=login(server,"mobile",true)) {
+                until(()->a.players.containsKey(b.id) && b.players.containsKey(a.id),a,b);
+                b.move(at(b,50));
+                until(()->a.players.isEmpty() && b.players.isEmpty(),a,b);
+                b.move(at(b,25));
+                b.move(at(b,26));
+                until(()->at(b,26).equals(a.players.get(b.id)) && b.players.containsKey(a.id),a,b);
+            }
+            until(()->a.players.isEmpty(),a);
         }
     }
 

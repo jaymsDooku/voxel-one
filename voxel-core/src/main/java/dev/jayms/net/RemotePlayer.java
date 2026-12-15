@@ -2,24 +2,41 @@ package dev.jayms.net;
 
 import java.util.ArrayDeque;
 
-/** Render 100 ms behind received state, interpolating positions, yaw and walk cycle. */
+/** Render behind received state, interpolating positions, yaw and walk cycle. */
 public final class RemotePlayer {
     private record Sample(Protocol.Pose pose, long time) {}
 
     private final ArrayDeque<Sample> samples = new ArrayDeque<>();
     public final String name;
 
-    public RemotePlayer(String name) {
+    private final boolean adaptive;
+    private long lastTarget = Long.MIN_VALUE;
+    private int cadence;
+    private boolean distant;
+
+    public RemotePlayer(String name) { this(name, false); }
+
+    public RemotePlayer(String name, boolean adaptive) {
+        this.adaptive = adaptive;
         this.name = name;
     }
 
     public void accept(Protocol.Pose pose, long received) {
+        // Require repeated gaps before switching. An isolated ordered action or stall
+        // should not change the playback delay.
+        if (adaptive && !samples.isEmpty()) {
+            long gap = received - samples.getLast().time;
+            cadence = Math.max(-3, Math.min(3, cadence + (gap >= 125_000_000L ? 1 : -1)));
+            if (cadence >= 2) distant = true;
+            if (cadence <= -2) distant = false;
+        }
         samples.addLast(new Sample(pose, received));
         while (samples.size() > 32) samples.removeFirst();
     }
 
     public Protocol.Pose sample(long now) {
-        long target = now - 100_000_000L;
+        long target = now - (distant ? 240_000_000L : adaptive ? 85_000_000L : 100_000_000L);
+        if (adaptive) target = lastTarget = Math.max(lastTarget, target);
         while (samples.size() > 2
                 && samples.stream().skip(1).findFirst().orElseThrow().time <= target)
             samples.removeFirst();
