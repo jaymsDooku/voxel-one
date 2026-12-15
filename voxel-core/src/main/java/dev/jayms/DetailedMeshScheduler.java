@@ -98,10 +98,16 @@ public final class DetailedMeshScheduler implements AutoCloseable {
             long start = System.nanoTime();
             if (!c.snapshot.isEmpty()) {
                 try {
+                    if (BrickData.enabled() && MeshDataGenerator.exceedsBudget(c.snapshot))
+                        throw new MeshDataGenerator.BudgetExceeded(MeshDataGenerator.Limit.PAYLOAD);
                     MeshDataGenerator.pages(c.snapshot, data -> stream.send(data, false));
                 } catch (MeshDataGenerator.BudgetExceeded limit) {
-                    if (!cold) throw limit;
-                    MeshDataGenerator.pages(MeshDataGenerator.coarse(c.snapshot), data -> stream.send(data, true));
+                    BrickData bricks = BrickData.enabled() ? BrickData.pack(c.snapshot) : null;
+                    if (!cold && bricks == null) throw limit;
+                    // The full-block proxy has at most 6*4096 quads. With a 256 KiB
+                    // texture payload it still fits one page slot.
+                    MeshDataGenerator.pages(MeshDataGenerator.coarse(c.snapshot),
+                            data -> stream.send(data, true, bricks));
                 }
             }
             return System.nanoTime() - start;
@@ -196,7 +202,9 @@ public final class DetailedMeshScheduler implements AutoCloseable {
             DetailMesh complete = staged == null ? DetailMesh.EMPTY : staged.take(coarse);
             if (j.chunk.installDetail(complete, j.revision) && coarse) {
                 budgets++;
-                error = "Detail budget exceeded. Showing coarse geometry until the next edit.";
+                error = complete.bricks() == null
+                        ? "Detail budget exceeded. Showing coarse geometry until the next edit."
+                        : "Detail budget exceeded. Using brick traversal.";
             }
         }
         clearStage();
@@ -226,6 +234,11 @@ public final class DetailedMeshScheduler implements AutoCloseable {
                 }
                 uploadBytes += upload.pump(bytesBudget - (int) uploadBytes, deadline);
                 if (!upload.ready()) break;
+                if (page.bricks() != null) {
+                    if (staged.bricks == null) staged.bricks = new BrickTexture(page.bricks());
+                    uploadBytes += staged.bricks.pump(page.bricks(), bytesBudget - (int) uploadBytes, deadline);
+                    if (staged.bricks.bytes() < page.bricks().bytes()) break;
+                }
                 staged.add(upload.take(), page.data());
                 upload.close();
                 upload = null;

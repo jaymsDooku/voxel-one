@@ -27,7 +27,7 @@ final class ContactCache {
 
     final Map<Pair, Patch> patches = new HashMap<>();
     final Map<RigidBody, Pose> poses = new IdentityHashMap<>();
-    private final Set<Pair> solved = new HashSet<>();
+    private final Set<Pair> solved = new LinkedHashSet<>();
     int reused;
 
     private static boolean dynamic(RigidBody b) {
@@ -39,6 +39,13 @@ final class ContactCache {
     }
 
     void remove(RigidBody body) {
+        var wake = new HashSet<RigidBody>();
+        for (var pair : patches.keySet()) {
+            if (pair.a == body && dynamic(pair.b)) wake.add(pair.b);
+            if (pair.b == body && dynamic(pair.a)) wake.add(pair.a);
+        }
+        includeConnected(wake);
+        wake.forEach(RigidBody::wake);
         poses.remove(body);
         patches.keySet().removeIf(pair -> pair.a == body || pair.b == body);
         solved.removeIf(pair -> pair.a == body || pair.b == body);
@@ -81,27 +88,31 @@ final class ContactCache {
         return patches.containsKey(pair) ? BoxContact.persistent(a, b) : BoxContact.contact(a, b);
     }
 
-    void resolve(Pair key, Vector3f normal) {
+    void resolve(Pair key, Vector3f normal, boolean afterSweep) {
         var a = key.a;
         var b = key.b;
         var firstBox = key.first();
         var secondBox = key.second();
         float friction = (float) Math.sqrt(firstBox.friction * secondBox.friction);
         if (!active(a) && !active(b)) return;
+        float grip = ContactImpulse.grip(a, b, firstBox.friction, secondBox.friction);
         boolean first = solved.add(key);
         var patch = patches.get(key);
-        if (first || patch == null || patch.normal.dot(normal) < .999f) {
+        // Rolling changes the material point touching the ground during the
+        // sweep. Re-anchor at the final pose without warming a second time.
+        boolean refresh = afterSweep && !BoxContact.boxes(firstBox, secondBox);
+        if (first || refresh || patch == null || patch.normal.dot(normal) < .999f) {
             // Restitution belongs to impacts only. Never replay a bounce as a support impulse.
             var positions = ContactPatch.points(firstBox, secondBox, normal);
             if (Math.abs(new Vector3f(a.velocity).sub(b.velocity).dot(normal)) >= .5f
                     || ContactImpulse.impact(a, b, positions, normal)) {
                 patches.remove(key);
-                ContactImpulse.resolve(a, b, normal, positions, friction,
+                ContactImpulse.resolve(a, b, normal, positions, friction, grip,
                         Math.max(firstBox.restitution, secondBox.restitution));
                 return;
             }
             var points = new ArrayList<Point>();
-            var old = first && patch != null && patch.normal.dot(normal) >= .999f
+            var old = (first || refresh) && patch != null && patch.normal.dot(normal) >= .999f
                     ? new ArrayList<>(patch.points) : new ArrayList<Point>();
             for (var position : positions) {
                 var point = Point.at(a, b, position);
@@ -111,7 +122,7 @@ final class ContactCache {
             patch = new Patch(new Vector3f(normal), points);
             patches.put(key, patch);
         }
-        for (var point : patch.points) point.solve(a, b, patch.normal, first && point.load > 0, friction);
+        for (var point : patch.points) point.solve(a, b, patch.normal, first && point.load > 0, friction, grip);
     }
 
     private void match(Point point, List<Point> old, Vector3f normal) {
@@ -146,7 +157,7 @@ final class ContactCache {
         }
     }
 
-    private void includeConnected(Set<RigidBody> awake) {
+    void includeConnected(Set<RigidBody> awake) {
         if (awake.isEmpty() || patches.isEmpty()) return;
         var neighbors = new HashMap<RigidBody, List<RigidBody>>();
         for (var pair : patches.keySet()) {
@@ -162,6 +173,15 @@ final class ContactCache {
     }
 
     void finish() {
+        // Apply the final support load once, independent of solver iterations.
+        for (var pair : solved) {
+            if (pair.a.rollingResistance <= 0 && pair.b.rollingResistance <= 0) continue;
+            var patch = patches.get(pair);
+            if (patch == null) continue;
+            float load = 0;
+            for (var point : patch.points) load += point.load;
+            ContactImpulse.roll(pair.a, pair.b, patch.normal, load);
+        }
         poses.clear();
         patches.keySet().removeIf(pair -> BoxContact.persistent(pair.first(), pair.second()) == null);
         for (var pair : patches.keySet()) {

@@ -92,7 +92,20 @@ public final class CityTools {
     private Polygon.Point hover;
     private CityCommand pendingRoad;
 
+    private int repairedStreet;
+    private String repairResult = "";
+
+    public boolean displayingRepair(String notice) {
+        return tool == -1 && !roadMenu && selectedStreet != 0 && selectedStreet == repairedStreet
+                && repairResult.equals(notice);
+    }
+
     public void roadResult(CityCommand command, String result) {
+        if (command.kind() == CityCommand.REPAIR_ROAD) {
+            repairedStreet = command.value();
+            repairResult = result;
+            return;
+        }
         if (pendingRoad != command) return;
         pendingRoad = null;
         message = result;
@@ -163,6 +176,10 @@ public final class CityTools {
         }
         if (!roadMenu && tool == -1 && selectedStreet != 0 && x >= 16 && x <= Math.min(416,width-16)) {
             if(y>=205 && y<233) { editingStreet=selectedStreet; roadMenu=true; return; }
+            if(y>=261 && y<289) {
+                submit.accept(new CityCommand(CityCommand.REPAIR_ROAD,selectedStreet,List.of()));
+                return;
+            }
             if(y>=233 && y<261) {
                 submit.accept(new CityCommand(CityCommand.DELETE_ROAD,selectedStreet,List.of()));
                 selectedStreet=0;
@@ -521,8 +538,10 @@ public final class CityTools {
         int steps = Math.min(1000, Math.max(1, (int) (len / 2)));
         for (int i = 0; i <= steps; i++) {
             float t = (float) i / steps;
+            float y = a.y + (b.y - a.y) * t;
+            if (y < 141) continue; // Leave the city's status and action bars clear.
             ui.rectangle(
-                    a.x + (b.x - a.x) * t - 1, a.y + (b.y - a.y) * t - 1, 3, 3, r, g, blue, .8f);
+                    a.x + (b.x - a.x) * t - 1, y - 1, 3, 3, r, g, blue, .8f);
         }
     }
 
@@ -621,11 +640,6 @@ public final class CityTools {
         }
         boolean valid = true;
         if (tool == -1 && selectedCitizen == 0 && selectedStreet != 0) {
-            ui.rectangle(16, 140, Math.min(400, w - 32), 121, .025f, .04f, .065f, .95f);
-            ui.text(city.addresses().streetName(selectedStreet), 28, 152, 1.5f);
-            ui.text("Public road | Mayor-owned access", 28, 179, 1.2f);
-            ui.text("Edit road type (click)",28,210,1.2f);
-            ui.text("Delete section (click)",28,238,1.2f);
             for(var r:RoadGeometry.section(city,selectedStreet)) {
                 var a=project(r.x(),r.y()+1.06f,r.z(),projection,view,w,h);
                 var b=project(r.x()+1,r.y()+1.06f,r.z(),projection,view,w,h);
@@ -634,6 +648,14 @@ public final class CityTools {
                 edge(ui,a,b,1,1,.2f); edge(ui,b,c,1,1,.2f);
                 edge(ui,c,d,1,1,.2f); edge(ui,d,a,1,1,.2f);
             }
+            boolean feedback = selectedStreet == repairedStreet;
+            ui.rectangle(16, 140, Math.min(400, w - 32), feedback ? 181 : 149, .025f, .04f, .065f, 1);
+            ui.text(city.addresses().streetName(selectedStreet), 28, 152, 1.5f);
+            ui.text("Public road | Mayor-owned access", 28, 179, 1.2f);
+            ui.text("Edit road type (click)",28,210,1.2f);
+            ui.text("Delete section (click)",28,238,1.2f);
+            ui.text("Repair | $4 per worn cell (click)",28,266,1.2f);
+            if (feedback) ui.text(repairResult,28,300,1.1f,1,.8f,.4f,1);
         }
         try {
             if (points.size() >= 3) new Polygon(points);

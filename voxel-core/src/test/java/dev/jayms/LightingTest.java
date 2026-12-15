@@ -16,6 +16,16 @@ class LightingTest {
     }
 
     @Test
+    void translatedVolumeIncludesLowerBoundaryAndExcludesUpperBoundary() {
+        var combined = LightVolume.bake(-3, 2, 7, 1, 1, 1, (x, y, z) -> 0);
+        var separate = LightVolume.bake(-3, 2, 7, 1, 1, 1, 1f, (x, y, z) -> 0, true);
+        assertArrayEquals(new float[] {0, 0, 0, 1}, separate.sampleLighting(-3, 2, 7));
+        assertArrayEquals(new float[4], separate.sampleLighting(-2, 2, 7));
+        assertArrayEquals(new float[4], separate.sampleLighting(-3.01f, 2, 7));
+        assertArrayEquals(new float[] {.24f, .32f, .45f, 1}, combined.sampleLighting(-3, 2, 8));
+    }
+
+    @Test
     void coloredLightSpreadsEquallyAcrossAllSixFaces() {
         int led = WorldVoxels.encode(new Protocol.Edit(1, 1, 1, Blocks.LED).withColor(0x486078));
         var field =

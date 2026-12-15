@@ -23,6 +23,43 @@ public final class ShaderProgram implements AutoCloseable {
         this(readFile(vertexPath), readFile(fragmentPath), null);
     }
 
+    public static ShaderProgram brickTraversal() {
+        return voxelVariant("shaders/fullscreen.vert", "BRICK_TRAVERSAL");
+    }
+
+    public static ShaderProgram opaqueDetail() {
+        return voxelVariant("shaders/voxel.vert", "OPAQUE_DETAIL");
+    }
+
+    private static ShaderProgram voxelVariant(String vertex, String define) {
+        String fragment = readFile("shaders/voxel.frag");
+        int start = fragment.indexOf('\n') + 1;
+        return new ShaderProgram(readFile(vertex),
+                fragment.substring(0,start) + "#define " + define + " 1\n" + fragment.substring(start), null);
+    }
+
+    public static ShaderProgram compute(String path) {
+        return new ShaderProgram(readFile(path));
+    }
+
+    private ShaderProgram(String computeSource) {
+        int shader = compileShader(org.lwjgl.opengl.GL43.GL_COMPUTE_SHADER, computeSource);
+        int program = glCreateProgram();
+        try {
+            glAttachShader(program, shader);
+            glLinkProgram(program);
+            if (glGetProgrami(program, GL_LINK_STATUS) == GL_FALSE)
+                throw new IllegalStateException("Compute link failed: " + glGetProgramInfoLog(program));
+            glDetachShader(program, shader);
+            programId = program;
+        } catch (RuntimeException failure) {
+            glDeleteProgram(program);
+            throw failure;
+        } finally {
+            glDeleteShader(shader);
+        }
+    }
+
     /** Capture vertex outputs in buffer order without a fragment stage. */
     public static ShaderProgram transformFeedback(String vertexPath, String... outputs) {
         if (outputs.length == 0) throw new IllegalArgumentException("Missing feedback outputs");

@@ -120,3 +120,320 @@ These standalone size estimates assume compressed references, 16-byte array head
 ### Full fixture verification
 
 `voxel-core/target/brick-full.csv` records the revision, JVM, heap, seed, edge, counts, storage, timings and histogram. The default uses the game's 16³ edge. Add `-Dbrick.edge=8` to compare the alternative. The test keeps all 128 production volumes resident through verification. For every slab it maps the independent packed oracle's index to X + 256Y + 65,536Z. It then visits slabs in reverse order, comparing every engine read to the oracle and checking the historical histogram. Required totals are 2,147,483,648 slots, 2,013,265,920 occupied and 1,073,741,824 bytes of packed index payload. Palette tables, array headers and the directory are reported separately as estimated metadata. This workload exercises engine storage without creating a live world or renderer.
+
+## Brick override snapshots and deltas (DEN-006)
+
+The game retains the ordered override history as the replay source. The serialized form represents **overrides relative to seeded generation**. An absent edit leaves procedural content alone. An explicit air edit erases it. The unit is one world block (16³ fine cells). Global fine coordinates use floor division and floor modulus by 16, so fine X = -1 belongs to block -1 at local X = 15. Partial edits retain their depth, piece ID, local coordinates and full LED tint, including black.
+
+### Compatibility and operation
+
+- Offline worlds still read versions 3 through 8. A new, unedited world writes version 8. Once edited, the world writes version 9 with a framed edit section between player health and the drop count. An undo to empty retains the revision. The separate city file and gameplay inventory formats are unchanged.
+- Standard desktop protocol 30 and staging protocol 31 retain their existing wire formats and default server checkpoint marker -8. Start a dedicated 32-session server with **`--brick-edits`** for the isolated desktop profile `0x425201`. Updated desktop clients retry with that version after the normal version refusal. Older clients see a version mismatch before account creation. The extended roster and mobile gateway do not support this profile. Client block requests and the server's permission, inventory, range and collision checks are unchanged.
+- A brick server writes checkpoint marker -9 and accepts older checkpoints. Once a -9 save is loaded, even the standard server keeps writing -9 to preserve revisions. **Keep a backup before migration.** Older binaries cannot read the new save markers. Both writers stage a temporary file and use the existing replace procedure. Recovery opens the last completed save and ignores abandoned temporary files.
+- `WorldVoxels.History.applyBatch` validates a local override transaction, returning a single-use undo token bound to that history and revision. Up to 8,192 edits and 8,192 prior overrides in the touched blocks are allowed. Restore removes the touched overrides, restores their previous per-block order (including absence), and advances the revision. Any intervening mutation makes the token stale. Save or replay the resulting history to rebuild derived world data. The token itself is in memory only. This API covers world overrides only. It offers no multiplayer undo request, player-facing undo control, inventory rollback or city simulation rollback.
+
+Override history allows 2,000,000 entries and revisions through `Long.MAX_VALUE - 2_000_000`. Before mutating the world or inventory, each ordered batch must fit at every step, including any intermediate deltas. A replacement or a parent covering existing children can still fit a full history. At the final revision even a replacement or undo would require a new revision and is rejected. The last valid snapshot remains readable.
+
+### Format and ownership for NET-10 through NET-12
+
+The world owner cuts immutable snapshots and model prerequisites under its existing lock. The desktop reader validates the model library in wire order, including definitions queued ahead of a delta. Game-thread polling applies the decoded edits in order. The existing `CITY_WORLD` server event carries ordered delta frames only on the isolated profile, including accepted single edits. A retained snapshot has a revision independent of its compacted count. Each subsequent edit advances the revision by one, even when it replaces a prior override.
+
+While an initial snapshot is in flight, the server retains up to 256 ordered events or 4 MiB per joining peer, including the message type byte. After READY it queues newly required models, then those same immutable frames, then resumes live delivery under the same lock. Deltas never coalesce. The NET-05 outbox also enforces its aggregate 512-frame and 4 MiB limits across the entire handoff. Overflow rejects admission before the writer starts and counts as an output queue rejection. This covers a parent edit deleting a child even if the parent's value is unchanged. The reader ignores an exact repeat of the most recently accepted delta. Conflicts, stale bases, gaps or catch-up overflow close the connection. Rejoining retrieves an authoritative baseline. This remains a whole-world bootstrap. Interest selection, scheduling, prioritization and per-chunk subscriptions belong to the network streaming work. A future spatial stream needs an explicit stream identity and its own revision sequence before filtering these deltas.
+
+The big-endian frame consists of magic/version `0x42524b01`, generator (int), base and target revisions (long), edit count (int), length-prefixed pages and CRC32 (int) over the header and page payloads. Snapshot base is -1 with up to 2,000,000 overrides. A delta has 1–8,192 changes and target = base + count. Each page holds up to 8,192 edits in sequence. Mode 0 carries the original 24-byte edits. Mode 1 carries a 16-bit palette count, up to 256 four-byte type/RGB entries and three-byte references. Their first 16 bits contain a fresh-address flag, three depth bits and Z/Y/X nibbles. A fresh address inserts three signed block coordinates before the palette index. Each page starts with an address. High entropy or expansion selects raw mode. The decoder checks page lengths, indices, edit validity, generator, model prerequisites and checksum before publishing any edits.
+
+### Reproduction
+
+```sh
+mvn -pl distribution -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=BrickEditsTest,BrickSaveTest,BrickSessionTest,EditHistoryTest,OfflineWorldCompatibilityTest,ProtocolCompatibilityTest,MultiplayerTest,AdmissionTest,ServerMetricsTest test
+```
+
+The negative-coordinate fixture covers 4,096 cells with explicit air and tinted LEDs. The old stream occupies 98,308 bytes including the count. The framed snapshot occupies 12,467 bytes including header, length and CRC. The test compares all 4,096 decoded raw values. This comparison excludes common save sections, TLS and transport overhead.
+
+## Opt-in opaque brick traversal (DEN-007)
+
+Launch the desktop client with `-Dvoxel.brickTraversal=true` before `-jar` or `-cp`. The default remains bounded mesh pages. In the asynchronous gameplay scheduler a chunk exceeding the 64 MiB detail limit can instead use OpenGL 3.3 camera-ray traversal. With at least 24 edited mixed blocks the worker counts the greedy faces first so a pathological checkerboard need not allocate and upload the doomed mesh. The ordinary page writer still guards every emitted face. Synchronous bootstrap and CLI mesh generation retain their previous behaviour.
+
+The unit of selection is a whole 16-block-wide chunk. Air and ordinary opaque materials qualify. Water, glass, ice, tinted or plain LEDs, models, or more than 59 mixed blocks exclude the chunk. A transparent neighbour in another chunk stays on its own path. Unsupported over-budget replacements retain the previous complete geometry until another edit. First loads use the usual coarse proxy. A failed GL upload retains earlier geometry or the parent LOD if available. This is a prototype for sparse concentrations of porous detail. It does not accelerate every dense region.
+
+Each frozen snapshot packs into one `GL_R32UI` texture buffer. A 4,096-word directory holds uniform material IDs or offsets, followed by 256 RGB/material-layer entries and 1,024 words per mixed block (four 8-bit codes per word). The maximum is 64,768 words or 259,072 bytes, within the 65,536-texel GL minimum. The complete payload and proxy fit one scheduler page slot. Uploads share the per-frame mesh byte budget. Publication uses the existing chunk, mesh and model revision checks. Superseded, evicted and cancelled resources close with their mesh stage.
+
+After frustum and Hi-Z selection, a scissored triangle reconstructs the jittered perspective or orthographic ray in view space. The shader clips against the chunk, skips uniform blocks and steps through mixed ones at 1/16-block spacing. It advances tied axes together within 0.00003 fine-cell ray units, choosing X then Y then Z for the normal. A near point inside solid sees its first exit. Chunk outer faces are closed independently as in sealed mesh snapshots. The hit writes projected fragment depth and supplies its outward normal, material tile and colour to the shared voxel lighting and fog shader. Unit 14 replaces the local reflection cubemap on these draws. The shadow and reflection passes see the coarse proxy, so small openings can cast solid shadows. Terrain corner palette blending is omitted. Picking and collision use the original world data.
+
+F3 **Traced** counts submitted camera traversal draws when nonzero. **Budget** counts the mesh limit encounter, including successful switches. **Coarse** excludes proxies with a live traversal texture. Installed mesh totals include the proxy, submitted mesh totals exclude it on traced camera draws, and detail upload bytes include texture slices. Mesh draw counters do not include the fullscreen triangle.
+
+### Reproduction
+
+Use a desktop GL context and a fresh output directory. The classpath separator shown is for Linux.
+
+```sh
+git rev-parse HEAD
+mvn -pl voxel-core -Dtest=BrickTraversalTest,BlockRaycasterTest,MeshDataGeneratorTest,PagedMeshTest,DetailedMeshSchedulerTest,DensityStatsTest,VoxelModelTest test
+mvn -DskipTests package
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+javac -cp "$JAR" -d target/brick-smoke deploy/BrickTraversalSmoke.java
+java -cp "$JAR:target/brick-smoke" dev.jayms.render.BrickTraversalSmoke
+java -Dvoxel.brickTraversal=true -Ddensity.blocks=28 -Ddensity.settle=true -Drecord=true -cp "$JAR" deploy/DensityReplay.java target/brick-replay fragment 960 540
+```
+
+The smoke reads a floating-point colour and depth target. Its independent CPU reference sorts all fine-grid plane crossings and samples the intervals using the chunk's material API. It checks 21 directed rays, 1,024 tied-plane seam cases and 8,192 seeded rays with exact normals and IDs and an absolute window-depth tolerance of 0.0001. Cases cover both projections, compensated jitter, six axes, diagonals, seams, empty space, near clipping, solid interiors and edits. It also checks foreground rejection, daylight response, picking, a water neighbour, glass exclusion, stale partial uploads, eviction and disposal. This measures correctness at sampled pixels, not frame throughput or performance on other GPUs.
+
+## Same-frame GPU visibility (DEN-008)
+
+Set `-Dvoxel.visibility=off|auto|force` on the desktop JVM. The default is **off**. Unrecognised values, unavailable OpenGL 4.3 and `-Dvoxel.gl33=true` select the ordinary path. This experiment is separate from `voxel.experimentalGpuDraw` and the GL 3.3 brick traversal prototype. Leave the other experimental draw switch off when measuring.
+
+- **Auto** measures eligible quads and page counts in each new camera's frustum and detail selection. It requires three consecutive frames with at least 65,536 quads and two pages to enter. It exits after six consecutive frames below 32,768 quads or two pages. Incompatible targets immediately reset the decision. These workload thresholds are experimental. A large visible mesh can still cost more with assistance.
+- **Force** bypasses the workload thresholds. Both modes need at least one eligible occluder and one candidate. F3 **GPU tests** counts chunks sent to compute. Generated triangle counts after indirect suppression are unavailable in game. Mesh draw and triangle counters include private prepass submissions and count requested indirect indices before suppression.
+- The prototype supports single-sample targets up to 4,000,000 pixels with the full viewport, conventional depth and opaque scene state. Scissoring, blending, stencil, unsafe depth state, a busy storage binding or incompatible clip controls bypass the pass. Resource or dispatch failures disable it on the affected renderer. The existing mixed scene depth and previous-frame HiZ are never used.
+
+Each selected frame clears a private 24-bit depth attachment. It draws at most 64 of the closest small opaque chunk meshes (1–2,048 quads) from the colour list using the same vertex program, camera, jitter and raster state. Dirty meshes, coarse proxies, traversed bricks, water, glass, ice and emitters cannot occlude. Models and scenery are separate draws. Edits, camera movement and eviction take effect through a fresh list and fresh depth each frame.
+
+Up to 32 larger opaque chunks (at most 16 pages each) are tested. One 64-lane workgroup per chunk projects its eight corners, expands for floating-point cancellation and two more pixels, then takes the maximum depth over the clipped rectangle. A clear pixel, near-plane intersection, camera inside the box or uncertain projection keeps all pages. Suppression requires the entire rectangle to be nearer by a depth bias of 0.0001 after expansion. The compute shader writes one indexed indirect draw command per page. Command and shader storage barriers precede consumption. Production never reads back depth. Every excluded chunk follows its ordinary path.
+
+### Reproduction and measurements
+
+Use a GL 4.3 desktop with a single-sample profile. The diagnostic requests a hidden core context. On Linux with Mesa the final command also constrains the reported GL version.
+
+```sh
+git rev-parse HEAD
+mvn -pl voxel-core -Dtest=VisibilityPolicyTest,FrameBudgetTest,GpuTimestampRingTest,BrickTraversalTest,MeshDataGeneratorTest,PagedMeshTest,DetailedMeshSchedulerTest,DensityStatsTest test
+mvn -DskipTests package
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+javac -cp "$JAR" -d target/visibility-smoke deploy/VisibilitySmoke.java
+java -cp "$JAR:target/visibility-smoke" dev.jayms.render.VisibilitySmoke
+MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 java -Dvoxel.gl33=true -cp "$JAR:target/visibility-smoke" dev.jayms.render.VisibilitySmoke
+```
+
+Local Linux trial on Mesa 25.0.7 llvmpipe (LLVM 19.1.7, 256 bits) with `MESA_GL_VERSION_OVERRIDE=4.3` and GLSL 430. The odd 321×219 target used RGBA16F, D24, single sampling, fixed subpixel jitter and unlit voxel colour. Each path warmed for eight iterations and ran 32 measured iterations, alternating which ran first. GL elapsed queries include clear, any private prepass, compute and final draws. Synchronous wall times include issuing those commands and waiting for the result. Both exclude setup, mesh generation, image readback and primitive queries. Memory covers mesh array bytes plus a four-byte estimate per depth texel and 320 command bytes when enabled. Driver and shader overhead are unknown.
+
+| Fixture | Path | Rear triangles generated | Mesh bytes | Extra bytes | GPU p50 / p95 ms | Wall p50 / p95 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| One visible checker block | Off | 24,576 | 2,665,008 | 0 | 0.162 / 0.204 | 1.671 / 1.907 |
+| One visible checker block | Force | 24,576 | 2,665,008 | 281,516 | 1.745 / 2.108 | 1.970 / 2.759 |
+| 20 hidden checker blocks | Off | 491,520 | 53,094,960 | 0 | 18.561 / 20.798 | 31.156 / 32.418 |
+| 20 hidden checker blocks | Force | 0 | 53,094,960 | 281,516 | 0.591 / 1.826 | 1.060 / 2.154 |
+
+All 1,265,382 RGBA/depth pixel comparisons across 18 scenes matched the bounded mesh path in each GL mode. The smoke checks wall-only controls, openings, dirty and transparent occluders, teleports, orthographic and perspective edges, near and inside cameras, eviction, unsupported state and coarse exclusion. The MSAA guard is exercised by supplying a multisample setting. GL 3.3 generated the full rear geometry. The software renderer benefited from complete occlusion and paid extra work for sparse visible detail. Keep the default off until physical GPUs and representative gameplay provide supporting evidence.
+
+## Distant brick detail
+
+See [Sparse volume LOD](distant-voxel-lod.md) for the hierarchy, edit invalidation and reproducible seam and shape error measurements.
+
+## Distant streaming under pressure
+
+The distant cache admits roots first, then complete sibling families. Within those dependencies the scheduler ranks a split by projected height error at the camera (75%) and along recent movement (25%). It uses the measured residual where known, otherwise the cell step. Each axis looks ahead by four planning increments up to 96 blocks. Jumps of 512 blocks or more clear prediction and age. The oldest missing child adds one point every 120 updates up to four points. Camera and near-mask priority protect local detail on slow builds. Under pressure, movement and settings changes apply new measurements. The scheduler keeps a settled cut while stationary so deferred families cannot rotate the camera back out of the cache.
+
+On entry or a non-overlapping jump, missing roots immediately get 4×4 sampled terrain patches with skirts. These temporary roots cover the footprint while ordinary meshes build. Their coarse colours and heights omit authored detail, forests and shadow casting. Sampling and uploading them synchronously can stall the first update. **Temp roots** in F3 counts these separately. **Missing** subtracts the selected, non-fading cut area from the aligned root footprint, before frustum and detailed-column masking. It measures missing horizontal blocks, independent of the accuracy of each proxy.
+
+World changes cancel existing jobs and invalidate the old coverage. An edit invalidates intersecting tiles and affected neighbours, including height errors and caster revisions. Previous coarse meshes remain selectable until replacement. Each upload checks the current world, surface overlay, affected tile revision and pending job identity before staging and again before publication. Unaffected tiles can finish across edits. World lighting and sky already check local authoritative edit stamps. A mesh upload alone does not change those stamps. Distant sun-map updates retain their existing throttle.
+
+### Mesh payload accounting
+
+* **GPU** counts installed vertex, index and surface buffers. Reservations include resident tiles and measured sibling results, charging the larger of old and new per tile. The 64–512 MiB cache setting includes 4 MiB of additional headroom for one staged replacement. The report checks live GPU payload as resident plus staging against the mesh allocator. Duplicate bytes are the smaller of the two simultaneous buffer footprints for the same tile, including replacement of temporary roots. Intentional ancestor meshes are already in resident bytes. The context thread transfers at most 2 MiB per update, including temporary roots. Normal uploads use 256 KiB slices and a soft 1.5 ms deadline. An oversize tile parks its family at the parent until an affected edit or departure from the plan.
+* **CPU** allows eight 4 MiB output slots. Completed arrays transfer from reserved to ready within a slot. Cancellation of running work holds the slot until the callable exits. The single worker reserves 12 MiB for doubling the builder arrays and keeping old arrays during copies, plus 10 MiB for the partial-cell writer and its final copy. The context thread allows 256 KiB upload scratch and 128 KiB for one temporary root. The hierarchy charges 20 KiB per summary including its four cuts and edit references, 2.5 KiB per geometry entry including any retained cut and 40 bytes per retained quad. Both entry counts cap at 512 and geometry caps at 32,768 quads. Total CPU payload allowance is 70,123,520 bytes. The CPU peak adds component high-water marks conservatively.
+* These are distant mesh payload budgets. They exclude JVM object headers, allocator and driver overhead, terrain generator caches, world history, edit indexes, planning collections and ancillary sampling objects. The worker reads the latest compatible index at start so queued jobs do not retain one historical edit index apiece. The report does not estimate total process memory.
+
+### Flight and jump report
+
+Use a desktop GL 3.3 or newer context. From the repository root run
+
+```sh
+mvn -pl voxel-core -Dtest='Distant*Test,AdaptiveTerrainTest,RenderDebugTest,BrickHierarchyTest,LocalLightingCaptureTest' test
+mvn -DskipTests package
+for v in 3 6; do
+  java -Xmx2g -Drevision="$(git rev-parse HEAD)" -Dgenerator="$v" \
+    -cp target/voxel-one-1.0-SNAPSHOT-client.jar deploy/TerrainStreamingReport.java \
+    "target/streaming-v$v.csv" > "target/streaming-v$v.txt"
+done
+```
+
+The hidden window runs the production planner, worker and GL uploads without drawing the scene. Seed 748291, a 1080p perspective projection at 70°, Y=90, radius 2048 and error target 6 pixels stress a 64 MiB GPU cache. After cold start the path flies 48 increments of (16,8), reverses 32 increments, edits and undoes a block while work is pending, jumps to (−8192,8192), returns to the origin for one update and jumps to (8192,−8192). The route sleeps 2 ms between ticks. Frame counts are scheduler updates. Timing depends on hardware, JIT and worker scheduling.
+
+The report distinguishes first coverage, completion of all ordinary roots, step 1 at the camera and three idle updates with every admitted tile resident and cancelled work released. Deferred tiles are outside the recovery target. It checks every update for missing area, excess payload, orphan GL bytes and upload failures. It checks for camera regression after recovery, unresolved admitted demand at rest and a 60-second timeout per stop. Oldest admission counts time since first request among currently admitted unresolved tiles, including time deferred. Queue, build and ready-to-upload maxima help separate worker stalls from context-thread transfer delays. No GPU feedback or readback drives admission.
+
+Local Linux trial with Mesa 25.0.7 llvmpipe (LLVM 19.1.7, GL 4.5). Both runs had zero uncovered cut area, zero failures and no pending demand among admitted tiles at the end of each stop.
+
+| Generator | Jump 1 step 1 / drained (ms) | Jump 2 step 1 / drained (ms) | Peak charged CPU / live GPU bytes | Peak duplicate bytes | Evictions / cancelled |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V3 | 66 / 544 | 61 / 278 | 57,232,760 / 62,910,096 | 299,160 | 2,321 / 412 |
+| V6 | 893 / 3,479 | 7,989 / 17,173 | 58,005,280 / 62,892,792 | 366,552 | 1,225 / 137 |
+
+V6 spent up to 1,342 ms waiting for the worker, 264 ms building one tile and 549 ms waiting after a result was ready. Peak ordinary upload work per update was 2.17 ms. Temporary coverage took up to 89 ms synchronously, including cold startup. V3 maxima for those same stages were 24, 21, 23, 1.72 and 18 ms. These runs point to generation latency and immediate coverage costs as priorities before adding GPU feedback. They do not predict player frame rates or physical GPU performance.
+
+## Exact brick sharing and cosmetic window detail
+
+Both experiments default to off. Enable each independently as a JVM property before `-jar`. Remove the property or set it to `false` and restart to disable it.
+
+### Sharing identical leaves
+
+`-Dvoxel.shareBricks=true` enables one pool per world for the lazy 16³ edited-block read cache. Detached mesh snapshots can populate the same synchronized pool. The authoritative octree, save and wire formats stay unchanged. The pool hashes the edge and all raw cell values. A hash match also requires equal edges and exact equality of the deterministic encoding, including sparse positions, palettes, indices and every colour bit. The maximum is 32 probes per lookup, 1,024 canonical leaves or 4 MiB of encoded leaves. Overflow stores a private leaf. The pool holds canonical leaves until world close, including leaves since edited away. Closing releases the entries and prevents late snapshot reads from refilling them.
+
+`BrickVolume.with` clones the directory, the affected row and one leaf. Tests force identical hashes for distinct sparse, palette and direct contents, edit a shared row, exhaust capacity and read detached snapshots across world close. The optional grouped builder compares ordered identities of eight canonical children for aligned 2×2×2 groups. It is a benchmark alternative. Each live cache entry covers only one block.
+
+Run `mvn -pl voxel-core -Dtest=SharingBenchmark test` and inspect `voxel-core/target/sharing.csv`. A 128³ volume contains 512 copies of the 16³ window. The unique scene applies a different reversible RGB mask per leaf, preserving occupancy and palette cardinality. Each configuration verifies 2,097,152 positions, compares checksums and times five builds and full scans after two warmups. The table shows one local run, with median milliseconds. The size estimate counts reachable leaf and directory identities once, using compressed references and eight-byte alignment. The pool index charge includes an 80-byte object allowance and its arrays. All pool entries in these fresh scenes are reachable from the volume. Figures exclude transient encoding scratch, the authoritative octree and world object graphs. Live per-block wrapper overhead differs from this single-volume benchmark.
+
+| Scene | Sharing | Distinct leaves | Index bytes | Total bytes | Build ms | Scan ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Repeated | Off | 512 | 0 | 1,091,792 | 12.98 | 13.95 |
+| Repeated | Leaf | 1 | 18,560 | 22,944 | 14.30 | 13.18 |
+| Repeated | Leaf and group | 1 | 19,600 | 22,080 | 11.67 | 16.25 |
+| Unique | Off | 512 | 0 | 1,091,792 | 11.55 | 13.19 |
+| Unique | Leaf | 512 | 18,560 | 1,110,352 | 12.00 | 13.33 |
+| Unique | Leaf and group | 512 | 19,600 | 1,112,512 | 9.12 | 16.35 |
+
+One repeated group saved another 864 bytes over leaf sharing. Unique data paid for both indexes and the extra group rows. These results support measuring each scene before enabling sharing.
+
+### Try the window
+
+Build the client with `mvn -DskipTests package`. From the repository root export the ordinary 16³ model without starting the game.
+
+```sh
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+java -DexportOnly=true -cp "$JAR" deploy/ArchitectureReplay.java target/window
+java -Dvoxel.cosmetic32=true -jar "$JAR"
+```
+
+Back up any existing editor draft first. Copy `target/window/arcade.vxm` to `~/.voxel-one/models/draft.vxm`. In the game open Models (F7), load the draft and create the item unchanged. Place it and look at its positive-Z side. The matching window gains narrow mortar lines, arch joints and coloured metal trim. The editor still displays the base model. A rename or repaint changes the SHA-256 fingerprint and disables the substitution. Native 32³ models remain untouched.
+
+The renderer checks all 32,768 child occupancy values against their parents and limits the companion to 1 MiB within the normal 64 MiB model mesh cache. A mismatch, excessive cost or failed companion page upload falls back to the original. Only the render mesh survives staging. No companion enters the model library, physics, saves or network. Tests compare 1,024 front rays through the openings and frame with gameplay picking and collision queries. They also cold-load and re-save the authoritative model and placement with both selections.
+
+### Matched production replay
+
+Use fresh output directories. The optional `-Drecord=true` toggles F10 during the camera sequence. Leave it off for measurements.
+
+```sh
+mvn -pl voxel-core,voxel-sandbox -am -Dtest=BrickSharingTest,BrickVolumeTest,SharingBenchmark,CosmeticFacadeTest,FacadeSaveTest,VoxelModelTest,BrickSaveTest -Dsurefire.failIfNoSpecifiedTests=false test
+mvn -DskipTests package
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+for mode in false true; do
+  java -Xmx2g -Drevision="$(git rev-parse HEAD)" -Dvoxel.cosmetic32="$mode" -cp "$JAR" deploy/ArchitectureReplay.java "target/arches-$mode"
+done
+java -cp "$JAR" deploy/ArchitectureReplay.java compare target/arches-false target/arches-true
+```
+
+The replay uses 15 placed windows, seed 748291, generator V3, 960×540, Low, horizon 512, AA, shadows, vsync and auto exposure off. It warms 120 frames and settles 12 after camera changes. Each view records 48 samples in `frames.csv` and a PNG on a separate frame. Wall time runs from the end of camera setup through update, rendering, HUD and GL completion, excluding swap and screenshot transfer. Draw counts cover the whole scene. The local Mesa 25.0.7 llvmpipe GL 4.5 trial below measures software rendering. Streaming and system noise limit timing comparisons.
+
+| View | 1/16 p50 / 95 / 99 ms | 1/32 p50 / 95 / 99 ms | Mean scene draws off / on |
+| --- | --- | --- | --- |
+| Close | 174 / 202 / 242 | 179 / 200 / 230 | 159 / 159 |
+| Oblique | 168 / 180 / 184 | 179 / 200 / 209 | 148 / 149 |
+| Distant | 142 / 247 / 283 | 117 / 153 / 203 | 165 / 166 |
+
+Geometry rose from 214 quads (35,952 bytes) to 391 (65,688 bytes) shared across all 15 instances. These buffer counts exclude instance positions, temporary CPU trees and driver overhead. Both saves matched the original byte for byte. On the brick pier left of the centre window (X 265–324, Y 130–349 from the top left), mean absolute adjacent horizontal and vertical luma difference rose from 0.230 to 1.592 on the 0–255 scale. This local contrast check captures the more distinct mortar pattern. It does not imply better distant readability or finer picking.
+
+## DEN-012 playable district
+
+This route uses the regular offline sandbox, V3 seed 748291. There are 24 buildings of two to five storeys, open entrances, stairs, furnished rooms, streets, a park and surrounding generated terrain. The generator embeds the arcade window in the save. No external model files are required.
+
+### Reproduce
+
+Use a fresh output directory per process and a display that can accommodate a 1920×1080 framebuffer. Keep the window in the foreground throughout the run. A skipped render, such as when minimizing produces a zero-sized framebuffer, invalidates the replay. The benchmark creates an isolated home, writes `district.dat` in that directory and opens it with Main. To play a fresh copy with normal controls, add `-Dinteractive=true` before `-cp`. For a separate F10 clip use `-Drecord=true` and omit interactive mode. Exclude recordings from timing comparisons.
+
+```sh
+mvn -pl distribution -am -Dtest=DenseDistrictTest,BrickSessionTest -Dsurefire.failIfNoSpecifiedTests=false test
+mvn -DskipTests package
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+REV=$(git rev-parse HEAD)
+for api in modern gl33; do
+  for run in 1 2 3; do
+    tag=target/district-$api-$run
+    java -Xmx5g -Drevision="$REV" -Dvoxel.gl33="$([ "$api" = gl33 ] && echo true || echo false)" \
+      -cp "$JAR" deploy/DenseCityReplay.java "$tag" >"$tag.txt" || exit 1
+  done
+done
+```
+
+The 3.3 option requests a 3.3 core context. Check the actual GL version in the log. On Mesa, prefix the 3.3 command with `MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330` to cap the version. Keep the summaries and raw `frames.csv` and `edits.csv`. Repeat on another GPU vendor and record the GPU model, dedicated VRAM, CPU, RAM, driver and OS. The default is 120 seconds warm per run, Low, 64 detail, 512 horizon, AA, shadows, automatic exposure and vsync disabled. Check effective settings in stdout. Shorter diagnostics such as `-Dseconds=60` run three actions instead of five.
+
+### Frame-indexed comparisons
+
+For paired runs, build both client jars and use **the same replay source** with each. Set `REV` to the revision that produced `JAR`, choose a fresh output directory per run, and retain stdout and the exit status. For example, with the variables above, run the standalone scheduling checks and then a short diagnostic.
+
+```sh
+classes=$(mktemp -d)
+javac -cp "$JAR" -d "$classes" deploy/DenseCityReplay{,Test}.java
+java -cp "$classes:$JAR" DenseCityReplayTest
+java -Xmx5g -Drevision="$REV" -Dframes=100 -Dactions=3 \
+  -cp "$classes:$JAR" DenseCityReplay "target/fixed-$REV"
+java -Xmx5g -Drevision="$REV" -Dframes=100 -Dactions=3 -Dreference=true \
+  -cp "$classes:$JAR" DenseCityReplay "target/reference-$REV"
+```
+
+Omit `seconds`, recording and interactive play for fixed runs. Use decimal integers without leading zeros. The route must visit all 11 segments (34 to 1,000,000 frames). Choose an odd action count from 3 through 30% of the frame count, default 5. With N frames and A actions, zero-based warm index i uses camera time i/N. Action a starts at floor(3Na/(10A)). A pending edit at the next scheduled action fails the run. The last must be visible before the camera leaves segment 0 at 34%. Choose enough frames for asynchronous uploads on both systems. The next callback samples the last interval, giving exactly N one-based warm CSV rows. Edit indices and PNG names use i, equal to warm row `frame` minus one.
+
+Reference mode saves the last back buffer of each segment before swap as `reference-<segment>-<i>.png`. Full readback and PNG encoding invalidate timings. Both reference and F10 runs report `timing_valid=false`. Even timed runs include the synchronous one-pixel visibility check during pending edits. Accept only successful runs. Check `run.properties` for the input digest, fixed occupancy, host and driver details, effective graphics settings, mode and separate cold costs. Match route poses and actual render dimensions across runs. Cold frame counts, worker completion, animation and GPU query availability can vary.
+
+Compute nearest-rank frame percentiles from warm `wall_ns`. GPU columns expose existing delayed queries in milliseconds, without waiting. Frame and atmosphere sample counts include cold results. The frame, atmosphere and atmosphere table averages are exponentially smoothed. Last values for shadows, probes, terrain, water, post, atmosphere and its table can repeat stale results. Unavailable values appear as `NaN`. These counters cannot assign a GPU cost to an individual camera pose. Never add overlapping stage times.
+
+### Opaque detail shader experiment
+
+Add `-Dvoxel.opaqueDetail=true` to the fixed replay commands to test whether removing the water discard lets a driver reject hidden fragments earlier. The default remains off. No early-test layout is forced. The main camera pass visits the same chunks and pages in the same order. A separate program uses the same vertex shader, scene bindings and fragment shading for clean, nonempty, full-detail meshes with ordinary opaque surfaces on every page. Missing surface attributes, any water face (including vertical sides), glass, ice, LEDs, coarse replacements and dirty meshes stay on the original shader. Brick traversal, available visibility assistance and active GPU-driven draws disable the variant.
+
+Compare paired runs on the same driver with the flag off and on. Keep all other settings fixed. Check the requested flag in `run.properties` and actual submissions in `opaque_detail_chunks` and `opaque_detail_quads`. They are subsets of visible chunks and submitted detail quads, respectively. Zeroes indicate that the variant drew nothing. Compare full warm frame percentiles and visual references. Extra shader setup and program changes can outweigh any fragment savings.
+
+Run `mvn -pl voxel-core -Dtest=OpaqueDetailTest test` for the page eligibility checks. With the current client jar, run `java -cp "$JAR" deploy/OpaqueDetailSmoke.java` and repeat with `-Dvoxel.gl33=true`. The smoke test enables the experiment internally and compares every HDR colour and depth sample before post-processing. It exercises coplanar surfaces under both LESS and LEQUAL, a nearer vertical water face in a mixed mesh, and dirty geometry retained during replacement. Its synchronous reads are for correctness only.
+
+### Sky after terrain
+
+The main view can draw the sky after distant and detailed terrain, before scenery, models, blending or water. A strict LESS test with depth writes means that only untouched samples still have the clear depth of 1. The sky uses EQUAL at depth 1 without depth writes. The shader, atmosphere tables, camera jitter, cloud animation and resolution stay unchanged. This can save cloud shading behind buildings. Open skies leave little work to skip.
+
+The default uses this order with clouds enabled on compatible single-sample targets. Low with clouds off and callers of the original `begin` keep the sky first. Nonstandard depth state, blending, scissoring, stencil, polygon offset, clipping and experimental brick, visibility or GPU-driven passes also keep the sky first. Use `-Dvoxel.lateSky=false` to disable the optimization or `-Dvoxel.lateSky=true` to try it even with clouds off. Both respect the compatibility checks.
+
+For paired comparisons add `-Dclouds=true` to **both** fixed replay commands and vary only `-Dvoxel.lateSky=false` versus `true` on the same client. Use fresh output paths. Compare `graphics.CLOUDS` and `late_sky_override` in `run.properties`, actual `late_sky` in the frame CSV, and warm wall percentiles. On this client both main-view terrain timers end after detail, excluding scenery, models and sky. Earlier clients measured through the start of water. Avoid comparing those terrain intervals across versions. Atmosphere timing covers the table update and actual sky draw, excluding intervening geometry and sky uniform setup.
+
+Run `java -cp "$JAR" deploy/LateSkySmoke.java` and repeat with `-Dvoxel.gl33=true` on a capped 3.3 context. This compares HDR colour and depth using the same sky uniforms for both orders, including cloud time. It covers perspective and jittered orthographic views, brick silhouettes, vertical water discard, far-depth ties, subsequent blending, restored state and eager fallback. Synchronous readbacks are for correctness only.
+
+### Post-processing with inactive screen effects
+
+The default renderer uses the full effects shader and skips compilation of the optional shader. With `-Dvoxel.simplePost=true`, the renderer can write filtered HDR colour and scene depth into history without reconstructing positions, estimating normals or gathering a neighbourhood for temporal clamping. This applies only when screen-space occlusion, contact shadows, reflections and indirect lighting are off, no decal is active, and no volume or temporal history blend is due. Atmosphere already composed in the scene needs no extra volume pass. TAA can use this path on a reset frame. The next frame with valid history uses the full shader. Upscaling, jitter, history rotation, bloom, automatic exposure, the colour lookup table and tone mapping still run as configured.
+
+Compare fixed Low runs using the same jar with `-Dvoxel.simplePost=false` and `-Dvoxel.simplePost=true`. Check `simple_post_override` in the run metadata and the actual per-frame `simple_post` column. Use warm wall percentiles for overall performance. The delayed `post_last_ms` query includes scene resolve and other work.
+
+```sh
+mvn -pl voxel-core -Dtest=SimplePostTest test
+classes=$(mktemp -d)
+javac -cp "$JAR" -d "$classes" deploy/SimplePostSmoke.java
+java -cp "$classes:$JAR" dev.jayms.render.SimplePostSmoke
+MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 \
+  java -Dvoxel.gl33=true -cp "$classes:$JAR" dev.jayms.render.SimplePostSmoke
+```
+
+The smoke test checks that the default skips compilation, enables the optional shader on a second instance and compares both history attachments and the final framebuffer in one context. It fixes the exposure update interval at 1/60 second for parity. The separate 640×360 measurement runs only the post pipeline with a fixed synthetic input, effects off and no readbacks inside the timed batches. It warms four batches per path, then alternates AB and BA for 16 pairs. Each observation measures wall time for four frames divided by four, synchronizing at batch boundaries. These figures describe throughput on the tested driver. Use `-DskipTiming=true` for correctness alone.
+
+### Compare revisions
+
+Use the same current `deploy/DenseCityReplay.java` against both client jars. Give each jar its own Git revision and directory per run. Keep the host, JVM, driver, flags, effective graphics, dimensions, frame count and action count fixed across all runs including the two reference captures. Alternate the order of the two builds between pairs. Compare each graphics configuration separately. A successful replay writes `report.properties` only after checking functional coverage and the reloaded save. Earlier results without that marker need fresh runs.
+
+With Python 3 and Pillow installed, run the comparison and its standalone tests from the repository root.
+
+```sh
+python3 deploy/test_compare_dense_city.py
+python3 deploy/compare_dense_city.py \
+  --pair target/base-1 target/head-1 \
+  --pair target/base-2 target/head-2 \
+  --pair target/base-3 target/head-3 \
+  --references target/base-reference target/head-reference \
+  --out target/comparison.json
+```
+
+The tool checks the recorded host and settings, canonical V3 fixture and final save hashes, frame and edit sequences, route poses, render dimensions, detail coverage and all eleven reference PNGs. The run UUID prevents reuse of a copied trial. Keep raw evidence and label each revision accurately. The metadata cannot authenticate the machine or build. Reference runs contribute no timings.
+
+Each pair reports nearest-rank warm p50, p95 and p99, edit visibility p95, and startup through warm readiness. Positive changes mean slower. The summary gives the median and range across runs on each side and across paired percentage changes. At least three pairs must all move beyond 5% in the same direction for a metric to count as a repeatable gain or regression. This screening rule is not a confidence interval. Check individual slowdowns and retain noisy or failed attempts in the evidence. Pass medians are descriptive only because GPU queries can be delayed or stale.
+
+Exit code 2 means invalid input or output failure. Code 1 means at least one repeatable timing regression. Code 0 means no such regression was found, including when there are too few pairs. **Review quality separately.** Differences in provisional terrain roots, active chunks, logical octree nodes, other work counters or pixels produce `review_required` even with exit code 0. The image counts include the entire frame and report any RGB change and changes above eight levels in any channel. Compare with repeat captures of the same build and inspect changes in geometry, lighting and the HUD. Use controlled same-frame GL tests to investigate asynchronous differences before accepting a speedup.
+
+### Counting and checks
+
+The fixed census covers X −48…63, Y −32…127, Z −32…79 in block coordinates. Summing the octree occupancy once per loaded chunk key gives a spatial count in 1/16 units. For each of 608 model placements, substitute the window's 1,482 occupied cells for its 4,096-cell placeholder. Of 8,220,835,840 slots in 490 chunks, **3,007,365,056 are occupied**. Authored non-air overrides account for 117,247,936 and the remaining generated terrain accounts for 2,890,117,120. The authored regions in this fixture are disjoint. The 29,224 overrides include 83 distinct non-air codes. This census is independent of the packed slab benchmark.
+
+The fixed census walks distinct reachable octree nodes by identity, including one copy of the model. The estimate assumes 24 bytes per node plus 48 per branch child array with compressed references. It excludes handles, histories and caches. Active CSV counts cover the entire changing loaded set, including the fixed region where present. Never add those populations. Logical nodes exclude model definitions. Installed and submitted detail geometry, whole-scene Mesh draws and triangles, and distant cut statistics measure different work. Submission does not count individual visible cells.
+
+Cold time starts at replay class initialization, includes district creation, loading, 9×9 column preload and at least 16 settling frames, and excludes Java source compilation. Warm intervals run between frame callbacks across update, rendering, swap and instrumentation. The time-based flying player enters and turns in a lobby, exits and circles the roofs. All eleven route segments must occur. There are 4,097 player collision samples and 128 downward ray and single mesh surface checks straddling the road seam at X=16. Missing area is the distant cut coverage metric. These checks cover specific test seams and hits.
+
+The opening stop alternates a local blue LED edit and undo, ending blue. Visibility runs from before the history and world mutation through the first clean detailed replacement showing the expected dominant colour at a framebuffer pixel beside the crosshair. Synchronous readback can stall rendering. This measures rendered output before presentation. The replay also checks picking distance, face and block, material and the cold reloaded seed, generator, models and canonical edit digest against the expected final fixture. A separate TLS test compares all overrides and model fingerprint across reconnect and server restart after trusted blue, red and blue deltas.
+
+### Observed limits
+
+An initial 60-second 1080p development run on Mesa llvmpipe GL 4.5 took 21.57 s to warm. Across 51 warm frames p50/p95/p99 were 1,160/1,697/2,977 ms and three edit observations gave p95 3,746 ms. All route segments ran with zero detected wrong hits or missing frames and the save reloaded. This preliminary software run missed the timing targets.
+
+Functional completion is separate from hardware qualification. Compare nearest-rank warm p95 ≤16.7 ms, p99 <33.3 ms and local edit p95 <100 ms per run. Heap, JVM buffer pools, render targets and mesh plus brick buffers are frame samples. Mesh allocation high water includes staged overlap, distant CPU charges include reservations, and Linux VmHWM covers the entire process. These overlapping measures cannot be summed and can miss temporary copies or driver storage. Require independent peak allocation evidence including transients against 3 GiB GPU and 6 GiB CPU voxel budgets, zero errors and the full repeated runs on 8 GiB discrete GPUs with 16 GiB system RAM. Hardware qualification remains open.

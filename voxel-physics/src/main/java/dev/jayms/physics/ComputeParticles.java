@@ -6,7 +6,16 @@ import static org.lwjgl.opengl.GL43.*;
 /** Optional GL 4.3 SSBO integration. CPU path has identical semi-implicit Euler semantics. */
 public final class ComputeParticles implements AutoCloseable {
     private int program,buffer;
-    public boolean available() {return GL.getCapabilities().OpenGL43;}
+    /** Check this thread on every call. A context can be created after headless use. */
+    public boolean available() {
+        try {
+            var capabilities = GL.getCapabilities();
+            return capabilities != null && capabilities.OpenGL43;
+        } catch (IllegalStateException | LinkageError unavailable) {
+            // No current context, or the optional native GL library is absent.
+            return false;
+        }
+    }
     public void integrate(float[] particles,float dt,float gravity) {
         if(particles.length%8!=0||dt<0||!Float.isFinite(dt)||!Float.isFinite(gravity))throw new IllegalArgumentException("Eight floats per particle: position vec4, velocity vec4");
         if(particles.length==0)return;

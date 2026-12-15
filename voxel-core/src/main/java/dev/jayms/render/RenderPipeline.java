@@ -28,13 +28,22 @@ public final class RenderPipeline implements AutoCloseable {
     private VoxelTransport transport = new VoxelTransport();
     private final FrameBudget frameBudget = new FrameBudget();
     private final GpuDraw gpuDraw = new GpuDraw();
+    private final VisibilityPass visibility = new VisibilityPass();
+    private final Matrix4f projectionForDepth = new Matrix4f(), viewForDepth = new Matrix4f();
+    private final Vector3f eyeForDepth = new Vector3f();
+    private float jitterXForDepth,jitterYForDepth;
+    public int assistedChunks;
     private final Matrix4f viewProjection = new Matrix4f();
     private long worldRevision = -1,sceneGeneration;
     private WorldSkyVisibility worldSky;
     private int skyBufferOffset;
     private World sceneWorld;
     private long sceneRevision=Long.MIN_VALUE;
-    public int visibleChunks, occludedChunks;
+    private final BrickPass brickPass = Boolean.getBoolean("voxel.brickTraversal") ? new BrickPass() : null;
+    private final ShaderProgram opaqueDetail;
+    public int opaqueDetailChunks;
+    public long opaqueDetailQuads;
+    public int visibleChunks, occludedChunks, traversedChunks;
     public long submittedDetailQuads, submittedDetailBytes;
     private final MaterialTextures materials = new MaterialTextures();
     private final WorldLighting lighting = new WorldLighting();
@@ -133,6 +142,8 @@ public final class RenderPipeline implements AutoCloseable {
         this.sharedVoxel = sharedVoxel;
         probes = new ReflectionProbes(sharedVoxel);
         try {
+            opaqueDetail = Boolean.getBoolean("voxel.opaqueDetail") && brickPass == null
+                    && !visibility.available() && !gpuDraw.enabled() ? ShaderProgram.opaqueDetail() : null;
             lightingStores.warmDefaults();
             configure(profile);
             atmosphere.quality(settings.atmosphereQuality);
@@ -615,20 +626,32 @@ public final class RenderPipeline implements AutoCloseable {
     /** Preserve borrowed program ownership through graphics apply/rollback candidates. */
     RenderPipeline replacement(GraphicsProfile profile){return new RenderPipeline(profile,sharedVoxel);}
 
-    public void begin(
-            int w,
-            int h,
-            Matrix4f projection,
-            Matrix4f view,
-            Vector3f camera,
-            boolean isometric,
-            ShaderProgram voxel) {
+    private final String lateSkyOverride = System.getProperty("voxel.lateSky");
+    private final double[] depthRange = new double[2];
+    private boolean skyPending;
+    public boolean lateSky;
+
+    public void begin(int w, int h, Matrix4f projection, Matrix4f view, Vector3f camera,
+                      boolean isometric, ShaderProgram voxel) {
+        begin(w,h,projection,view,camera,isometric,voxel,false);
+    }
+
+    /** Main view only. Pair with completeSky immediately after opaque terrain and detail. */
+    public void beginWorld(int w, int h, Matrix4f projection, Matrix4f view, Vector3f camera,
+                           boolean isometric, ShaderProgram voxel) {
+        begin(w,h,projection,view,camera,isometric,voxel,true);
+    }
+
+    private void begin(int w, int h, Matrix4f projection, Matrix4f view, Vector3f camera,
+                       boolean isometric, ShaderProgram voxel, boolean mainView) {
         temporal.atmosphereComposed = true;
         frameBudget.begin(settings);
         updateAtmosphere(view, camera, isometric);
         viewProjection.set(projection).mul(view);
-        visibleChunks = occludedChunks = 0;
+        visibleChunks = occludedChunks = traversedChunks = assistedChunks = 0;
         submittedDetailQuads = submittedDetailBytes = 0;
+        opaqueDetailChunks = 0;
+        opaqueDetailQuads = 0;
         int width = scaled(w);
         int height = scaled(h);
         if (width != actualWidth() || height != actualHeight()) {
@@ -639,9 +662,33 @@ public final class RenderPipeline implements AutoCloseable {
         targets.bind();
         float jitterX = temporal.jitterX(width);
         float jitterY = temporal.jitterY(height);
-        drawSky(projection, view, camera, isometric, jitterX, jitterY);
+        if (visibility.available()) {
+            projectionForDepth.set(projection);
+            viewForDepth.set(view);
+            eyeForDepth.set(camera);
+            jitterXForDepth=jitterX;
+            jitterYForDepth=jitterY;
+        }
+        lateSky = mainView && (lateSkyOverride == null ? settings.clouds : Boolean.parseBoolean(lateSkyOverride))
+                && canDeferSky();
+        skyPending = lateSky;
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        prepareSky(projection, view, camera, isometric, jitterX, jitterY);
+        if (!skyPending) {
+            glDisable(GL_DEPTH_TEST);
+            glDisable(GL_CULL_FACE);
+            drawSky();
+        }
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_CULL_FACE);
         frameBudget.terrainBegin();
         bindDistantTerrain(projection, view, camera, jitterX, jitterY);
+        if (brickPass != null) {
+            brickPass.camera(projection,view,jitterX,jitterY);
+            bindVoxels(brickPass.shader, projection, view, camera, jitterX, jitterY);
+        }
+        if (opaqueDetail != null)
+            bindVoxels(opaqueDetail, projection, view, camera, jitterX, jitterY);
         bindVoxels(voxel, projection, view, camera, jitterX, jitterY);
     }
 
@@ -658,17 +705,13 @@ public final class RenderPipeline implements AutoCloseable {
         frameBudget.atmosphereMark(FrameBudget.TABLE_END);
     }
 
-    private void drawSky(
+    private void prepareSky(
             Matrix4f projection,
             Matrix4f view,
             Vector3f camera,
             boolean isometric,
             float jitterX,
             float jitterY) {
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glDisable(GL_DEPTH_TEST);
-        glDisable(GL_CULL_FACE);
-        frameBudget.atmosphereMark(FrameBudget.SKY_START);
         sky.bind();
         atmosphere.bind(sky);
         Matrix4f jitteredProjection =
@@ -685,10 +728,51 @@ public final class RenderPipeline implements AutoCloseable {
         sky.setInt("uClouds", settings.clouds ? 1 : 0);
         sky.setFloat("uCloudCoverage", settings.cloudCoverage);
         sky.setFloat("uTime", (float) (System.nanoTime() / 1e9 % 10000));
+    }
+
+    private void drawSky() {
+        frameBudget.atmosphereMark(FrameBudget.SKY_START);
         draw();
         frameBudget.atmosphereMark(FrameBudget.SKY_END);
-        glEnable(GL_DEPTH_TEST);
-        glEnable(GL_CULL_FACE);
+    }
+
+    private boolean canDeferSky() {
+        // Strict LESS is essential: geometry quantized to the clear depth must lose.
+        if (samples > 1 || glGetInteger(GL_SAMPLE_BUFFERS) != 0 || brickPass != null
+                || visibility.available() || gpuDraw.enabled()
+                || glGetInteger(GL_DEPTH_FUNC) != GL_LESS || !glGetBoolean(GL_DEPTH_WRITEMASK)
+                || glGetDouble(GL_DEPTH_CLEAR_VALUE) != 1 || glIsEnabled(GL_BLEND)
+                || glIsEnabled(GL_SCISSOR_TEST) || glIsEnabled(GL_STENCIL_TEST)
+                || glIsEnabled(GL_POLYGON_OFFSET_FILL) || glIsEnabled(GL_CLIP_DISTANCE0)) return false;
+        glGetDoublev(GL_DEPTH_RANGE, depthRange);
+        return depthRange[0] == 0 && depthRange[1] == 1;
+    }
+
+    public void completeSky(ShaderProgram voxel) {
+        // Use the same terrain interval on both main-view paths, excluding sky and scenery.
+        frameBudget.terrainEnd();
+        if (!skyPending) return;
+        skyPending = false;
+        int array = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+        int unit = glGetInteger(GL_ACTIVE_TEXTURE);
+        try {
+            // The camera, jitter, atmosphere textures and cloud time were set before terrain.
+            // fullscreen.vert emits z=0. Mapping all depths to 1 selects only untouched samples.
+            sky.bind();
+            glDisable(GL_CULL_FACE);
+            glDepthMask(false);
+            glDepthFunc(GL_EQUAL);
+            glDepthRange(1,1);
+            drawSky();
+        } finally {
+            glDepthRange(0,1);
+            glDepthFunc(GL_LESS);
+            glDepthMask(true);
+            glEnable(GL_CULL_FACE);
+            glBindVertexArray(array);
+            glActiveTexture(unit);
+            voxel.bind();
+        }
     }
 
     private boolean materialMeansBound;
@@ -868,7 +952,7 @@ public final class RenderPipeline implements AutoCloseable {
         long pixels = (long) actualWidth() * actualHeight();
         long scene = pixels * (samples + 1L) * 12;
         long history = pixels * 2 * 12;
-        return lightingStores.retainedBytes()
+        return lightingStores.retainedBytes() + visibility.allocatedBytes()
                 + scene
                 + history
                 + shadowMap.estimatedBytes() + distantShadow.estimatedBytes()
@@ -892,12 +976,76 @@ public final class RenderPipeline implements AutoCloseable {
     }
 
     public boolean gpuDriven() { return gpuDraw.enabled(); }
+
+    /** The depth source and colour pass share this frame's exact selection, in draw order. */
+    public void detail(World world, java.util.Set<ChunkPos> detailed, FrustumIntersection frustum,
+                       ShaderProgram voxel, java.util.function.Consumer<Chunk> scenery) {
+        var visible = visibility.available() ? new java.util.ArrayList<Chunk>() : null;
+        ShaderProgram bound = voxel;
+        try {
+            for (var entry : world.getLoadedChunks().entrySet()) {
+                ChunkPos p = entry.getKey();
+                if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) continue;
+                int x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
+                if (!frustum.testAab(x,y,z,x+16,y+16,z+16)) continue;
+                Chunk c=entry.getValue();
+                if (visible != null) visible.add(c);
+                else {
+                    // Keep the original order, including equal-depth surfaces and page boundaries.
+                    ShaderProgram next = opaqueDetail != null && c.opaqueDetail() ? opaqueDetail : voxel;
+                    if (next != bound) {
+                        next.bind();
+                        bound = next;
+                    }
+                    drawDetail(bound,c,p);
+                }
+                if (!c.scenery().isEmpty()) {
+                    if (bound != voxel) {
+                        voxel.bind();
+                        bound = voxel;
+                    }
+                    scenery.accept(c);
+                }
+            }
+        } finally {
+            if (bound != voxel) voxel.bind();
+        }
+        if (visible == null) return;
+        try {
+            visibility.prepare(visible,voxel,actualWidth(),actualHeight(),samples,
+                    projectionForDepth,viewForDepth,jitterXForDepth,jitterYForDepth,eyeForDepth);
+            for (var c : visible) drawDetail(voxel,c,c.position());
+            assistedChunks=visibility.tested();
+        } finally {
+            visibility.end();
+        }
+    }
+
+    private void drawDetail(ShaderProgram voxel, Chunk chunk, ChunkPos p) {
+        voxel.setMatrix4("uModel",new Matrix4f().translation(p.chunkX()*16,p.chunkY()*16,p.chunkZ()*16));
+        chunk(chunk,p,voxel == opaqueDetail);
+    }
+
     public void chunk(Chunk chunk, ChunkPos p) {
+        chunk(chunk,p,false);
+    }
+
+    private void chunk(Chunk chunk, ChunkPos p, boolean opaque) {
         if (chunk.getMesh() == null) return;
         float x=p.chunkX()*16,y=p.chunkY()*16,z=p.chunkZ()*16;
         if (!hiZ.visible(viewProjection,x,y,z)) { occludedChunks++; return; }
-        for (var page : chunk.meshPages()) gpuDraw.draw(page,viewProjection,x,y,z);
         visibleChunks++;
+        if (brickPass != null && chunk.brickTexture() != null) {
+            brickPass.draw(chunk.brickTexture(),x,y,z);
+            traversedChunks++;
+            return;
+        }
+        if (!visibility.draw(chunk))
+            for (var page : chunk.meshPages()) gpuDraw.draw(page,viewProjection,x,y,z);
+        if (opaque) {
+            opaqueDetailChunks++;
+            opaqueDetailQuads += chunk.installedQuads();
+        }
         submittedDetailQuads += chunk.installedQuads();
         submittedDetailBytes += chunk.installedBytes();
     }
@@ -916,6 +1064,7 @@ public final class RenderPipeline implements AutoCloseable {
     public boolean atmosphereRebuilding() { return atmosphere.rebuilding(); }
     public void resetHistory() { temporal.reset(); }
     public float exposure() { return temporal.exposure(); }
+    public boolean simplePost() { return temporal.simplePost(); }
     public int historyFrames() { return temporal.historyFrames(); }
 
     private void draw() {
@@ -931,7 +1080,7 @@ public final class RenderPipeline implements AutoCloseable {
         if (skyLightingUpload != null) closeSkyUpload();
         activeSky=null;skyVisibility.close();desiredSky=null;desiredVolume=null;volume=null;worldSky=null;desiredVolumeFence=activeVolumeFence=null;lightingBootstrapped=false;initialLightingUpdates=0;initialLightingFrame=false;hasIrradiance=false;activeRootBuffer=false;resetFocus();lastVolumeLatency=0;
         lighting.close();
-        hiZ.close(); gpuDraw.close(); frameBudget.close(); transport.close(); clusters.close(); particles.close(); probes.close(); water.close();
+        visibility.close(); hiZ.close(); gpuDraw.close(); frameBudget.close(); transport.close(); clusters.close(); particles.close(); probes.close(); water.close();
         if (targets != null) targets.close();
         glDeleteTextures(environment);
         lightingStores.releaseTexture(irradiance);
@@ -943,6 +1092,8 @@ public final class RenderPipeline implements AutoCloseable {
         glDeleteVertexArrays(vao);
         materials.close();
         atmosphere.close();
+        if (opaqueDetail != null) opaqueDetail.close();
+        if (brickPass != null) brickPass.close();
         sky.close();
         far.close();
         temporal.close();

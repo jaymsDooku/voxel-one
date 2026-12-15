@@ -132,6 +132,8 @@ public class Main {
     private boolean cheatMode;
     private int cheatVehicle;
     private int cheatSpawnCount;
+    private Mesh bridgeCube;
+    private boolean bridgeBlocked;
     private final List<Jeep> cheatParked = new ArrayList<>();
     private final List<Aviation.Plane> cheatPlanes = new ArrayList<>();
 
@@ -231,7 +233,10 @@ public class Main {
         } else if (cheatVehicle == roads) {
             cheatPlanes.add(new Aviation.Plane(-100000 - cheatPlanes.size(), at.x, at.y, at.z, player.yaw(), 0, false));
         } else {
-            for (var edit : Shipping.carrier(x, y, z)) {
+            if (local.span().pending()) { notice = "Wait for the bridge to settle"; return; }
+            var batch = Shipping.carrier(x, y, z);
+            if (!local.edits.canRememberAll(batch)) { notice = "World edit limit exceeded"; return; }
+            for (var edit : batch) {
                 world.apply(edit);
                 WorldVoxels.remember(local.edits, edit);
             }
@@ -402,7 +407,10 @@ public class Main {
             String assetNotice = dev.jayms.assets.AssetIntake.apply(Controls.directory(), GameIdentity.of(gameConfig.city()), offlineSave, local);
             if (!assetNotice.isEmpty()) notice = assetNotice;
             seed = local.seed;
-        } else seed = network.seed;
+        } else {
+            seed = network.seed;
+            network.subscribeBridges();
+        }
         int generatorVersion = network == null ? local.generatorVersion : network.generatorVersion;
         world = new World(seed, network == null ? local.models : network.models, generatorVersion);
         if (network == null) {
@@ -469,6 +477,7 @@ public class Main {
                         }
 
                         public void apply(List<Protocol.Edit> batch) {
+                            if (!local.edits.canRememberAll(batch)) throw new IllegalStateException("World edit limit exceeded");
                             for (var edit : batch) {
                                 world.apply(edit);
                                 WorldVoxels.remember(local.edits, edit);
@@ -892,9 +901,72 @@ public class Main {
         if(network==null) { notice=local.craft(id,quantity,player.pose(0)); inventoryHud.feedback(notice); }
         else { network.craft(id,quantity,player.pose(network.id)); inventoryHud.pending(network.craftPending()); }
     }
+    private java.util.function.Predicate<Protocol.Edit> bridgeOccupancy() {
+        var frame = city();
+        return e -> player.overlaps(e.x(), e.y(), e.z()) || CityOccupancy.overlaps(frame, e) || vehicleOccupied(e);
+    }
+
+    private boolean vehicleOccupied(Protocol.Edit e) {
+        if (jeep != null && nearVehicle(e, jeep)) return true;
+        for (var parked : cheatParked) if (nearVehicle(e, parked)) return true;
+        for (var plane : cheatPlanes)
+            if (Math.abs(plane.x() - e.x()) < 24 && Math.abs(plane.z() - e.z()) < 24
+                    && Math.abs(plane.y() - e.y()) < 10) return true;
+        return false;
+    }
+
+    private static boolean nearVehicle(Protocol.Edit e, Jeep vehicle) {
+        float radius = vehicle.type().halfLength + 2;
+        return Math.abs(vehicle.position().x - e.x()) < radius && Math.abs(vehicle.position().z - e.z()) < radius
+                && Math.abs(vehicle.position().y - e.y()) < 5;
+    }
+
+    private void renderBridge() {
+        var remote = network == null ? null : network.displayedBridge(System.nanoTime());
+        if (remote == null && (local == null || !local.span().pending() || bridgeBlocked)) return;
+        var deck = remote == null ? local.span() : remote.deck();
+        float dy = remote == null ? local.bridgeDisplacement() : remote.displacement();
+        if (bridgeCube == null) {
+            var chunk = new Chunk();
+            chunk.setBlock(0, 0, 0, Blocks.STONE);
+            chunk.generateMesh();
+            bridgeCube = chunk.getMesh();
+        }
+        shader.setInt("uVertexColor", 0);
+        shader.setInt("uInstanced", 0);
+        shader.setInt("uLightingEnabled", 0);
+        for (var e : deck.sources()) {
+            var color = Blocks.color(e.type());
+            shader.setVector3("uColor", color[0], color[1], color[2]);
+            shader.setMatrix4("uModel", new Matrix4f().translation(e.x(), e.y() + dy, e.z()));
+            bridgeCube.render();
+        }
+    }
+
     private void input(int code) {
         if(inventoryHud.open) {
             if(code==GLFW_KEY_ESCAPE||controls.matches(INVENTORY,code)) { inventoryHud.close(); setCaptured(!isometric); }
+            return;
+        }
+        if (controls.matches(BRIDGE_LOAD, code)) {
+            if (city().config().city() || !captured || isometric
+                    || player.mounted() || jeep != null && jeep.driving() || renderOnlyReplay) {
+                notice = "Load bridges on foot in Sandbox";
+                return;
+            }
+            if (network != null) {
+                var hit = BlockRaycaster.cast(world, player.eyePosition(), player.facingDirection(), 6);
+                if (hit == null) notice = "Aim at a timber bridge within six blocks";
+                else if (!network.loadBridge(player.pose(network.id),hit.x(),hit.y(),hit.z())) notice = network.notice();
+                return;
+            }
+            try {
+                local.loadBridge(world, local.span().lastId() + 1, player.eyePosition(), player.facingDirection(),
+                        bridgeOccupancy());
+                notice = "Timber bridge overloaded";
+            } catch (java.io.IOException denied) {
+                notice = denied.getMessage();
+            }
             return;
         }
         if (controls.matches(RENDER_DEBUG, code)) {
@@ -1128,7 +1200,11 @@ public class Main {
                 notice = "You respawned. Your inventory was kept.";
             }
             if (local != null && !renderOnlyReplay && !engineEditor.open && !(menu.open && menu.saves != null && menu.saves.open)) local.city.advance(Math.min(dt, .25));
-            if (local != null && !menu.open && !engineEditor.open) missiles.update(world,dt,this::missileImpact,edit -> { world.apply(edit); WorldVoxels.remember(local.edits,edit); });
+            if (local != null && !menu.open && !engineEditor.open) missiles.update(world,dt,this::missileImpact,edit -> {
+                if (!local.edits.canRemember(edit)) { notice = "World edit limit exceeded"; return; }
+                world.apply(edit);
+                WorldVoxels.remember(local.edits,edit);
+            });
             var horse = riding();
             player.mount(
                     horse != null,
@@ -1198,6 +1274,13 @@ public class Main {
                     // The next frame prioritizes spawn; unloaded collision cells stay solid.
                     player = new Player(new Vector3f(8.5f, y, 24.5f), -90, -20, camera);
                     notice = "You respawned. Your inventory was kept.";
+                }
+                if (local.span().pending() && !renderOnlyReplay && !menu.open && !engineEditor.open) {
+                    var state = local.tickBridge(world, dt, bridgeOccupancy());
+                    if (state == LocalGame.BridgeState.SETTLED) notice = "Bridge debris settled";
+                    if (state == LocalGame.BridgeState.BLOCKED && !bridgeBlocked)
+                        notice = "Bridge waiting for clear, loaded landing";
+                    bridgeBlocked = state == LocalGame.BridgeState.BLOCKED;
                 }
                 if (now >= nextSave) {
                     local.save();
@@ -1317,7 +1400,7 @@ public class Main {
         long ownerAllowance=rendering.ownerBudgetNanos;
         rendering.update(world, location.x, location.z,Math.max(0,ownerAllowance-streamNanos-detailedMeshes.totalNanos-rendering.focusNanos));
         rendering.renderShadows(world, modelRenderer, location, distant);
-        rendering.begin(
+        rendering.beginWorld(
                 framebufferWidth,
                 framebufferHeight,
                 projection,
@@ -1329,23 +1412,9 @@ public class Main {
         distant.debug(debugVisible() ? renderDebug : RenderDebug.OFF);
         rendering.distant(distant, frustum, detailed, shader);
         var density = AlpineScenery.Density.valueOf(graphics.transaction.effective().get(GraphicsProfile.Key.SCENERY));
-        for (var entry : world.getLoadedChunks().entrySet()) {
-            ChunkPos p = entry.getKey();
-            if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) continue;
-            if (!frustum.testAab(
-                    p.chunkX() * 16,
-                    p.chunkY() * 16,
-                    p.chunkZ() * 16,
-                    p.chunkX() * 16 + 16,
-                    p.chunkY() * 16 + 16,
-                    p.chunkZ() * 16 + 16)) continue;
-            shader.setMatrix4(
-                    "uModel",
-                    new Matrix4f().translation(p.chunkX() * 16, p.chunkY() * 16, p.chunkZ() * 16));
-            Chunk c = entry.getValue();
-            rendering.chunk(c, p);
-            if (!c.scenery().isEmpty()) scenery.submit(c,location.x,location.z,density);
-        }
+        rendering.detail(world, detailed, frustum, shader,
+                c -> scenery.submit(c,location.x,location.z,density));
+        rendering.completeSky(shader);
         scenery.render(shader);
         modelRenderer.render(world, frustum, shader);
         if (jeep != null) jeepModel.render(jeep, shader);
@@ -1454,6 +1523,7 @@ public class Main {
                     else playerModel.render(p, shader, modelRenderer);
                 }
             }
+        renderBridge();
         missiles.render(shader, (isometric ? overview.camera() : camera).position());
         if (jeep != null) jeepModel.glass(jeep, shader);
         for (var parked : cheatParked) jeepModel.glass(parked, shader);
@@ -1619,7 +1689,7 @@ public class Main {
                 !isometric);
         if(!city().config().city()&&!world.nearbyReady(player.position().x,player.position().z,0)&&!inventoryHud.open)
             overlay.text("Loading nearby terrain...",20,80,1.3f,1,.8f,.4f,1);
-        if (!notice.isEmpty() && !inventoryHud.open)
+        if (!notice.isEmpty() && !inventoryHud.open && !(isometric && cityTools.displayingRepair(notice)))
             overlay.text(notice, 20, city().config().city() ? 132 : 99, 1.4f, 1, .8f, .4f, 1);
         if (!inventoryHud.open && Blocks.material(player.heldItem()) == Blocks.LED)
             overlay.text(
@@ -1668,6 +1738,7 @@ public class Main {
             debugRefresh = now;
             terrainStats = distant.stats();
             var t = terrainStats;
+            var stream=t.streaming();
             var loaded = DensityStats.loaded(world, detailedMeshes);
             var failures = detailedMeshes.failures();
             var window = densityStats.window();
@@ -1681,7 +1752,9 @@ public class Main {
                         window.samples(), window.p50(), window.p95(), window.p99()),
                 "Draws " + Mesh.drawCalls() + "  |  Triangles " + Mesh.triangles(),
                 "Chunks " + world.getLoadedChunks().size() + "  |  Visible " + rendering.visibleChunks
-                        + "  |  Occluded " + rendering.occludedChunks,
+                        + "  |  Occluded " + rendering.occludedChunks
+                        + (rendering.traversedChunks > 0 ? "  |  Traced " + rendering.traversedChunks : "")
+                        + (rendering.assistedChunks > 0 ? "  |  GPU tests " + rendering.assistedChunks : ""),
                 "Loaded occupied fine cells " + loaded.occupied() + "  |  Logical SVO entries " + loaded.nodes(),
                 String.format(Locale.ROOT, "Installed detail  %d quads / %.3f MiB", loaded.quads(),
                         loaded.bytes() / 1048576.),
@@ -1701,8 +1774,15 @@ public class Main {
                 String.format(Locale.ROOT, "Resident %d / %d  |  %.2f / %d MiB",
                         t.resident(), t.maxTiles(), t.bytes() / 1048576.,
                         t.maxBytes() / 1048576),
+                String.format(Locale.ROOT,"GPU reserved %.1f  |  Staging %.1f  |  Peak %.1f MiB",
+                        stream.gpuReserved()/1048576.,stream.gpuStage()/1048576.,stream.gpuPeak()/1048576.),
+                String.format(Locale.ROOT,"CPU MiB  cache+ready %.1f  reserved %.1f  scratch %.1f",
+                        (stream.cpuCache()+stream.cpuReady())/1048576.,stream.cpuReserved()/1048576.,
+                        stream.cpuScratch()/1048576.),
+                "Temp roots " + stream.provisional() + "  |  Missing " + stream.missingArea()
+                        + " blocks^2  |  Evicted " + stream.evictions(),
                 "Pending " + t.pending() + " / " + DistantTerrainRenderer.MAX_PENDING
-                        + "  |  Deferred " + t.deferred() + (t.pressure() ? "  (pressure)" : ""),
+                        + "  |  Wait " + stream.oldestNanos()/1000000 + " ms  |  Deferred " + t.deferred() + (t.pressure() ? "  (pressure)" : ""),
                 String.format(Locale.ROOT, "Last build %.2f ms  |  Upload %.2f ms / %d KiB",
                         t.lastBuildNanos() / 1e6, t.uploadNanos() / 1e6, t.uploadBytes() / 1024),
                 "Selected " + t.selected() + "  |  Submitted " + t.submitted()
@@ -1920,6 +2000,7 @@ public class Main {
         cleanup.run(() -> { performance.close(); });
         cleanup.run(() -> { if(graphics!=null)graphics.close(); });
         cleanup.run(() -> { recorder.close(); });
+        if (bridgeCube != null) cleanup.run(bridgeCube::close);
         cleanup.run(() -> { missiles.close(); });
         cleanup.run(() -> { if (local != null) local.save(); });
         cleanup.run(() -> { if (jeep != null) jeep.save(jeepSave()); });
@@ -1958,6 +2039,10 @@ public class Main {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && args[0].equals("--physics-diagnostics")) {
+            dev.jayms.physics.PhysicsTrace.run(Arrays.copyOfRange(args, 1, args.length), System.out);
+            return;
+        }
         if (args.length > 0 && args[0].equals("--practice-server")) {
             dev.jayms.combat.practice.PracticeServer.main(Arrays.copyOfRange(args, 1, args.length));
             return;

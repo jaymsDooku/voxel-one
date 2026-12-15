@@ -55,7 +55,7 @@ class CityMultiplayerTest {
                             new MultiplayerClient(
                                     "127.0.0.1",
                                     server.port(),
-                                    "alice",
+                                    "Alice",
                                     "correct-password-a".toCharArray(),
                                     false,
                                     tls.fingerprint());
@@ -67,6 +67,7 @@ class CityMultiplayerTest {
                                     "correct-password-b".toCharArray(),
                                     false,
                                     tls.fingerprint())) {
+                assertEquals("alice", a.username);
                 assertTrue(a.city.config().city());
                 assertEquals(18, a.city.citizens().size());
                 assertEquals(a.city.roads(), b.city.roads());
@@ -120,6 +121,11 @@ class CityMultiplayerTest {
                 until(() -> { a.poll(); return roadReply.get()!=null; });
                 assertTrue(roadReply.get().contains(" built:"));
                 int sectionId=b.city.addresses().nearest(95,90).id();
+                Thread.sleep(550);
+                var repair = new java.util.concurrent.atomic.AtomicReference<String>();
+                assertTrue(a.cityCommand(new CityCommand(CityCommand.REPAIR_ROAD,sectionId,List.of()), repair::set));
+                until(() -> { a.poll(); return repair.get()!=null; });
+                assertTrue(repair.get().startsWith("Road needs no repair"), repair.get());
                 Thread.sleep(550);
                 a.cityCommand(new CityCommand(CityCommand.EDIT_ROAD,sectionId,
                         List.of(new Polygon.Point(3,0))));

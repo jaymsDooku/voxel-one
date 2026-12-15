@@ -55,6 +55,11 @@ public final class PhysicsReplay {
     }
 
     private final PhysicsWorld world;
+    private PhysicsDiagnostics diagnostics;
+
+    /** Observers are intentionally detached by snapshot restoration. */
+    public void diagnostics(PhysicsDiagnostics observer) { diagnostics = observer; }
+
     private final Map<RigidBody, Integer> ids;
     private final int limit;
     private long tick, units;
@@ -111,7 +116,7 @@ public final class PhysicsReplay {
         var broken = new BitSet();
         for (int i = 0; i < world.joints.size(); i++)
             if (world.joints.get(i).broken()) broken.set(i);
-        world.step(1f / HZ);
+        world.step(1f / HZ, diagnostics, tick);
         for (var pair : WorldState.sorted(world.entered(), ids))
             events.add(new Trigger(pair.a(), pair.b(), true));
         for (var pair : WorldState.sorted(world.exited(), ids))

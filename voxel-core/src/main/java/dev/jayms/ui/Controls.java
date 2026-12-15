@@ -50,7 +50,8 @@ public final class Controls {
         CHEAT_MONEY("Cheats: add $10,000 to city budget", GLFW_KEY_INSERT),
         ENGINE_EDITOR("Game engine workspace", GLFW_KEY_F11),
         DROP_ITEM("Drop one held item", GLFW_KEY_Q),
-        RENDER_DEBUG("Render statistics and LOD colours", GLFW_KEY_F3);
+        RENDER_DEBUG("Render statistics and LOD colours", GLFW_KEY_F3),
+        BRIDGE_LOAD("Load timber bridge (offline)", GLFW_KEY_B);
         public final String label;
         public final int defaultCode;
 

@@ -77,7 +77,7 @@ class PhysicsBenchmark {
         return sorted[(sorted.length * percent - 1) / 100];
     }
 
-    private static ThreadMXBean allocationCounter() {
+    static ThreadMXBean allocationCounter() {
         if (ManagementFactory.getThreadMXBean() instanceof ThreadMXBean counter
                 && counter.isThreadAllocatedMemorySupported()) {
             try {
@@ -90,7 +90,7 @@ class PhysicsBenchmark {
         return null;
     }
 
-    private static String cpuModel() {
+    static String cpuModel() {
         try (var lines = Files.lines(Path.of("/proc/cpuinfo"))) {
             return lines.filter(line -> line.startsWith("model name") && line.contains(":"))
                     .map(line -> line.substring(line.indexOf(':') + 1).strip())
@@ -100,7 +100,7 @@ class PhysicsBenchmark {
         }
     }
 
-    private static String quote(String value) {
+    static String quote(String value) {
         return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replaceAll("\\p{Cntrl}", " ") + "\"";
     }
 }

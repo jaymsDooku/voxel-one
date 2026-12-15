@@ -13,6 +13,23 @@ import static org.lwjgl.glfw.GLFW.*;
 public class PhysicsSmoke {
     static Path out;static volatile String capture;static volatile String captured;static volatile PhysicsLab active;
     static volatile Throwable failure;static volatile int debris,tab,broken;static volatile float vehicleX,waterMass,smoke;
+    static volatile float speed, steer;
+    static volatile Crossing.Mode crossingMode;
+    static volatile int crossingTick, crossingFailure, crossingBlocked, timber;
+    static volatile double flood, high, head;
+    static volatile boolean manual;
+    static volatile double flow, iceKg, dryK, wetK, dryStrength, wetStrength;
+    static volatile boolean gate;
+    static volatile boolean gust, snowy, frozen, thawed;
+    static volatile boolean assisted, supportLost, dryIgnited, insideIgnited;
+    static volatile double stormSeconds, stormPeak, stormOut;
+    static volatile boolean loaded, braking, ice, trailerIce, attached;
+    static volatile float hitchGap, liftHeight;
+    static void waitFor(java.util.function.BooleanSupplier check, String name) throws Exception {
+        long deadline = System.nanoTime() + 30_000_000_000L;
+        while (!check.getAsBoolean() && System.nanoTime() < deadline) Thread.sleep(20);
+        require(check.getAsBoolean(), name);
+    }
     static volatile boolean reset,finite,gpu;static volatile int tower;static volatile boolean gpuChecked;
     static volatile boolean wheelSetup,wheelChecked;
     static volatile boolean eventSetup,eventChecked;
@@ -32,12 +49,107 @@ public class PhysicsSmoke {
         out=Path.of(args[0]);Files.createDirectories(out);PhysicsLab lab=new PhysicsLab();
         Thread input=new Thread(()->{try{
             while(active==null)Thread.sleep(50);String window=Long.toString(org.lwjgl.glfw.GLFWNativeX11.glfwGetX11Window(active.window));
-            x("windowfocus",window);Thread.sleep(500);shot("physics-intact.png");key(window,"F10");key(window,"d");require(debris==28,"Support cut detaches 28 connected voxels: observed "+debris+" key="+active.lastKey);shot("physics-collapse.png");Thread.sleep(2200);shot("physics-settled.png");key(window,"F10");
+            x("windowfocus",window);Thread.sleep(500);shot("physics-intact.png");key(window,"d");require(debris==28,"Support cut detaches 28 connected voxels: observed "+debris+" key="+active.lastKey);shot("physics-collapse.png");Thread.sleep(2200);shot("physics-settled.png");
             key(window,"d");require(debris==28,"Repeated cut is harmless");require(tower==3,"Independent anchored tower preserved");
             key(window,"r");require(debris==0,"Reset restores intact scene: observed "+debris+" key="+active.lastKey);key(window,"x");require(debris>0,"Explosion destroys and detaches structure");shot("physics-explosion.png");key(window,"r");key(window,"f");require(debris>0,"Stress failure propagates collapse");shot("physics-fracture.png");key(window,"r");key(window,"space");float pausedTime=active.scene.time;Thread.sleep(300);require(active.scene.time==pausedTime,"Pause freezes simulation");key(window,"space");key(window,"2");key(window,"b");Thread.sleep(500);require(broken>0,"Loaded ropes break");shot("physics-joints.png");
-            key(window,"3");Thread.sleep(1800);require(waterMass>121.59f&&waterMass<121.61f,"Cellular water conserves 121.6 units");require(smoke>0,"Fire emits rising smoke");shot("physics-fluid-fire.png");
-            key(window,"4");key(window,"p");require(!active.scene.xpbd,"PBD toggle");key(window,"p");require(active.scene.xpbd,"XPBD toggle");key(window,"w");key(window,"g");Thread.sleep(800);require(gpuChecked,"GPU/CPU equivalence check executed");require(finite,"Cloth soft body and SPH stay finite");shot("physics-cloth-sph.png");
-            key(window,"5");float start=vehicleX;x("keydown","--window",window,"Up");Thread.sleep(1400);x("keyup","--window",window,"Up");Thread.sleep(250);require(vehicleX>start+.1f,"Wheel torque drives sprung vehicle");shot("physics-vehicle.png");
+            key(window,"3");
+            Thread.sleep(1800);
+            require(waterMass>121.59f&&waterMass<121.61f,"Cellular water conserves 121.6 units");
+            require(smoke>0,"Fire emits rising smoke");
+            shot("physics-fluid-fire.png");
+            require(Math.abs(dryK-wetK)<1,"Matched timber starts equally hot");
+            key(window,"n");
+            Thread.sleep(500);
+            key(window,"v");
+            waitFor(()->gate && waterMass>123 && flow>0,"Raised channel floods basin");
+            waitFor(()->wetK<500 && dryK>560 && wetStrength>dryStrength,"Flood quenches exposed timber");
+            waitFor(()->iceKg>.999,"Sealed water freezes");
+            shot("physics-water-flood.png");
+            key(window,"n");
+            float flooded=waterMass;
+            key(window,"h");
+            waitFor(()->waterMass<flooded-2 && flow<0,"Lowered channel drains basin");
+            waitFor(()->iceKg<.001,"Sealed water thaws");
+            shot("physics-water-drain.png");
+            key(window,"v");
+            waitFor(()->!gate && flow==0,"Gate stops exchange");
+            key(window,"s");
+            waitFor(()->stormSeconds>4 && stormPeak>.1,"Rain reaches the building");
+            waitFor(()->supportLost && dryIgnited && stormSeconds>7.6,"Scour releases footing and dry fire spreads");
+            require(!insideIgnited && !assisted,"Flood cools adjacent timber");
+            shot("physics-storm.png");
+            key(window,"a");
+            waitFor(()->assisted && stormSeconds>7.6,"Repeat storm with working drain");
+            require(stormOut>120 && stormPeak<.01 && !supportLost && insideIgnited,"Drain protects footing and keeps timber dry");
+            shot("physics-drain.png");
+            key(window,"4");
+            key(window,"p");
+            require(!active.scene.xpbd,"PBD toggle");
+            key(window,"p");
+            require(active.scene.xpbd,"XPBD toggle");
+            key(window,"g");
+            key(window,"w");
+            waitFor(()->gust && snowy,"Shared gust bends cloth, cable and vegetation in snow");
+            require(gpuChecked,"GPU/CPU equivalence check executed");
+            require(finite,"Cloth soft body and SPH stay finite");
+            shot("physics-cloth-sph.png");
+            waitFor(()->frozen,"Ice reduces grip");
+            shot("physics-weather-ice.png");
+            waitFor(()->thawed,"Thaw restores grip");
+            shot("physics-weather-thaw.png");
+            key(window,"5");
+            float start=vehicleX;
+            x("keydown","--window",window,"Up");
+            waitFor(()->vehicleX>start+.3f,"Wheel torque drives empty truck");
+            x("keyup","--window",window,"Up");
+            key(window,"c");
+            require(loaded && Math.abs(speed)<.1f,"Load toggle restarts with cargo");
+            key(window,"t");
+            require(attached && hitchGap<.01f,"Trailer aligned after restart");
+            x("keydown","--window",window,"Up");
+            waitFor(()->vehicleX>7,"Loaded truck drives forward");
+            key(window,"l");
+            waitFor(()->ice,"Loaded truck reaches ice");
+            waitFor(()->trailerIce && liftHeight>.9f,"Trailer reaches ice with raised cargo");
+            require(attached && hitchGap<.01f,"Hitch secure during tow");
+            shot("physics-vehicle.png");
+            x("keyup","--window",window,"Up");
+            x("keydown","--window",window,"Left");
+            waitFor(()->steer<-.08f,"Front wheel steering responds");
+            x("keyup","--window",window,"Left");
+            float incoming=speed;
+            x("keydown","--window",window,"Shift_L");
+            waitFor(()->braking && speed<incoming-.9f,"Brake slows loaded truck");
+            shot("physics-truck-braking.png");
+            x("keyup","--window",window,"Shift_L");
+            key(window,"b");
+            waitFor(()->!attached,"Hitch overload releases trailer");
+            key(window,"r");
+            require(attached && hitchGap<.01f && liftHeight<.01f,"Aligned reconnect and lowered cargo");
+            require(loaded && Math.abs(speed)<.1f,"Restart retains cargo");
+            key(window,"6");
+            key(window,"e");
+            waitFor(()->crossingMode==Crossing.Mode.EMPTY && crossingTick==840,"Empty crossing complete");
+            require(timber==0 && flood==0 && high==0 && crossingFailure<0,"Empty truck passes safely");
+            double clearHead=head;
+            shot("physics-crossing-empty.png");
+            key(window,"c");
+            key(window,"F10");
+            waitFor(()->crossingMode==Crossing.Mode.OVERLOADED && crossingTick>130,"Truck approaches span");
+            shot("physics-crossing-load.png");
+            waitFor(()->timber==18 && crossingBlocked>crossingFailure && crossingFailure>0,"Debris reaches river after failure");
+            shot("physics-crossing-debris.png");
+            waitFor(()->crossingTick==840,"Overload complete");
+            require(flood>1 && high==0 && head>clearHead+.25,"Only low room floods");
+            shot("physics-crossing-flood.png");
+            key(window,"F10");
+            key(window,"b");
+            waitFor(()->crossingMode==Crossing.Mode.REINFORCED && crossingTick==840,"Reinforced crossing complete");
+            require(timber==0 && flood==0 && high==0 && crossingFailure<0,"Reinforced span holds");
+            shot("physics-crossing-reinforced.png");
+            key(window,"m");
+            waitFor(()->manual && crossingTick<840,"Manual crossing restarts");
+            key(window,"1");
             wheelSetup=true;for(int i=0;i<300&&!wheelChecked;i++)Thread.sleep(20);require(wheelChecked,"Uneven suspension torque and airborne wheel spin");shot("physics-wheel-contact.png");
             eventSetup=true;for(int i=0;i<300&&!eventChecked;i++)Thread.sleep(20);require(eventChecked,"Slow impulse and swept trigger event checks");shot("physics-contact-trigger.png");
             hingeSetup=true;for(int i=0;i<300&&!hingeChecked;i++)Thread.sleep(20);require(hingeChecked,"Offset hinge gravity and centre impulse swing");shot("physics-hinge-swing.png");
@@ -46,7 +158,7 @@ public class PhysicsSmoke {
             forceSetup=true;for(int i=0;i<300&&!forceChecked;i++)Thread.sleep(20);require(forceChecked,"Sleeping loads and rotated inertia native checks");shot("physics-force-inertia.png");
             contactSetup=true;for(int i=0;i<300&&!contactChecked;i++)Thread.sleep(20);require(contactChecked,"Floor and diagonal wall sliding preserve remaining time");shot("physics-contact-sliding.png");
             key(window,"r");require(debris==0&&tower==3,"Reset regression preserves anchored content");shot("physics-reset.png");
-            Files.writeString(out.resolve("results.json"),"{\n  \"Playtest\": \"Production PhysicsLab; Linux X11; inherited assigned DISPLAY/XAUTHORITY; Mesa software rendering; isolated synthetic profile\",\n  \"steps\": [\"D removes support: 28 debris voxels fall; independent anchored tower stays intact\",\"D repeated: no change; R restores scene\",\"X/F: explosion and stress fracture detach structures; pause freezes time\",\"2 B: loaded ropes break\",\"3: water mass 121.6 conserved; fire emits smoke\",\"4 W G: cloth/soft body/SPH finite; GPU integration matches CPU and pinned particles stay fixed\",\"5 Up: wheel torque moves sprung vehicle\",\"Synthetic contact fixtures in production world: floor travel 10 blocks/s and wall tangent travel 6 blocks/s for at least one second\",\"R: reset regression restores original cells\",\"F10: collapse clip recorded\"],\n  \"expected\": \"All listed assertions pass\",\n  \"observed\": \"All listed assertions passed\",\n  \"gpuCompute\": "+gpu+"\n}\n");
+            Files.writeString(out.resolve("results.json"),"{\n  \"Playtest\": \"Production PhysicsLab; Linux X11; inherited assigned DISPLAY/XAUTHORITY; Mesa software rendering; isolated synthetic profile\",\n  \"steps\": [\"D removes support: 28 debris voxels fall; independent anchored tower stays intact\",\"D repeated: no change; R restores scene\",\"X/F: explosion and stress fracture detach structures; pause freezes time\",\"2 B: loaded ropes break\",\"3 N/V/N/H/V: closed basin holds 121.6 m3, floods and cools timber, drains and closes; dry timber emits smoke, sealed sample freezes and thaws; water and heat accounted\",\"4 W G: shared weather bends cloth, cable and plants; GPU check, snow, freeze, grip recovery, weather recovery\",\"5 Up/C/T/L/Left/Shift/B/R: drive empty and loaded, tow and lift cargo on ice, steer, brake, overload and reconnect\",\"6 E/C/B/M: compare empty, overload and reinforced crossing, record F10 collapse and flood, switch to manual\",\"Synthetic contact fixtures in production world: floor travel 10 blocks/s and wall tangent travel 6 blocks/s for at least one second\",\"R: reset regression restores original cells\",\"3 S/A: storm floods building, cools timber and removes footing; pump and pipe keep it dry and supported.\"],\n  \"expected\": \"All listed assertions pass\",\n  \"observed\": \"All listed assertions passed\",\n  \"gpuCompute\": "+gpu+"\n}\n");
         }catch(Throwable e){failure=e;try{Files.writeString(out.resolve("failure.txt"),e.getClass().getSimpleName()+": "+e.getMessage());}catch(Exception ignored){}}finally{if(active!=null)glfwSetWindowShouldClose(active.window,true);}},"physics-native-input");input.start();
         lab.run(l->{active=l;
             if(wheelSetup&&!wheelChecked){
@@ -59,7 +171,7 @@ public class PhysicsSmoke {
                 scene.physics.bodies.add(new RigidBody(new Vector3f(mount.x,2.3f,mount.z),new Vector3f(.2f,.1f,.2f),0));
                 scene.step(1f/120,0,new Vector3f(),false);
                 float angular=scene.vehicle.angularVelocity.length();require(angular>.001f&&scene.vehicle.velocity.y>0,"Rotated uneven suspension creates chassis torque");
-                scene.scene=5;scene.paused=true;
+                scene.scene=1;scene.paused=true;
                 Files.writeString(out.resolve("wheel-results.json"),"{\"Playtest\":\"Production PhysicsScene suspension in running native PhysicsLab; rotated chassis, one supported wheel; isolated synthetic profile\",\"expected\":\"Uneven support produces angular response; airborne wheel retains 7 rad/s without drive or brake\",\"angularSpeedMagnitude\":"+angular+",\"airborneWheelRadPerSecond\":"+wheel.angularSpeed+",\"observed\":\"All assertions passed; prior physics and walker regressions follow\"}\n");wheelChecked=true;
             }
             if(eventSetup&&!eventChecked){
@@ -169,7 +281,75 @@ public class PhysicsSmoke {
                 require(Math.abs(wallSlider.position.x-4.65f)<.01f&&Math.abs(wallSlider.position.z-(6+6*elapsed))<.03f,"Diagonal wall sliding travelled full tangent time: "+wallSlider.position);
                 contactChecked=true;
             }
-debris=l.scene.detached;tab=l.scene.scene;tower=l.scene.voxels.sample(12,2,12);vehicleX=l.scene.vehicle.position.x;broken=(int)l.scene.physics.joints.stream().filter(Constraints.Joint::broken).count();waterMass=0;smoke=0;for(float f:l.scene.fluid.water)waterMass+=f;for(float f:l.scene.fluid.smoke)smoke+=f;finite=l.scene.cloth.particles.stream().allMatch(p->p.position.isFinite())&&l.scene.soft.particles.stream().allMatch(p->p.position.isFinite())&&l.scene.particles.positions.stream().allMatch(Vector3f::isFinite);
+            if (l.scene.scene==6) {
+                var c=l.scene.crossing();
+                crossingFailure=c.failedAt;
+                crossingBlocked=c.blockedAt;
+                timber=c.detached();
+                high=c.highRoom();
+                flood=c.flood();
+                head=c.upstream();
+                manual=c.manual;
+                crossingTick=c.tick;
+                crossingMode=c.mode;
+            }
+            if (l.scene.scene==3 && l.scene.storm!=null) {
+                var s=l.scene.storm;
+                require(Math.abs(s.waterError())<=s.water.tolerance(),"Storm water balance");
+                require(Math.abs(s.heatErrorJ())<.001 && Math.abs(s.sedimentErrorKg())<1e-8,"Storm heat and sediment");
+                supportLost=s.detached()==3;
+                dryIgnited=s.dry.ignitionSeconds()>0;
+                insideIgnited=s.exposed.ignitionSeconds()>0;
+                stormPeak=s.peakDepth();
+                stormOut=s.drain.discharged();
+                stormSeconds=s.elapsed();
+                assisted=s.drain.network.pumpRate()>0;
+            } else if (l.scene.scene==3) {
+                var water=l.scene.water;
+                require(Math.abs(water.error())<=water.tolerance(),"Coupled water conserved");
+                waterMass=(float)water.totals().basin();
+                flow=water.toBasin();
+                gate=water.open;
+                var t=l.scene.thermal;
+                require(Math.abs(t.energy().errorJ())<.001,"Thermal ledger balances");
+                require(Math.abs(t.waterErrorKg())<1e-6,"Water and ice conserved");
+                dryK=t.dry.timber.kelvin();
+                wetK=t.exposed.timber.kelvin();
+                dryStrength=t.dry.strengthFraction();
+                wetStrength=t.exposed.strengthFraction();
+                iceKg=t.sample.iceKg();
+                smoke=(float)t.dry.upper.smokeKg();
+            }
+            if (l.scene.scene==4 && l.scene.front!=null) {
+                var f=l.scene.front;
+                var sample=f.surface(l.scene.character.position.x,l.scene.character.position.z);
+                var rig=l.scene.windRig;
+                require(rig.cloth.particles.get(0).position.equals(new Vector3f(2,6,4))
+                        && rig.cable.particles.get(0).position.equals(new Vector3f(7,6,3))
+                        && rig.plants.particles.get(0).position.equals(new Vector3f(5,1,10)),"Fixed pins");
+                gust|=rig.cloth.particles.get(44).position.z>4.4f && rig.cable.particles.get(8).position.z>3.2f
+                        && rig.plants.particles.get(6).position.z>10.12f;
+                snowy|=sample.snow()>.6f && sample.ice()==0 && sample.traction()<.8f;
+                frozen|=sample.ice()>.99f && sample.traction()<.3f;
+                thawed=f.tick>=RegionalWeather.TICKS && sample.traction()==1;
+            }
+            if (l.scene.scene==5) {
+                var route=l.scene.route();
+                var truck=route.truck;
+                vehicleX=truck.chassisPoint(0,0,0).x;
+                speed=truck.speed();
+                steer=truck.steering();
+                loaded=truck.loaded;
+                braking=route.braking;
+                ice=truck.surface[0]==dev.jayms.net.Blocks.ICE;
+                if (route.rig!=null) {
+                    trailerIce=route.rig.surface[0]==dev.jayms.net.Blocks.ICE;
+                    hitchGap=route.rig.hitch.anchorError();
+                    liftHeight=route.rig.lift.position();
+                }
+                attached=route.rig!=null && !route.rig.hitch.broken();
+            }
+debris=l.scene.detached;tab=l.scene.scene;tower=l.scene.voxels.sample(12,2,12);broken=(int)l.scene.physics.joints.stream().filter(Constraints.Joint::broken).count();finite=l.scene.cloth.particles.stream().allMatch(p->p.position.isFinite())&&l.scene.soft.particles.stream().allMatch(p->p.position.isFinite())&&l.scene.particles.positions.stream().allMatch(Vector3f::isFinite);
             if(!gpuChecked){try(var compute=new ComputeParticles()){float[] data={0,4,0,1,2,0,0,0,0,5,0,0,0,0,0,0};float[] cpu=data.clone();ComputeParticles.cpu(cpu,.1f,-10);compute.integrate(data,.1f,-10);for(int i=0;i<data.length;i++)require(Math.abs(data[i]-cpu[i])<.00001f,"GPU integration equals CPU at index "+i);gpu=compute.available();gpuChecked=true;}}
             if(capture!=null&&!capture.equals(captured)){capture(l,capture);captured=capture;}});
         input.join();if(failure!=null)throw new AssertionError("Physics native playtest failed",failure);

@@ -21,6 +21,11 @@ public final class LightVolume {
     }
 
     private static final int UNIT = 32, FULL = 15 * UNIT;
+    private static final int LEAF_ID_MASK = 0x00ffffff;
+    private static final int FIELD_BITS = 6;
+    private static final int OFFSET_MASK = (1 << FIELD_BITS) - 1;
+    private static final int Y_SHIFT = FIELD_BITS, Z_SHIFT = 2 * FIELD_BITS, SIDE_SHIFT = 3 * FIELD_BITS;
+
     public final int x, y, z, width, height, length;
     public final byte[] rgba;
 
@@ -96,48 +101,49 @@ public final class LightVolume {
     }
 
     private int[] sampleMaterials(Sampler source) {
-
-        int n = roots.length;
         int[] skyStep = new int[width * length];
         Arrays.fill(skyStep, UNIT);
-        for (int c = 0; c < n; c++) {
-            if ((c & 8191) == 0 && Thread.currentThread().isInterrupted())
+        for (int index = 0; index < roots.length; index++) {
+            if ((index & 8191) == 0 && Thread.currentThread().isInterrupted())
                 throw new java.util.concurrent.CancellationException();
-            int dx = c % width, dy = c / width % height, dz = c / (width * height);
+
+            int dx = index % width, dy = index / width % height, dz = index / (width * height);
             int value = source.value(x + dx, y + dy, z + dz);
-            cell[c] = c;
-            geometry[c] = UNIT << 18;
-            material[c] = value;
-            if (value == -1) {
-                var tree =
-                        Objects.requireNonNull(
-                                source.detail(x + dx, y + dy, z + dz),
-                                "Mixed lighting cell needs voxel geometry");
-                int r = tree.size();
-                if (r != 8 && r != 16 && r != 32)
-                    throw new IllegalArgumentException("Lighting detail resolution");
-                // Even opaque mixed cells retain the fine incoming sky reduction
-                // for other cells in this column, including roofs above the volume.
-                skyStep[dx + width * dz] = Math.min(skyStep[dx + width * dz], UNIT / 2);
-                // In dynamic sky mode a fully opaque stack has no colour bounce.
-                // Keep air gaps, transmitting leaves and emissive materials exact.
-                if (separateSky && opaqueStack(tree, 0, 0, 0, r)) {
-                    material[c] = tree.get(0, r - 1, 0);
-                    continue;
-                }
-                var d = new Detail(r, new SparseVoxelOctree(r));
-                details.put(c, d);
-                if (coarseDetails == null) coarseDetails = new Detail[n];
-                coarseDetails[c] = d;
-                int first = count;
-                expand(tree, d, c, 0, 0, 0, r);
-                int column = dx + width * dz;
-                for (int i = first; i < count; i++)
-                    skyStep[column] = Math.min(skyStep[column], side(i));
-            }
+            cell[index] = index;
+            geometry[index] = packGeometry(0, 0, 0, UNIT);
+            material[index] = value;
+            if (value != -1) continue;
+
+            int column = dx + width * dz;
+            int step = sampleMixedCell(index, source.detail(x + dx, y + dy, z + dz));
+            skyStep[column] = Math.min(skyStep[column], step);
+        }
+        return skyStep;
+    }
+
+    /** Return the finest step needed to sample incoming sky for this cell's column. */
+    private int sampleMixedCell(int index, SparseVoxelOctree tree) {
+        Objects.requireNonNull(tree, "Mixed lighting cell needs voxel geometry");
+        int resolution = tree.size();
+        if (resolution != 8 && resolution != 16 && resolution != 32)
+            throw new IllegalArgumentException("Lighting detail resolution");
+
+        // Even a collapsed cell needs fine sky sampling for roofs above this column.
+        int step = UNIT / 2;
+        if (separateSky && opaqueStack(tree, 0, 0, 0, resolution)) {
+            material[index] = tree.get(0, resolution - 1, 0);
+            return step;
         }
 
-        return skyStep;
+        var detail = new Detail(resolution, new SparseVoxelOctree(resolution));
+        details.put(index, detail);
+        if (coarseDetails == null) coarseDetails = new Detail[roots.length];
+        coarseDetails[index] = detail;
+
+        int firstLeaf = count;
+        expandLeaves(tree, detail, index, 0, 0, 0, resolution);
+        for (int leaf = firstLeaf; leaf < count; leaf++) step = Math.min(step, side(leaf));
+        return step;
     }
 
     private void allocateChannels() {
@@ -155,26 +161,56 @@ public final class LightVolume {
             for (int dx = 0; dx < width; dx++) {
                 if (Thread.currentThread().isInterrupted())
                     throw new java.util.concurrent.CancellationException();
-                // Within a footprint all leaf intersections and attenuation agree.
-                // The old max-per-leaf reduction commutes with monotone attenuation,
-                // including a finer roof above the volume. Stop at the first blocker.
-                int step = skyStep[dx + width * dz];
-                for (int az = 0; az < UNIT; az += step)
-                    for (int ax = 0; ax < UNIT; ax += step) {
-                        int light = incoming(source, x + dx, y + height, z + dz, ax, az, step);
-                        for (int micro = height * UNIT - 1; micro >= 0 && light > 0; ) {
-                            int id = at(dx * UNIT + ax, micro, dz * UNIT + az);
-                            int side = side(id), op = opacity(material[id]);
-                            if (op == 255) light = 0;
-                            else if (op != 0) light = Math.max(0, light - 2 * side);
-                            if (light > sky[id]) {
-                                sky[id] = (short) light;
-                                offer(id);
-                            }
-                            micro -= side;
-                        }
-                    }
+                seedSkyColumn(source, dx, dz, skyStep[dx + width * dz]);
             }
+    }
+
+    private void seedSkyColumn(Sampler source, int dx, int dz, int step) {
+        // Every ray in a footprint crosses the same leaves, so only its brightest
+        // incoming sample needs to travel through the column.
+        for (int az = 0; az < UNIT; az += step) {
+            for (int ax = 0; ax < UNIT; ax += step) {
+                int light = incomingSky(source, x + dx, z + dz, ax, az, step);
+                traceSkyRay(dx * UNIT + ax, dz * UNIT + az, light);
+            }
+        }
+    }
+
+    private int incomingSky(
+            Sampler source, int worldX, int worldZ, int startX, int startZ, int step) {
+        int top = y + height;
+        if (step == UNIT) {
+            float visibility = source.skyVisibility(worldX + .5f, top, worldZ + .5f);
+            return Math.round(FULL * Math.max(0, Math.min(1, visibility)));
+        }
+
+        // A roof above the volume may have openings finer than this footprint.
+        float brightest = 0;
+        for (int u = startX; u < startX + step; u++) {
+            float sampleX = worldX + (u + .5f) / UNIT;
+            for (int v = startZ; v < startZ + step; v++) {
+                float sampleZ = worldZ + (v + .5f) / UNIT;
+                brightest = Math.max(brightest, source.skyVisibility(sampleX, top, sampleZ));
+                if (brightest >= 1) return FULL;
+            }
+        }
+        return Math.round(FULL * brightest);
+    }
+
+    private void traceSkyRay(int microX, int microZ, int light) {
+        for (int microY = height * UNIT - 1; microY >= 0 && light > 0; ) {
+            int leaf = at(microX, microY, microZ);
+            int opacity = opacity(material[leaf]);
+            if (opacity == 255) return;
+
+            int size = side(leaf);
+            if (opacity != 0) light = Math.max(0, light - 2 * size);
+            if (light > sky[leaf]) {
+                sky[leaf] = (short) light;
+                offer(leaf);
+            }
+            microY -= size;
+        }
     }
 
     private void seedLocalLight(float ambient) {
@@ -233,10 +269,16 @@ public final class LightVolume {
                 rgba[i * 4 + 3] = (byte) visibility;
             }
         }
+        packFineLighting(colors);
+    }
+
+    private void packFineLighting(int[] colors) {
         var packed = new ArrayList<Integer>();
-        for (var e : details.entrySet()) {
-            int root = pack(e.getValue(), colors, packed, 0, 0, 0, e.getValue().resolution);
-            roots[e.getKey()] = root >= 0 ? root + 1 : root;
+        for (var entry : details.entrySet()) {
+            Detail detail = entry.getValue();
+            int root = packNode(detail.nodes, colors, packed, 0, 0, 0, detail.resolution);
+            // Zero is reserved for coarse cells. Only root offsets are one-based.
+            roots[entry.getKey()] = root >= 0 ? root + 1 : root;
         }
         // Buffer textures require storage even when there are no refined cells.
         fine =
@@ -259,25 +301,18 @@ public final class LightVolume {
         coarseDetails = null;
     }
 
-    private static int incoming(Sampler source, int x, int y, int z, int ax, int az, int step) {
-        if (step == UNIT)
-            return Math.round(FULL*Math.max(0,Math.min(1,source.skyVisibility(x+.5f,y,z+.5f))));
-        float max = 0;
-        for (int u = ax; u < ax+step; u++)
-            for (int v = az; v < az+step; v++) {
-                max = Math.max(max,source.skyVisibility(x+(u+.5f)/UNIT,y,z+(v+.5f)/UNIT));
-                if (max >= 1) return FULL;
-            }
-        return Math.round(FULL*max);
-    }
-
-    private static boolean opaqueStack(SparseVoxelOctree tree, int x, int y, int z, int s) {
-        int value = tree.uniform(x,y,z,s);
+    // Dynamic sky has no color bounce. Only non-emissive opaque stacks can collapse.
+    private static boolean opaqueStack(SparseVoxelOctree tree, int x, int y, int z, int size) {
+        int value = tree.uniform(x, y, z, size);
         if (value != -1) return opacity(value) == 255 && WorldVoxels.decode(value) != Blocks.LED;
-        int half = s/2;
-        for (int i = 0; i < 8; i++)
-            if (!opaqueStack(tree,x+((i&1)!=0?half:0),y+((i&2)!=0?half:0),
-                    z+((i&4)!=0?half:0),half)) return false;
+
+        int half = size / 2;
+        for (int octant = 0; octant < 8; octant++) {
+            int childX = x + ((octant & 1) != 0 ? half : 0);
+            int childY = y + ((octant & 2) != 0 ? half : 0);
+            int childZ = z + ((octant & 4) != 0 ? half : 0);
+            if (!opaqueStack(tree, childX, childY, childZ, half)) return false;
+        }
         return true;
     }
 
@@ -288,33 +323,46 @@ public final class LightVolume {
         return type == Blocks.AIR ? 0 : type == Blocks.GLASS || type == Blocks.WATER ? 1 : 255;
     }
 
-    private void expand(SparseVoxelOctree tree, Detail d, int c, int a, int b, int z, int s) {
-        int value = tree.uniform(a, b, z, s);
-        if (value == -1) {
-            int h = s / 2;
-            for (int f = 0; f < 8; f++)
-                expand(
-                        tree,
-                        d,
-                        c,
-                        a + ((f & 1) != 0 ? h : 0),
-                        b + ((f & 2) != 0 ? h : 0),
-                        z + ((f & 4) != 0 ? h : 0),
-                        h);
+    private void expandLeaves(
+            SparseVoxelOctree tree, Detail detail, int cellIndex, int x, int y, int z, int size) {
+        int value = tree.uniform(x, y, z, size);
+        if (value != -1) {
+            addLeaf(detail, cellIndex, value, x, y, z, size);
             return;
         }
-        if (count == material.length) {
-            int n = Math.max(count + 1, count + count / 4);
-            material = Arrays.copyOf(material, n);
-            cell = Arrays.copyOf(cell, n);
-            geometry = Arrays.copyOf(geometry, n);
+
+        int half = size / 2;
+        for (int octant = 0; octant < 8; octant++) {
+            int childX = x + ((octant & 1) != 0 ? half : 0);
+            int childY = y + ((octant & 2) != 0 ? half : 0);
+            int childZ = z + ((octant & 4) != 0 ? half : 0);
+            expandLeaves(tree, detail, cellIndex, childX, childY, childZ, half);
         }
-        int id = count++, scale = UNIT / d.resolution;
+    }
+
+    private void addLeaf(
+            Detail detail, int cellIndex, int value, int x, int y, int z, int size) {
+        if (count == material.length) growLeafStorage();
+        int id = count++;
         material[id] = value;
-        cell[id] = c;
-        geometry[id] = a * scale | b * scale << 6 | z * scale << 12 | s * scale << 18;
-        // Keep the lookup sparse too: a half-block of air remains one leaf, not 2,048 IDs.
-        d.nodes.fill(a, b, z, a + s, b + s, z + s, 0xff000000 | id);
+        cell[id] = cellIndex;
+
+        // Geometry uses UNIT per block. The sparse lookup keeps the source tree's resolution.
+        int scale = UNIT / detail.resolution;
+        geometry[id] = packGeometry(x * scale, y * scale, z * scale, size * scale);
+        detail.nodes.fill(x, y, z, x + size, y + size, z + size, 0xff000000 | id);
+    }
+
+    private void growLeafStorage() {
+        int capacity = Math.max(count + 1, count + count / 4);
+        material = Arrays.copyOf(material, capacity);
+        cell = Arrays.copyOf(cell, capacity);
+        geometry = Arrays.copyOf(geometry, capacity);
+    }
+
+    /** Six bits each for the three offsets within the cell and the leaf side length. */
+    private static int packGeometry(int x, int y, int z, int side) {
+        return x | (y << Y_SHIFT) | (z << Z_SHIFT) | (side << SIDE_SHIFT);
     }
 
     private int index(int a, int b, int c) {
@@ -322,21 +370,23 @@ public final class LightVolume {
     }
 
     private int side(int i) {
-        return geometry[i] >>> 18;
+        return geometry[i] >>> SIDE_SHIFT;
     }
 
-    private int at(int a, int b, int c) {
-        if (a < 0
-                || b < 0
-                || c < 0
-                || a >= width * UNIT
-                || b >= height * UNIT
-                || c >= length * UNIT) return -1;
-        int i = index(a / UNIT, b / UNIT, c / UNIT);
-        var d = coarseDetails==null?null:coarseDetails[i];
-        if (d == null) return i;
-        int scale = UNIT / d.resolution;
-        return d.nodes.get((a % UNIT) / scale, (b % UNIT) / scale, (c % UNIT) / scale) & 0xffffff;
+    private int at(int microX, int microY, int microZ) {
+        if (microX < 0 || microY < 0 || microZ < 0
+                || microX >= width * UNIT || microY >= height * UNIT || microZ >= length * UNIT)
+            return -1;
+
+        int cellIndex = index(microX / UNIT, microY / UNIT, microZ / UNIT);
+        Detail detail = coarseDetails == null ? null : coarseDetails[cellIndex];
+        if (detail == null) return cellIndex;
+
+        int scale = UNIT / detail.resolution;
+        int x = (microX % UNIT) / scale;
+        int y = (microY % UNIT) / scale;
+        int z = (microZ % UNIT) / scale;
+        return detail.nodes.get(x, y, z) & LEAF_ID_MASK;
     }
 
     private void offer(int i) {
@@ -347,17 +397,16 @@ public final class LightVolume {
         size++;
     }
 
-    // Low 18 bits store the leaf's three six-bit offsets within its coarse cell.
     private int leafX(int i) {
-        return cell[i] % width * UNIT + (geometry[i] & 63);
+        return cell[i] % width * UNIT + (geometry[i] & OFFSET_MASK);
     }
 
     private int leafY(int i) {
-        return cell[i] / width % height * UNIT + ((geometry[i] >>> 6) & 63);
+        return cell[i] / width % height * UNIT + ((geometry[i] >>> Y_SHIFT) & OFFSET_MASK);
     }
 
     private int leafZ(int i) {
-        return cell[i] / (width * height) * UNIT + ((geometry[i] >>> 12) & 63);
+        return cell[i] / (width * height) * UNIT + ((geometry[i] >>> Z_SHIFT) & OFFSET_MASK);
     }
 
     private enum Axis {
@@ -427,27 +476,34 @@ public final class LightVolume {
         return true;
     }
 
-    private int pack(Detail d, int[] colors, ArrayList<Integer> data, int x, int y, int z, int s) {
-        int node = d.nodes.uniform(x, y, z, s);
-        if (node != -1) return colors[node & 0xffffff];
-        int h = s / 2;
+    /** Return a negative packed color or a zero-based offset into the child buffer. */
+    private static int packNode(
+            SparseVoxelOctree nodes, int[] colors, ArrayList<Integer> packed,
+            int x, int y, int z, int size) {
+        int node = nodes.uniform(x, y, z, size);
+        if (node != -1) return colors[node & LEAF_ID_MASK];
+
+        int half = size / 2;
         int[] children = new int[8];
-        for (int f = 0; f < 8; f++)
-            children[f] =
-                    pack(
-                            d,
-                            colors,
-                            data,
-                            x + ((f & 1) != 0 ? h : 0),
-                            y + ((f & 2) != 0 ? h : 0),
-                            z + ((f & 4) != 0 ? h : 0),
-                            h);
-        boolean same = children[0] < 0;
-        for (int child : children) same &= child == children[0];
-        if (same) return children[0];
-        int root = data.size();
-        for (int child : children) data.add(child);
-        return root;
+        for (int octant = 0; octant < children.length; octant++) {
+            int childX = x + ((octant & 1) != 0 ? half : 0);
+            int childY = y + ((octant & 2) != 0 ? half : 0);
+            int childZ = z + ((octant & 4) != 0 ? half : 0);
+            children[octant] = packNode(nodes, colors, packed, childX, childY, childZ, half);
+        }
+
+        if (shareLeafColor(children)) return children[0];
+        int offset = packed.size();
+        for (int child : children) packed.add(child);
+        return offset;
+    }
+
+    private static boolean shareLeafColor(int[] children) {
+        int first = children[0];
+        if (first >= 0) return false;
+        for (int i = 1; i < children.length; i++)
+            if (children[i] != first) return false;
+        return true;
     }
 
     public float[] sample(int a, int b, int c) {
@@ -455,24 +511,37 @@ public final class LightVolume {
     }
 
     /** Exact same nearest-cell / sparse-leaf lookup as the fragment shader. */
-    public float[] sample(float a,float b,float c){return Arrays.copyOf(sampleLighting(a,b,c),3);}
+    public float[] sample(float x, float y, float z) {
+        return Arrays.copyOf(sampleLighting(x, y, z), 3);
+    }
 
     /** RGB local light plus outdoor visibility, including fractional voxel leaves. */
-    public float[] sampleLighting(float a,float b,float c) {
-        a -= x;
-        b -= y;
-        c -= z;
-        if (a < 0 || b < 0 || c < 0 || a >= width || b >= height || c >= length)
-            return separateSky?new float[4]:new float[] {.24f,.32f,.45f,1};
-        int i = index((int) a, (int) b, (int) c), node = roots[i];
-        if (node == 0)
-            return new float[] {
-                (rgba[i * 4] & 255) / 127f,
-                (rgba[i * 4 + 1] & 255) / 127f,
-                (rgba[i * 4 + 2] & 255) / 127f, ((rgba[i*4+3]&255)-128)/127f
-            };
-        if (node > 0) node--;
-        float fx = a - (int) a, fy = b - (int) b, fz = c - (int) c;
+    public float[] sampleLighting(float worldX, float worldY, float worldZ) {
+        float localX = worldX - x, localY = worldY - y, localZ = worldZ - z;
+        if (localX < 0 || localY < 0 || localZ < 0
+                || localX >= width || localY >= height || localZ >= length)
+            return separateSky ? new float[4] : new float[] {.24f, .32f, .45f, 1};
+
+        int cellX = (int) localX, cellY = (int) localY, cellZ = (int) localZ;
+        int cellIndex = index(cellX, cellY, cellZ);
+        int root = roots[cellIndex];
+        if (root == 0) return sampleUniformCell(cellIndex);
+        return sampleFineCell(root, localX - cellX, localY - cellY, localZ - cellZ);
+    }
+
+    private float[] sampleUniformCell(int cellIndex) {
+        int offset = cellIndex * 4;
+        return new float[] {
+            (rgba[offset] & 255) / 127f,
+            (rgba[offset + 1] & 255) / 127f,
+            (rgba[offset + 2] & 255) / 127f,
+            ((rgba[offset + 3] & 255) - 128) / 127f
+        };
+    }
+
+    private float[] sampleFineCell(int root, float fx, float fy, float fz) {
+        // Positive roots use one-based offsets. Negative values already encode a leaf.
+        int node = root > 0 ? root - 1 : root;
         for (int depth = 0; node >= 0 && depth < 5; depth++) {
             fx *= 2;
             fy *= 2;
@@ -484,7 +553,10 @@ public final class LightVolume {
             node = fine[node + child];
         }
         return new float[] {
-            (node & 255) / 127f, (node >> 8 & 255) / 127f, (node >> 16 & 255) / 127f, ((node>>>24)&127)/127f
+            (node & 255) / 127f,
+            (node >> 8 & 255) / 127f,
+            (node >> 16 & 255) / 127f,
+            (node >>> 24 & 127) / 127f
         };
     }
 }

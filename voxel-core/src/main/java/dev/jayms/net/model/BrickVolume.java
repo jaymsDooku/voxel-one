@@ -58,10 +58,103 @@ public final class BrickVolume {
     // Explicit size model for 64-bit HotSpot with compressed oops and eight-byte alignment.
     private static long array(long bytes) { return (16 + bytes + 7) & ~7L; }
 
+    /** Scene-local, bounded interner. Volumes never retain the pool. Encodings
+     * are deterministic, so exact comparison includes every stored colour bit. */
+    public static final class Pool implements AutoCloseable {
+        private static final int LIMIT=1024, PROBES=32;
+        private static final long MAX_BYTES=4L<<20;
+        private final Leaf[] canonical=new Leaf[LIMIT*2];
+        private final int[] hashes=new int[canonical.length];
+        private final byte[] edges=new byte[canonical.length];
+        private final Leaf[][] groups;
+        private boolean closed;
+        private long hits,collisions,retained,bypasses;
+        private int count,groupCount;
+
+        public Pool() { this(false); }
+        public Pool(boolean group) { groups=group ? new Leaf[LIMIT/4][] : null; }
+
+        public record Stats(int unique,int groups,long hits,long collisions,long bypasses,
+                            long retainedBytes,long indexBytes) {}
+        public synchronized Stats stats() {
+            long index=80+array(4L*canonical.length)+array(4L*hashes.length)+array(edges.length)
+                    +(groups==null ? 0 : array(4L*groups.length));
+            return new Stats(count,groupCount,hits,collisions,bypasses,retained,index);
+        }
+
+        private static boolean same(Leaf a,Leaf b) {
+            if (a instanceof Uniform x && b instanceof Uniform y) return x.value==y.value;
+            if (a instanceof Sparse x && b instanceof Sparse y)
+                return Arrays.equals(x.positions,y.positions) && Arrays.equals(x.values,y.values);
+            if (a instanceof Palette x && b instanceof Palette y)
+                return x.bits==y.bits && Arrays.equals(x.codes,y.codes) && Arrays.equals(x.packed,y.packed);
+            return a instanceof Direct x && b instanceof Direct y && Arrays.equals(x.values,y.values);
+        }
+
+        private synchronized Leaf intern(int edge,int hash,Leaf leaf) {
+            if (closed) return leaf;
+            int first=(hash^(hash>>>16))&(canonical.length-1);
+            for (int probe=0;probe<PROBES;probe++) {
+                int slot=(first+probe)&(canonical.length-1);
+                var other=canonical[slot];
+                if (other==null) {
+                    long bytes=leaf.payload()+leaf.metadata();
+                    if (count==LIMIT || retained+bytes>MAX_BYTES) break;
+                    hashes[slot]=hash;
+                    edges[slot]=(byte)edge;
+                    canonical[slot]=leaf;
+                    count++;
+                    retained+=bytes;
+                    return leaf;
+                }
+                if (hashes[slot]!=hash || edges[slot]!=edge) continue;
+                if (same(other,leaf)) {
+                    hits++;
+                    return other;
+                }
+                collisions++;
+            }
+            bypasses++;
+            return leaf;
+        }
+
+        // Only canonical children can establish equality by identity. A bypass
+        // may miss an opportunity to share, never alias distinct contents.
+        private synchronized Leaf[] group(Leaf[] children) {
+            // After saturation a group could otherwise pin uncharged leaves.
+            if (closed || bypasses!=0) return children;
+            int hash=1;
+            for (Leaf child:children) hash=31*hash+System.identityHashCode(child);
+            next: for (int i=0;i<PROBES;i++) {
+                int slot=(hash+i)&(groups.length-1);
+                Leaf[] prior=groups[slot];
+                if (prior==null) {
+                    if (groupCount<groups.length/2) {
+                        groups[slot]=children;
+                        groupCount++;
+                    }
+                    return children;
+                }
+                for (int j=0;j<8;j++) if (prior[j]!=children[j]) continue next;
+                return prior;
+            }
+            return children;
+        }
+
+        @Override public synchronized void close() {
+            closed=true;
+            Arrays.fill(canonical,null);
+            if (groups!=null) Arrays.fill(groups,null);
+            retained=count=groupCount=0;
+        }
+    }
+
     private final int size, edge, width;
+    private final boolean grouped;
     private final Leaf[][] directory;
 
-    private BrickVolume(int size, int edge, Leaf[][] directory) {
+    private BrickVolume(int size, int edge, Leaf[][] directory,boolean grouped) {
+        this.grouped=grouped;
         this.size = size;
         this.edge = edge;
         width = size / edge;
@@ -69,29 +162,50 @@ public final class BrickVolume {
     }
 
     public static BrickVolume build(int size, int edge, Source source) {
+        return build(size,edge,source,null);
+    }
+
+    public static BrickVolume build(int size,int edge,Source source,Pool pool) {
         if ((edge != 8 && edge != 16) || size < edge || size > 256 || size % edge != 0)
             throw new IllegalArgumentException("Expected an 8 or 16 cell edge dividing a volume up to 256");
         Objects.requireNonNull(source);
         int width = size / edge;
         // At most 32,768 leaves and 4,096 cells per leaf. No global cell offset is needed.
         int count = Math.toIntExact((long) width * width * width);
-        Leaf[][] directory = new Leaf[(count + 63) / 64][];
+        boolean grouped=pool!=null && pool.groups!=null && (width&1)==0;
+        Leaf[][] directory = new Leaf[grouped ? count/8 : (count + 63) / 64][];
         var encoder = new Encoder(edge);
         for (int i = 0; i < count; i++) {
-            if ((i & 63) == 0) directory[i >>> 6] = new Leaf[Math.min(64, count - i)];
+            if (grouped) {
+                if ((i&7)==0) directory[i>>>3]=new Leaf[8];
+            } else if ((i & 63) == 0) directory[i >>> 6] = new Leaf[Math.min(64, count - i)];
             int x0 = i % width * edge, y0 = i / width % width * edge, z0 = i / (width * width) * edge;
+            if (grouped) {
+                int g=i>>>3, n=width/2;
+                x0=(2*(g%n)+(i&1))*edge;
+                y0=(2*(g/n%n)+(i>>1&1))*edge;
+                z0=(2*(g/(n*n))+(i>>2&1))*edge;
+            }
             int k = 0;
             for (int z = z0; z < z0 + edge; z++)
                 for (int y = y0; y < y0 + edge; y++)
                     for (int x = x0; x < x0 + edge; x++) encoder.values[k++] = source.get(x, y, z);
-            directory[i >>> 6][i & 63] = encoder.encode();
+            Leaf leaf=encoder.encode(edge,pool);
+            if (grouped) {
+                directory[i>>>3][i&7]=leaf;
+                if ((i&7)==7) directory[i>>>3]=pool.group(directory[i>>>3]);
+            } else directory[i >>> 6][i & 63] = leaf;
         }
-        return new BrickVolume(size, edge, directory);
+        return new BrickVolume(size, edge, directory,grouped);
     }
 
     private int index(int x, int y, int z) {
         if ((x | y | z) < 0 || x >= size || y >= size || z >= size)
             throw new IndexOutOfBoundsException("Cell outside volume");
+        if (grouped) {
+            int a=x/edge,b=y/edge,c=z/edge,n=width/2;
+            return 8*(a/2+n*(b/2+n*(c/2)))+(a&1)+2*(b&1)+4*(c&1);
+        }
         return x / edge + width * (y / edge + width * (z / edge));
     }
 
@@ -100,7 +214,7 @@ public final class BrickVolume {
         return (x & mask) + edge * ((y & mask) + edge * (z & mask));
     }
 
-    private Leaf leaf(int index) { return directory[index >>> 6][index & 63]; }
+    private Leaf leaf(int index) { return grouped ? directory[index>>>3][index&7] : directory[index >>> 6][index & 63]; }
     public Encoding encoding(int x, int y, int z) { return leaf(index(x,y,z)).encoding(); }
 
     public int get(int x, int y, int z) {
@@ -108,6 +222,10 @@ public final class BrickVolume {
     }
 
     public BrickVolume with(int x, int y, int z, int value) {
+        return with(x,y,z,value,null);
+    }
+
+    public BrickVolume with(int x,int y,int z,int value,Pool pool) {
         int i = index(x,y,z), k = local(x,y,z);
         Leaf old = leaf(i);
         if (old.get(k) == value) return this;
@@ -115,9 +233,26 @@ public final class BrickVolume {
         for (int j = 0; j < encoder.values.length; j++) encoder.values[j] = old.get(j);
         encoder.values[k] = value;
         Leaf[][] copy = directory.clone();
-        copy[i >>> 6] = directory[i >>> 6].clone();
-        copy[i >>> 6][i & 63] = encoder.encode();
-        return new BrickVolume(size, edge, copy);
+        int row=grouped ? i>>>3 : i>>>6;
+        copy[row]=directory[row].clone();
+        copy[row][i&(grouped ? 7 : 63)]=encoder.encode(edge,pool);
+        return new BrickVolume(size, edge, copy,grouped);
+    }
+
+    /** Reachable directory and leaf objects, counting shared identities once. */
+    public Storage retained() {
+        var seen=new java.util.IdentityHashMap<Object,Boolean>();
+        long leaves=0,payload=0,metadata=32+array(4L*directory.length);
+        for (var row:directory) {
+            if (seen.put(row,true)!=null) continue;
+            metadata+=array(4L*row.length);
+            for (var leaf:row) if (seen.put(leaf,true)==null) {
+                leaves++;
+                payload+=leaf.payload();
+                metadata+=leaf.metadata();
+            }
+        }
+        return new Storage(leaves,payload,metadata);
     }
 
     public Storage storage() {
@@ -142,6 +277,11 @@ public final class BrickVolume {
         Encoder(int edge) {
             values = new int[edge * edge * edge];
             indices = new byte[values.length];
+        }
+
+        Leaf encode(int edge,Pool pool) {
+            Leaf leaf=encode();
+            return pool==null ? leaf : pool.intern(edge,31*edge+Arrays.hashCode(values),leaf);
         }
 
         Leaf encode() {

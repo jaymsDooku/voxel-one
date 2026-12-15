@@ -100,13 +100,18 @@ public class Chunk implements AutoCloseable {
     private DetailMesh detail = DetailMesh.EMPTY;
     public float waterHeight() { return detail.waterHeight(); }
     public List<Mesh> meshPages() { return detail.pages(); }
-    public boolean coarseMesh() { return detail.coarse(); }
+    public boolean opaqueDetail() {
+        return !dirty && !detail.coarse() && detail.opaque() && detail.quads() > 0 && getMesh() != null;
+    }
+    public BrickTexture brickTexture() { return detail.bricks(); }
+    public boolean coarseMesh() { return detail.coarse() && detail.bricks() == null; }
     private World world;
     private ChunkPos position;
 
     public void attach(World world, ChunkPos position) {
         failure = null;
         this.world = world;
+        if (edits!=null) edits.attach(world==null ? null : world.bricks);
         this.position = position;
         notifiedGeometryVersion=Long.MIN_VALUE;
     }
@@ -231,7 +236,7 @@ public class Chunk implements AutoCloseable {
                 fz + side,
                 dev.jayms.net.WorldVoxels.encode(edit));
         boolean nowFractional=getBlock(x,y,z)==dev.jayms.net.Blocks.PARTIAL;
-        if (nowFractional && edits == null) edits = new EditedBlocks();
+        if (nowFractional && edits == null) edits = new EditedBlocks(world==null ? null : world.bricks);
         if (edits != null) edits.changed(index(x,y,z), nowFractional);
         if(wasFractional!=nowFractional)fractionalCells+=nowFractional?1:-1;
         if (edit.depth() == 0) models.remove(index(x, y, z));

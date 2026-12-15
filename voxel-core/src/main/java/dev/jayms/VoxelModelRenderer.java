@@ -15,6 +15,12 @@ public final class VoxelModelRenderer implements AutoCloseable {
     private static final int INSTANCE_BATCH = 4096;
     private final Map<Integer, ModelMesh> meshes = new LinkedHashMap<>(16, .75f, true);
     private long cachedBytes;
+    private final boolean cosmetic32=Boolean.getBoolean("voxel.cosmetic32");
+
+    public long geometryBytes(int type) {
+        var model=meshes.get(type);
+        return model==null ? 0 : model.bytes();
+    }
 
     public VoxelModelRenderer(ModelLibrary library) {
         this.library = library;
@@ -28,7 +34,15 @@ public final class VoxelModelRenderer implements AutoCloseable {
         var cached = meshes.get(type);
         if (cached != null) return cached;
         try {
-            var next = mesh(library.get(type).definition());
+            var base=library.get(type).definition();
+            var selected=CosmeticFacade.select(base,cosmetic32,java.lang.Math.min(CACHE_BYTES,1L<<20));
+            ModelMesh next;
+            try {
+                next=mesh(selected);
+            } catch (IOException failed) {
+                if (selected==base) throw failed;
+                next=mesh(base);
+            }
             var oldest = meshes.values().iterator();
             while (cachedBytes + next.bytes() > CACHE_BYTES) {
                 var victim = oldest.next();

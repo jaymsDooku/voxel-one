@@ -15,6 +15,13 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     private final DataOutputStream out;
     public final int id;
     public final int serverProtocol, sessionLimit;
+    private final boolean roadRepair, bridgeCapable;
+    private volatile boolean subscribed;
+    private boolean bridgeReady;
+    private long sequence;
+    private final BridgePresentation presentation = new BridgePresentation();
+    private BridgeWire.Result bridgeResult;
+    private BrickEdits.Cursor bricks;
     public final String username;
     public final Protocol.Pose spawn;
     public final long seed;
@@ -68,6 +75,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         in = connection.in();
         out = connection.out();
         serverProtocol = connection.version();
+        roadRepair = connection.roadRepair();
+        bridgeCapable = connection.bridgeCapable();
         try {
             sessionLimit = SessionProfile.readCapacity(in, serverProtocol);
             id = in.readInt();
@@ -83,15 +92,21 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             models = ModelLibrary.read(in);
             inventory = Inventory.read(in,serverProtocol>=29);
             health = in.readUnsignedByte();
-            int count = in.readInt();
-            if (count < 0 || count > 2000000) throw new IOException("Invalid world snapshot");
-            for (int i = 0; i < count; i++) {
-                var e = Protocol.Edit.read(in);
-                if (!e.validFor(generatorVersion) || !models.has(e.type()))
-                    throw new IOException("Invalid snapshot block");
-                initialEdits.add(e);
+            if (serverProtocol == SessionProfile.BRICKS.version) {
+                var baseline = BrickEdits.read(in, generatorVersion, models, true);
+                bricks = new BrickEdits.Cursor(baseline);
+                initialEdits.addAll(baseline.edits());
+            } else {
+                int count = in.readInt();
+                if (count < 0 || count > 2000000) throw new IOException("Invalid world snapshot");
+                for (int i = 0; i < count; i++) {
+                    var e = Protocol.Edit.read(in);
+                    if (!e.validFor(generatorVersion) || !models.has(e.type()))
+                        throw new IOException("Invalid snapshot block");
+                    initialEdits.add(e);
+                }
             }
-            count = in.readInt();
+            int count = in.readInt();
             if (count < 0 || count >= sessionLimit) throw new IOException("Invalid player snapshot");
             for (int i = 0; i < count; i++) {
                 var p = Protocol.Pose.read(in);
@@ -139,7 +154,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     }
 
     private record Connection(
-            Socket socket, DataInputStream in, DataOutputStream out, int version) {}
+            Socket socket, DataInputStream in, DataOutputStream out, int version, boolean roadRepair, boolean bridgeCapable) {}
 
     private static Connection authenticate(
             String host, int port, String username, char[] password, boolean register,
@@ -164,7 +179,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 // Reconnect because old servers close on mismatch.
                 if (requested == Protocol.VERSION && version >= Protocol.CITY_BASE_VERSION
                         && (version <= Protocol.SPECIAL_BUILDINGS_VERSION || version == 22 || version == 29
-                                || version == SessionProfile.STAGING.version)) {
+                                || version == SessionProfile.STAGING.version || version == SessionProfile.BRICKS.version)) {
                     if (in.readBoolean()) throw new IOException("Unexpected protocol acceptance");
                     Protocol.readText(in, 256);
                     socket.close();
@@ -180,7 +195,9 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 boolean success = in.readBoolean();
                 String message = Protocol.readText(in, 256);
                 if (!success) throw new AuthenticationException(message);
-                return new Connection(socket, in, out, version);
+                return new Connection(socket, in, out, version,
+                        version >= 30 && message.equals(SessionProfile.roadRepairWelcome(username)),
+                        version >= 30 && message.equals(SessionProfile.bridgeWelcome(username)));
             } catch (IOException e) {
                 socket.close();
                 throw e;
@@ -269,6 +286,10 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             notice = "Coastal ports require a server update.";
             return false;
         }
+        if (!roadRepair && command.kind() == CityCommand.REPAIR_ROAD) {
+            notice = "Road repairs require a server update.";
+            return false;
+        }
         if (serverProtocol < 24 && (command.kind()==CityCommand.EDIT_ROAD || command.kind()==CityCommand.DELETE_ROAD)) {
             notice = "Road section actions require a server update.";
             return false;
@@ -317,11 +338,42 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     private void read() {
         // Track wire order independently of game-thread polling and its queued READY reset.
         var roster = new HashSet<>(players.keySet());
+        // Model definitions may be queued for the game thread when a dependent delta arrives.
+        var wireModels = models.copy();
+        long body = 0, bodyTick = -1;
+        int fall = 0;
+        boolean ready = false;
+        float lastOffset = 0;
         try {
             while (connected) {
                 int type = in.readUnsignedByte();
                 Runnable event;
-                if(type==Protocol.HISTORY_REPLY) {
+                if (bridgeCapable && type >= Protocol.BRIDGE_RESULT && type <= Protocol.BRIDGE_REMOVE) {
+                    var message = BridgeWire.read(type,in,generatorVersion);
+                    if (!subscribed || (message instanceof BridgeWire.Ready) == ready)
+                        throw new IOException("Invalid bridge subscription order");
+                    ready = true;
+                    if (!(message instanceof BridgeWire.Result)) {
+                        if (message.tick() < bodyTick || message instanceof BridgeWire.Delta
+                                && message.tick()==bodyTick) continue;
+                        bodyTick = message.tick();
+                    }
+                    if (message instanceof BridgeWire.Snapshot state) {
+                        if (body != 0) throw new IOException("Unexpected bridge baseline");
+                        lastOffset = state.displacement();
+                        body = state.deck().lastId();
+                        fall = state.deck().fall();
+                    } else if (message instanceof BridgeWire.Delta delta) {
+                        if (body != delta.body() || delta.displacement() < -fall || delta.displacement() > lastOffset)
+                            throw new IOException("Invalid bridge update");
+                        lastOffset = delta.displacement();
+                    } else if (message instanceof BridgeWire.Remove removal) {
+                        if (body != removal.body()) throw new IOException("Invalid bridge removal");
+                        body = 0;
+                    }
+                    long received = System.nanoTime();
+                    event = () -> acceptBridge(message,received);
+                } else if(type==Protocol.HISTORY_REPLY) {
                     long request=in.readLong();boolean accepted=in.readBoolean();
                     var reply=accepted?HistoryWire.read(in):null;
                     String failure=accepted?"":Protocol.readText(in,512);
@@ -330,13 +382,17 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     var state = CityFrame.read(in, serverProtocol < 16 ? 6 : serverProtocol < 19 ? 8 : serverProtocol < 20 ? 9 : serverProtocol < 21 ? 10 : serverProtocol < 22 ? 11 : serverProtocol < 24 ? 12 : serverProtocol < 25 ? 13 : serverProtocol < 26 ? 14 : serverProtocol < 27 ? 15 : serverProtocol < 28 ? 16 : 17);
                     long time = System.nanoTime();
                     event = () -> acceptCity(state, time);
+                } else if (type == Protocol.CITY_WORLD && bricks != null) {
+                    var delta = BrickEdits.read(in, generatorVersion, wireModels, false);
+                    if (!bricks.advance(delta)) continue;
+                    event = () -> pendingEdits.addAll(delta.edits());
                 } else if (type == Protocol.CITY_WORLD) {
                     int n = in.readInt();
                     if (n < 0 || n > 8192) throw new IOException("Invalid city edit batch");
                     var batch = new ArrayList<Protocol.Edit>();
                     for (int i = 0; i < n; i++) {
                         var edit = Protocol.Edit.read(in);
-                        if (!edit.validFor(generatorVersion) || !models.has(edit.type()))
+                        if (!edit.validFor(generatorVersion) || !wireModels.has(edit.type()))
                             throw new IOException("Invalid city edit");
                         batch.add(edit);
                     }
@@ -368,6 +424,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                         throw new IOException("Invalid live player roster");
                     event = () -> join(p, name);
                 } else if (type == Protocol.BLOCK) {
+                    if (bricks != null) throw new IOException("Unversioned brick change");
                     var e = Protocol.Edit.read(in);
                     event = () -> pendingEdits.add(e);
                 } else if (type == Protocol.EDIT_RESULT) {
@@ -405,6 +462,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     event = () -> respawn = p;
                 } else if (type == Protocol.MODEL_DEFINE) {
                     var model = ModelLibrary.Entry.read(in);
+                    wireModels.accept(model);
                     event =
                             () -> {
                                 try {
@@ -461,6 +519,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         Runnable event;
         while ((event = events.poll()) != null) event.run();
         if (!connected) {
+            presentation.clear();
             java.util.function.Consumer<String> completion;
             while ((completion = cityResults.poll()) != null) completion.accept("Disconnected: road placement not confirmed");
         }
@@ -485,6 +544,48 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         return connected
                 ? username + " | " + (players.size() + 1) + " players"
                 : error == null ? "Disconnected" : error;
+    }
+
+    public boolean subscribeBridges() {
+        if (!bridgeCapable || city.config().city()) return false;
+        if (!subscribed) {
+            subscribed = true;
+            if (!send(() -> { out.writeByte(Protocol.BRIDGE_SUBSCRIBE); out.flush(); })) subscribed = false;
+        }
+        return subscribed;
+    }
+
+    public BridgeWire.Snapshot bridge() { return connected ? presentation.authoritative() : null; }
+    public BridgeWire.Snapshot displayedBridge(long now) { return connected ? presentation.display(now) : null; }
+    public BridgeWire.Result bridgeResult() { return bridgeResult; }
+    public boolean bridgeReady() { return connected && bridgeReady; }
+
+    public boolean loadBridge(Protocol.Pose pose, int x, int y, int z) {
+        if (!bridgeReady() || sequence == Long.MAX_VALUE) {
+            notice = bridgeCapable ? "Bridge service unavailable" : "Bridge loads require a server update";
+            return false;
+        }
+        if (!presentation.requested(sequence+1)) {
+            notice = "Wait for pending bridge requests";
+            return false;
+        }
+        move(pose);
+        return requestBridge(new BridgeWire.Load(++sequence,x,y,z));
+    }
+
+    boolean requestBridge(BridgeWire.Load load) {
+        return bridgeReady() && send(() -> { load.write(out); out.flush(); });
+    }
+
+    private void acceptBridge(BridgeWire.Message message, long received) {
+        presentation.accept(message,received);
+        if (message instanceof BridgeWire.Ready ready) {
+            bridgeReady = true;
+            sequence = ready.lastSequence();
+        } else if (message instanceof BridgeWire.Result result) {
+            bridgeResult = result;
+            notice = result.message();
+        }
     }
 
     public void move(Protocol.Pose p) {
