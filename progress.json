@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T08:46:28+00:00",
+  "updatedAt": "2026-12-15T08:47:58+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6899,6 +6899,15 @@
       "status": "in_progress",
       "note": "Planning and testing in isolated feature worktree after PR #302 merged.",
       "updatedAt": "2026-12-15T08:46:28+00:00"
+    },
+    {
+      "id": "frame-time",
+      "title": "Frame times in dense voxel scenes",
+      "description": "Rebaseline the district on current master. Require matched frame timings, unchanged detail and independent review in every story. Physical GPU qualification remains separate.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Rebaseline the district on current master. Require matched frame timings, unchanged detail and independent review in every story. Physical GPU qualification remains separate.",
+      "updatedAt": "2026-12-15T08:47:58+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
