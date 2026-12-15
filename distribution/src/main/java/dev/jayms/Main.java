@@ -240,6 +240,11 @@ public class Main {
         notice = "Spawned " + cheatVehicleName() + (cheatVehicle < roads ? "; approach cab and press " + Controls.keyName(controls.code(JEEP)) : "; static asset");
     }
 
+    private RenderDebug renderDebug = RenderDebug.OFF;
+    private long debugRefresh;
+    private double frameMillis;
+    private String[] debugLines;
+    private DistantTerrainRenderer.Stats terrainStats;
     private int fps = -1, fpsFrames;
     private double fpsElapsed;
 
@@ -891,6 +896,11 @@ public class Main {
             if(code==GLFW_KEY_ESCAPE||controls.matches(INVENTORY,code)) { inventoryHud.close(); setCaptured(!isometric); }
             return;
         }
+        if (controls.matches(RENDER_DEBUG, code)) {
+            renderDebug = renderDebug.next();
+            debugLines = null;
+            return;
+        }
         if(controls.matches(DROP_ITEM,code)&&captured) {
             if(network==null) notice=local.drop(inventoryHud.selected,player.pose(0));
             else network.drop(inventoryHud.selected,player.pose(network.id));
@@ -1084,6 +1094,7 @@ public class Main {
             double now = glfwGetTime();
             double frameElapsed = now - previous;
             float dt = (float) frameElapsed;
+            frameMillis = frameElapsed * 1000;
             fpsElapsed += frameElapsed;
             if (fpsElapsed >= .5) {
                 fps = (int) Math.round(fpsFrames / fpsElapsed);
@@ -1310,6 +1321,7 @@ public class Main {
                 isometric,
                 shader);
         var detailed=distant.detailMask(world,location.x,location.z,detailBlocks);
+        distant.debug(debugVisible() ? renderDebug : RenderDebug.OFF);
         rendering.distant(distant, frustum, detailed, shader);
         var density = AlpineScenery.Density.valueOf(graphics.transaction.effective().get(GraphicsProfile.Key.SCENERY));
         for (var entry : world.getLoadedChunks().entrySet()) {
@@ -1635,8 +1647,64 @@ public class Main {
         menu.render(overlay, framebufferWidth, framebufferHeight);
         lightColors.render(overlay, framebufferWidth, framebufferHeight);
         renderFps();
-        if(graphics.transaction.effective().on(GraphicsProfile.Key.DIAGNOSTICS)&&!menu.open){int y=52;for(String line:graphicsDiagnostics()){overlay.text(line,12,y,1.25f);y+=18;}}
+        if (debugVisible()) renderDebugPanel();
+        else if(graphics.transaction.effective().on(GraphicsProfile.Key.DIAGNOSTICS)&&!menu.open){int y=52;for(String line:graphicsDiagnostics()){overlay.text(line,12,y,1.25f);y+=18;}}
         overlay.end();
+    }
+
+    private boolean debugVisible() {
+        return renderDebug != RenderDebug.OFF && !menu.open && !inventoryHud.open && !lightColors.open
+                && !buildingInfo.open && !editor.open && !engineEditor.open && !mayorDashboard.open;
+    }
+
+    private void renderDebugPanel() {
+        long now = System.nanoTime();
+        if (debugLines == null || now - debugRefresh >= 250_000_000L) {
+            debugRefresh = now;
+            terrainStats = distant.stats();
+            var t = terrainStats;
+            debugLines = new String[] {
+                Controls.keyName(controls.code(RENDER_DEBUG)) + "   RENDER  /  "
+                        + (renderDebug == RenderDebug.LOD ? "LOD COLOURS" : "STATISTICS"),
+                String.format(Locale.ROOT, "Frame %.2f ms  |  CPU render %.2f ms  |  GPU %s",
+                        frameMillis, renderNanos / 1e6, duration(rendering.gpuMillis())),
+                "Draws " + Mesh.drawCalls() + "  |  Triangles " + Mesh.triangles(),
+                "Chunks " + world.getLoadedChunks().size() + "  |  Visible " + rendering.visibleChunks
+                        + "  |  Occluded " + rendering.occludedChunks,
+                "Mesh jobs " + detailedMeshes.queued() + "  |  Waiting " + detailedMeshes.waiting()
+                        + "  |  Oldest " + detailedMeshes.oldestMillis() + " ms",
+                String.format(Locale.ROOT, "Detail upload %.2f ms  /  %d KiB",
+                        detailedMeshes.uploadNanos / 1e6, detailedMeshes.uploadBytes / 1024),
+                "DISTANT TERRAIN  /  Wanted " + t.wanted(),
+                String.format(Locale.ROOT, "Resident %d / %d  |  %.2f / %d MiB",
+                        t.resident(), DistantTerrainRenderer.MAX_TILES, t.bytes() / 1048576.,
+                        DistantTerrainRenderer.MAX_BYTES / 1048576),
+                "Pending " + t.pending() + " / " + DistantTerrainRenderer.MAX_PENDING
+                        + "  |  Capacity rejected " + t.capacityRejected(),
+                String.format(Locale.ROOT, "Last build %.2f ms  |  Upload %.2f ms / %d KiB",
+                        t.lastBuildNanos() / 1e6, t.uploadNanos() / 1e6, t.uploadBytes() / 1024),
+                "Selected " + t.selected() + "  |  Submitted " + t.submitted()
+                        + "  |  Fade parents +" + t.parentDraws(),
+                "SUBMITTED BY STEP  /  Near chunks use normal shading"
+            };
+        }
+        float scale = Math.min(1.45f, Math.min(framebufferWidth / 500f, framebufferHeight / 340f));
+        float width = 310 * scale;
+        for (String line : debugLines) width = Math.max(width, overlay.textWidth(line, scale));
+        float x = framebufferWidth - width - 24, y = 76;
+        overlay.rectangle(x - 10, y - 10, width + 20, (debugLines.length + 4) * 13 * scale + 16,
+                .015f, .035f, .065f, .91f);
+        for (String line : debugLines) {
+            overlay.text(line, x, y, scale);
+            y += 13 * scale;
+        }
+        for (int i = 0; i < RenderDebug.PALETTE.size(); i++) {
+            var c = RenderDebug.PALETTE.get(i);
+            float left = x + (i % 2) * width / 2, top = y + (i / 2) * 13 * scale;
+            overlay.rectangle(left, top, 8 * scale, 8 * scale, c.r(), c.g(), c.b(), 1);
+            overlay.text((1 << i) + "  " + c.name() + "  " + terrainStats.lodDraws().get(i),
+                    left + 12 * scale, top, scale);
+        }
     }
 
     private static String duration(float value){return Float.isFinite(value)?String.format(java.util.Locale.ROOT,"%.2f ms",value):"unavailable";}

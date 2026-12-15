@@ -270,6 +270,7 @@ Bindings and sensitivity persist in `~/.voxel-one/controls.properties` (on Windo
 | H | Dismount horse |
 | 1–9 / mouse wheel | Select a hotbar slot |
 | E | Open/close inventory |
+| F3 | Cycle render statistics, statistics with distant terrain coloured by LOD, and off. Detailed chunks keep their usual materials. |
 | F5 | Cycle first-person → third-person behind → front view → first-person |
 | F6 | Toggle isometric sky overview |
 | F7 | Open/close voxel model editor |

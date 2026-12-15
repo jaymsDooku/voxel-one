@@ -10,8 +10,31 @@ import java.util.concurrent.*;
 
 /** CPU generation stays on one worker; GL uploads and disposal stay on the render thread. */
 public final class DistantTerrainRenderer implements AutoCloseable {
+    public static final int MAX_TILES = 4096, MAX_PENDING = 8;
+    public static final long MAX_BYTES = 128L * 1024 * 1024;
+    private RenderDebug debug = RenderDebug.OFF;
+    private volatile long lastBuildNanos;
+    private long uploadNanos, uploadBytes;
+    private int parentDraws;
+    private final int[] lodDraws = new int[RenderDebug.PALETTE.size()];
+
+    public void debug(RenderDebug mode) {
+        debug = mode;
+    }
+
+    public record Stats(int wanted, int resident, long bytes, int pending, int capacityRejected,
+                        int selected, int submitted, int parentDraws, List<Integer> lodDraws,
+                        long lastBuildNanos, long uploadNanos, long uploadBytes) {}
+
+    /** Snapshot on the render thread. Submitted and step counts exclude transition parents. */
+    public Stats stats() {
+        return new Stats(wanted.size(), meshes.size(), meshBytes, pending.size(), capacityRejected.size(),
+                selectedCache.size(), rendered - parentDraws, parentDraws,
+                Arrays.stream(lodDraws).boxed().toList(), lastBuildNanos, uploadNanos, uploadBytes);
+    }
+
     private final ThreadPoolExecutor worker =
-            new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(8),
+            new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(MAX_PENDING),
                     r -> {
                         Thread thread = new Thread(r, "distant-terrain");
                         thread.setDaemon(true);
@@ -108,7 +131,8 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             mesher = new DistantTerrainMesher(terrain, edits.values());
             revision = world.editsVersion();capacityRejected.clear();
         }
-        int uploads = 0;long deadline=System.nanoTime()+1_500_000L,uploadedBytes=0;
+        uploadNanos = 0;
+        long deadline=System.nanoTime()+1_500_000L,uploadedBytes=0;
         var it = pending.entrySet().iterator();
         while (it.hasNext() && System.nanoTime()<deadline && uploadedBytes<2*1024*1024) {
             var entry = it.next();
@@ -117,13 +141,15 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 var ready = entry.getValue().get();
                 MeshData data = ready.data();
                 long bytes = DetailedMeshScheduler.bytes(data);
-                if (meshBytes+bytes <= 128L*1024*1024 && meshes.size() < 4096) {
-                    meshes.put(entry.getKey(),new Mesh(data));
+                if (meshBytes + bytes <= MAX_BYTES && meshes.size() < MAX_TILES) {
+                    long start = System.nanoTime();
+                    meshes.put(entry.getKey(), new Mesh(data));
+                    uploadNanos += System.nanoTime() - start;
                     if (Terrain.detailedVersion(terrain.version)) ranges.put(entry.getKey(),ready.ranges());
                     meshBytes += bytes;
                     meshGeneration++;
                     uploadedBytes += bytes;
-                    transitionStart.put(entry.getKey(),(float)org.lwjgl.glfw.GLFW.glfwGetTime());
+                    transitionStart.put(entry.getKey(), (float) org.lwjgl.glfw.GLFW.glfwGetTime());
                 } else capacityRejected.add(entry.getKey());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -132,14 +158,19 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 throw new IllegalStateException("Terrain generation failed", e.getCause());
             }
             it.remove();
-            uploads++;
         }
+        uploadBytes = uploadedBytes;
         for (var tile : order) {
-            if (pending.size() >= 8||meshes.size()>=4096||meshBytes>=128L*1024*1024) break;
+            if (pending.size() >= MAX_PENDING||meshes.size()>=MAX_TILES||meshBytes>=MAX_BYTES) break;
             if (!meshes.containsKey(tile) && !pending.containsKey(tile) && !capacityRejected.contains(tile)) {
                 var snapshot = mesher;
                 worker.purge();
-                pending.put(tile, worker.submit(() -> snapshot.prepare(tile)));
+                pending.put(tile, worker.submit(() -> {
+                    long start = System.nanoTime();
+                    var result = snapshot.prepare(tile);
+                    lastBuildNanos = System.nanoTime() - start;
+                    return result;
+                }));
             }
         }
     }
@@ -259,7 +290,8 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         shader.setInt("uDistantTerrain", 1);
         shader.setInt("uVertexColor", 1);
         shader.setInt("uInstanced", 0);
-        rendered = 0;
+        rendered = parentDraws = 0;
+        Arrays.fill(lodDraws, 0);
         selectTiles();
         java.util.Set<DistantTerrainPlan.Tile> selected=selectedSet;fadingParents.clear();
         float now=(float)org.lwjgl.glfw.GLFW.glfwGetTime();
@@ -291,9 +323,17 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             int parentSize=tile.size()*2;var parent=new DistantTerrainPlan.Tile(Math.floorDiv(tile.x(),parentSize)*parentSize,Math.floorDiv(tile.z(),parentSize)*parentSize,parentSize);
             float childFade=fadingParents.getOrDefault(parent,1f);
             shader.setFloat("uLodFade",fade==null?childFade:fade);shader.setInt("uLodParent",fade==null?0:1);
+            int level = Integer.numberOfTrailingZeros(tile.step());
+            if (fade == null) lodDraws[level]++;
+            else parentDraws++;
+            if (debug == RenderDebug.LOD) {
+                var colour = RenderDebug.PALETTE.get(level);
+                shader.setVector3("uDebugTint", colour.r(), colour.g(), colour.b());
+            }
             meshes.get(tile).renderPrefix(count);
             rendered++;
         }
+        if (debug == RenderDebug.LOD) shader.setVector3("uDebugTint", 0, 0, 0);
         shader.setInt("uDistantTerrain", 0);
         shader.setFloat("uLodFade",1);shader.setInt("uLodParent",0);
     }

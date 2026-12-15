@@ -49,7 +49,8 @@ public final class Controls {
         CHEAT_MISSILE("Cheats: drop city missile at view centre", GLFW_KEY_DELETE),
         CHEAT_MONEY("Cheats: add $10,000 to city budget", GLFW_KEY_INSERT),
         ENGINE_EDITOR("Game engine workspace", GLFW_KEY_F11),
-        DROP_ITEM("Drop one held item", GLFW_KEY_Q);
+        DROP_ITEM("Drop one held item", GLFW_KEY_Q),
+        RENDER_DEBUG("Render statistics and LOD colours", GLFW_KEY_F3);
         public final String label;
         public final int defaultCode;
 
@@ -74,7 +75,10 @@ public final class Controls {
             EnumMap<Action, Integer> loaded = new EnumMap<>(Action.class);
             Set<Integer> used = new HashSet<>();
             boolean validFile = true;
-            for (Action a : Action.values()) {
+            // Reserve saved bindings first so a missing action cannot take a later binding.
+            var actions = Action.values();
+            Arrays.sort(actions, Comparator.comparing(a -> !p.containsKey(a.name())));
+            for (Action a : actions) {
                 try {
                     int preferred = a.defaultCode;
                     if (!p.containsKey(a.name()) && used.contains(preferred)) {
