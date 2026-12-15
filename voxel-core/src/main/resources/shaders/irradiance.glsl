@@ -8,6 +8,14 @@ uniform isamplerBuffer uFineLight;
 uniform int uSkyColumns,uSkyOffset,uRootBuffer,uFineOffset;
 int skyInt(int index){
     ivec3 size=textureSize(uFineRoots,0);
+#ifdef COARSE_LIGHT
+    // The common sky atlas has 96 words per row and 128 rows per layer.
+    // Indices already include the optional volume prefix and are nonnegative.
+    if(size.x==96&&size.y==128){
+        uint n=uint(index),row=n/96u;
+        return texelFetch(uFineRoots,ivec3(n%96u,row&127u,row>>7u),0).r;
+    }
+#endif
     return texelFetch(uFineRoots,ivec3(index%size.x,(index/size.x)%size.y,index/(size.x*size.y)),0).r;
 }
 uniform int uSkyIndexOrigin,uSkyIndexSpan,uSkyIndexOffset;
@@ -47,9 +55,17 @@ vec4 irradiance(vec3 point){
     vec3 local=point-uVolumeOrigin;
     if(uHasIrradiance==0||any(lessThan(local,vec3(0)))||any(greaterThanEqual(local,uVolumeSize)))return uPlanetLighting==1?vec4(vec3(0),worldSkyVisibility(point)):vec4(vec3(.24,.32,.45)*uAmbient,1.);
     ivec3 cell=ivec3(floor(local));
+#ifdef COARSE_LIGHT
+    // For a coarse cell the RGBA texel contains the entire answer. Refined cells
+    // have zero alpha, so only those need the atlas or buffer prefix lookup.
+    vec4 c=texelFetch(uIrradiance,cell,0);
+    if(c.a>=.5)return vec4(c.rgb*(255./127.),(c.a*255.-128.)/127.);
+#endif
     // Mode2 has no refined cells; do not fetch an untransferred root table.
     int node=uRootBuffer==2?0:uRootBuffer==1?texelFetch(uFineLight,cell.x+int(uVolumeSize.x)*(cell.y+int(uVolumeSize.y)*cell.z)).r:texelFetch(uFineRoots,cell,0).r;
+#ifndef COARSE_LIGHT
     if(node==0){vec4 c=texelFetch(uIrradiance,cell,0);return vec4(c.rgb*(255./127.),(c.a*255.-128.)/127.);}
+#endif
     if(node>0)node--;
     vec3 p=fract(local);
     for(int depth=0;depth<5&&node>=0;depth++){

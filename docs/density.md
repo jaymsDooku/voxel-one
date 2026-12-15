@@ -467,3 +467,13 @@ The default scalar loop uses the base radiance texture's alpha to identify block
 Both paths visit the same cells with the same emitter exclusion, boundary checks, tie tolerance and 64-step limit. The independent `voxel.skipZeroLight` setting still controls whether a ray is necessary. The earlier vector stepping experiment passed visual checks but increased median frame p95 in paired Mesa software runs at both 360p and 1080p, so it was removed.
 
 Run `java -cp "$JAR" deploy/RenderingLedShadowSmoke.java /tmp/led-check.txt` from the project root. Each pixel in a row of 64 records the cell at one iteration and the final visibility. The test compares both paths for fixed and moving lights, blockers, grazing angles, ties and volume exits. `deploy/LightingParitySmoke.java` compares the full shading paths on the same HDR target. Repeat both on capped GL 3.3 and modern GL. Use separate district runs for timing because the tests use synchronous readbacks.
+
+### Aerial and surface lighting lookups
+
+The voxel shader reads the irradiance texel first. Ordinary cells already store the full result there, with sky visibility encoded in alpha values 128 through 255. A refined cell now has zero alpha in that texel. Its visibility and colour still come from the exact fine tree, including when the tree collapses to a single packed leaf. Only refined cells need a second lookup for the root. This reuses the existing texture and upload layout.
+
+Beyond the volume, the same shader uses constant integer arithmetic to locate sky words when the bound atlas has 96 columns and 128 rows per layer. Given a nonnegative index including any prefix, divide by 96 to find the row. Its low seven bits select the row within the layer and the remaining bits select the layer. Other atlas sizes use the original layout calculation. The sky directory, sparse search and visibility tests are unchanged.
+
+Both changes apply to the surface and all eight aerial samples. Positions, extinction, shadows, multiple scattering and the atmosphere shell are unchanged. Use `-Dvoxel.coarseLight=false` to compile the original root-first lookup and dynamic atlas addressing for comparison.
+
+Run `java -cp "$JAR" deploy/LightingParitySmoke.java` for same-frame HDR and depth checks. For a direct comparison of both lookups with CPU lighting across the atlas, buffer prefix and uniform paths, compile `javac -cp "$JAR" -d target/ft-tests deploy/StreamingUploadSmoke.java` and run `java -cp "target/ft-tests:$JAR" dev.jayms.render.StreamingUploadSmoke /tmp/lighting-check`. Repeat on modern GL and capped GL 3.3. Time the district replay separately from these synchronous checks.

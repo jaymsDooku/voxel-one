@@ -68,6 +68,25 @@ class TransportMipTest {
         assertEquals(.75f,levels[1][0],.00001f);assertEquals(3.25f,levels[1][4],.00001f);assertEquals(2,levels[2][0],.00001f);
     }
 
+    @Test void alphaTagIncludesCollapsedNegativeLeavesAndFineTrees() {
+        var empty=new dev.jayms.net.model.SparseVoxelOctree(16);
+        var split=new dev.jayms.net.model.SparseVoxelOctree(16);
+        split.fill(0,0,0,8,16,16,dev.jayms.net.WorldVoxels.encode(dev.jayms.net.Blocks.STONE));
+        var volume=LightVolume.bake(-1,0,0,3,1,1,1,new LightVolume.Sampler(){
+            public int value(int x,int y,int z){return x==0?0:-1;}
+            public dev.jayms.net.model.SparseVoxelOctree detail(int x,int y,int z){return x<0?empty:split;}
+        },true);
+        assertTrue(volume.roots[0]<0);
+        assertEquals(0,volume.roots[1]);
+        assertTrue(volume.roots[2]>0);
+        assertEquals(0,volume.rgba[3]);
+        assertEquals(255,volume.rgba[7]&255);
+        assertEquals(0,volume.rgba[11]);
+        assertEquals(1f,volume.sampleLighting(-.5f,.5f,.5f)[3]);
+        assertEquals(0f,volume.sampleLighting(1.499f,.5f,.5f)[3]);
+        assertEquals(1f,volume.sampleLighting(1.5f,.5f,.5f)[3]);
+    }
+
     @Test void uniformRootProofSurvivesBakeScratchCleanup(){
         var plain=LightVolume.bake(0,0,0,3,3,3,1,(x,y,z)->0,true);
         assertTrue(plain.uniformRoots());
