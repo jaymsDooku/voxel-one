@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:52:38+00:00",
+  "updatedAt": "2026-12-15T03:54:28+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6014,11 +6014,16 @@
           "kind": "link",
           "label": "DEN-006 \u00b7 Persist and synchronize brick revisions",
           "url": "https://github.com/jaymsDooku/voxel-one/pull/283"
+        },
+        {
+          "kind": "report",
+          "label": "den006 migration.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den006-migration.csv"
         }
       ],
       "status": "in_progress",
-      "note": "DEN-006 passed a 2,000,000-override cold reload and 64 corruption cases at 09d6bd46. Rechecking multiplayer delivery after NET-05 merged into the same server file. PR #283 remains open for renewed review and CI.",
-      "updatedAt": "2026-12-15T03:39:05+00:00"
+      "note": "Third epic complete. #283 merged after NET-05 integration and six CI checks. 2,000,000-override reload, 64 altered saves, TLS catch-up overflow and reconnect passed. Starting the OpenGL 3.3 opaque brick prototype.",
+      "updatedAt": "2026-12-15T03:54:28+00:00"
     },
     {
       "id": "phy-003",
