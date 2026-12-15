@@ -9,6 +9,23 @@ vec3 vColor,vNormal,vWorldPosition,vSurface;
 int address(ivec3 cell){return cell.x+16*cell.y+256*cell.z;}
 uint word(int index){return texelFetch(uBrick,index).r;}
 
+// Choose the fine cell just *after* the crossing. A block-size jump can
+// coincide with an interior fine plane on another axis. Check those planes
+// too, both for negative travel and for the X/Y/Z normal priority.
+ivec3 enteredCell(vec3 origin,vec3 ray,float t,inout int axis){
+    vec3 p=origin+t*ray;
+    ivec3 cell=ivec3(floor(p));
+    for(int k=2;k>=0;k--)if(ray[k]!=0.){
+        float edge=round(p[k]);
+        float crossing=(edge-origin[k])/ray[k];
+        if(abs(crossing-t)<=.00003){
+            cell[k]=int(edge)-(ray[k]<0.?1:0);
+            axis=k;
+        }
+    }
+    return cell;
+}
+
 bool brickHit(out uint material){
     vec2 xy=vUV*2.-1.;
     // Unproject in view space. Folding the camera translation into this inverse
@@ -31,10 +48,7 @@ bool brickHit(out uint material){
     }
     float t=max(0.,enter);
     if(t>=leave)return false;
-    vec3 p=origin+t*ray;
-    ivec3 cell=ivec3(floor(p));
-    for(int k=0;k<3;k++)if(ray[k]<0.&&p[k]==floor(p[k]))cell[k]--;
-    cell=clamp(cell,ivec3(0),ivec3(255));
+    ivec3 cell=enteredCell(origin,ray,t,axis);
     uint previous=0u;
     // At most 3*256 planes cross a ray. One extra iteration handles a solid exit.
     for(int iteration=0;iteration<770;iteration++){
@@ -71,7 +85,10 @@ bool brickHit(out uint material){
             next[k]=(float(edge[k])-origin[k])/ray[k];
         }
         t=min(next.x,min(next.y,next.z));
-        cell=ivec3(floor(origin+t*ray));
+        if(side==16){
+            cell=enteredCell(origin,ray,t,axis);
+            continue;
+        }
         for(int k=2;k>=0;k--)if(next[k]<=t+.00003){
             cell[k]=edge[k]-(ray[k]<0.?1:0);
             axis=k;

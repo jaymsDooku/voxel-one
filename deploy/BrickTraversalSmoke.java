@@ -111,6 +111,26 @@ public final class BrickTraversalSmoke {
             ray(pass,c,new Vector3f(5,14,7),new Vector3f(0,0,-1),.05f,false);
             ray(pass,c,new Vector3f(0,.03125f,2),new Vector3f(0,0,-1),.05f,true);
             ray(pass,c,new Vector3f(1,.03125f,2),new Vector3f(0,0,-1),.05f,true);
+            // The Z block boundary and an interior X or Y plane coincide. Along a
+            // checkerboard diagonal the ray either misses every cell or hits at entry.
+            for (boolean ortho : new boolean[]{true,false}) {
+                for (int axis=0;axis<2;axis++) for (int sign : new int[]{-1,1}) {
+                    for (int k=1;k<=16;k++) for (int parity=0;parity<2;parity++) {
+                        var d=new Vector3f(0,0,-1).setComponent(axis,sign).normalize();
+                        var eye=new Vector3f(.03125f,.03125f,2);
+                        float edge=sign<0 ? k/16f : 1-k/16f;
+                        eye.setComponent(axis,edge-sign).setComponent(1-axis,.03125f+parity/16f);
+                        // At the outer edge and across two contiguous mixed bricks.
+                        for (int offset : new int[]{0,2}) {
+                            var from=new Vector3f(eye).setComponent(axis,eye.get(axis)+offset);
+                            ray(pass,c,from,d,.05f,ortho);
+                            var reverse=new Vector3f(from).setComponent(axis,from.get(axis)+3*sign);
+                            reverse.z-=3;
+                            ray(pass,c,reverse,new Vector3f(d).negate(),.05f,ortho);
+                        }
+                    }
+                }
+            }
             var random=new Random(748291);
             for (int i=0;i<8192;i++) {
                 var eye=new Vector3f(random.nextFloat()*7,random.nextFloat()*4,2+random.nextFloat()*5);
