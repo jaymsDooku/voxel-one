@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T04:59:35+00:00",
+  "updatedAt": "2026-12-15T04:59:37+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6449,6 +6449,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #289 merged at 4354c9d. 481 tests and native diagnostics, JSONL and replay comparisons passed.",
       "updatedAt": "2026-12-15T04:59:35+00:00"
+    },
+    {
+      "id": "phy-012",
+      "title": "PHY-012 \u00b7 Extend shape support and continuous collision tests",
+      "description": "Planning and testing in isolated feature worktree after PR #289 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 197",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/197"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #289 merged.",
+      "updatedAt": "2026-12-15T04:59:37+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
