@@ -1,0 +1,40 @@
+# Alpine field guide
+
+How can we make a climb from the valley floor to a summit feel alpine? Start with the shape of the land. Then study how slope, climate and water affect the blocks a player sees.
+
+**[Start Lesson 01 · Seeds, noise and elevation](01-seeds-noise-elevation.md)** · [Build the interactive guide](#build-the-interactive-guide)
+
+## Roadmap
+
+Only Lesson 01 is available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
+
+| Lesson | Learn | Experiment and compare |
+| --- | --- | --- |
+| 01 | Seeds, noise and elevation | Compare V3 terrain at the same coordinates under two seeds. |
+| 02 | Ridged noise and fractals | Layer ridges at several scales and compare peak silhouettes with V3. |
+| 03 | Domain warping | Bend sampling coordinates and compare range shapes from above. |
+| 04 | Slope and curvature | Distinguish cliffs, scree, crests and hollows on one mountainside. |
+| 05 | Climate simulation | Compare elevation and temperature rules for alpine zones and snowlines. |
+| 06 | Erosion and drainage | Follow runoff through valleys, streams and waterfalls. |
+| 07 | Vegetation distribution | Compare pine density and treelines on opposing slopes. |
+| 08 | Snow accumulation | Compare wind-scoured ridges, sheltered snowfields and glaciers. |
+| 09 | Materials and rendering | Compare rock, meadow and snow transitions up close and at distance. |
+| 10 | Optimisation and determinism | Measure generation cost, check seams and repeat samples in different orders. |
+
+The design target is a progression from foothill woodland through montane pine forest, sparse subalpine trees, alpine meadow, exposed rock and finally persistent snow and ice. These are proposed ecological zones. V3 has one cold biome, `SNOWY_MOUNTAINS`.
+
+## Build the interactive guide
+
+Use a JDK (17 or later) and Bash from the repository root. This compiles only the sampler and the four game classes it needs. No game server or graphics libraries are required.
+
+```bash
+cd docs/alpine
+out=$(mktemp -d)
+javac -d "$out" ../../voxel-core/src/main/java/dev/jayms/net/{Blocks,LongLruCache,Geography,Terrain}.java SampleTerrain.java
+java -cp "$out" SampleTerrain "$out/lesson-01.html"
+echo "$out/lesson-01.html"
+```
+
+Open the printed file in a browser. It contains the two seeds and all three profiles. [lesson.html](lesson.html) is the input template. [SampleTerrain.java](SampleTerrain.java) fills it with real field, biome and block values, checks two reference columns and compares forward and reverse sampling. A failed check means the baseline needs investigation before updating the lesson.
+
+The experiments leave world saves and generation rules untouched. Keep the same coordinates and seed for future comparisons. Record the generator version with any proposed change and check existing saves before adopting it.
