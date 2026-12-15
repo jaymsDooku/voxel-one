@@ -403,24 +403,105 @@ public final class SkyVisibilityScheduler implements AutoCloseable {
                         });
     }
 
-    /** A continued atlas pack gets first service; at most256 tile checks per owner frame. */
-    private void pack(World world,long deadline){
-        if(packed!=null||completed!=null||!dirty||System.nanoTime()>=deadline)return;
-        int trace=OwnerTrace.begin("sky.pack"),before=packingChecks;
-        try {
-            if(packingIterator==null){packingGeneration=generation;packingParts=new ArrayList<>();packingIterator=cacheOrder.headMap(packingGeneration,true).values().iterator();packingLimit=cache.size();packingInts=0;packingWorld=world;packingEdits=world.editsVersion();packingGeometry=world.skyGeometryRevision();packingModels=world.models().revision();packingGrid=world.terrain().stressGrid();packingMembership=world.skyStamp();packingCurrent=true;}
-            packingCurrent&=packingWorld==world&&packingEdits==world.editsVersion()&&packingGeometry==world.skyGeometryRevision()&&packingModels==world.models().revision()&&packingGrid==world.terrain().stressGrid();
-            boolean truncated=false;
-            while(packingIterator.hasNext()&&packingParts.size()<packingLimit&&packingChecks<256&&System.nanoTime()<deadline){
-                packingChecks++;var part=packingIterator.next();if(part.installedGeneration>packingGeneration)continue;if(!part.valid(world)){remove(part.ticket.column,part);continue;}if(packingInts+part.data.data.length>WorldSkyVisibility.MAX_INTS){truncated=true;break;}
-                packingParts.add(part);packingInts+=part.data.data.length;
-            }
-            if(truncated||packingParts.size()>=packingLimit||!packingIterator.hasNext()) {
-                truncated|=packingIterator.hasNext();submittedTruncated=truncated;
-                var parts=packingParts;boolean fenced=packingCurrent;long editsFence=packingEdits,geometryFence=packingGeometry,membershipFence=packingMembership;var timings=finishedWorkerNanos;var previous=lastProduced;submittedGeneration=packingGeneration;dirty=false;packingIterator=null;
-                packed=world.prepareTerrainTask(()->{long then=System.nanoTime();var result=WorldSkyVisibility.merge(parts.stream().map(Cached::data).toList());if(previous!=null&&Arrays.equals(previous.data,result.data))result=previous;var prepared=new Prepared(result,parts,fenced,editsFence,geometryFence,membershipFence);timings.addAndGet(System.nanoTime()-then);return prepared;});
-            }
-        }finally{OwnerTrace.end(trace,packingChecks-before);}
+    private static final int MAX_PACKING_CHECKS = 256;
+
+    private enum PackingProgress {
+        PAUSED,
+        COMPLETE,
+        TRUNCATED
     }
+
+    /** Both calls in one owner update share the same tile budget. */
+    private void pack(World world, long deadline) {
+        if (packed != null || completed != null || !dirty || System.nanoTime() >= deadline) return;
+        int trace = OwnerTrace.begin("sky.pack");
+        int before = packingChecks;
+        try {
+            if (packingIterator == null) beginPacking(world);
+            // Once the snapshot changes, publication must validate the individual tiles.
+            packingCurrent = packingCurrent && snapshotCurrent(world);
+            var progress = selectTiles(world, deadline);
+            if (progress != PackingProgress.PAUSED) submitMerge(world, progress);
+        } finally {
+            OwnerTrace.end(trace, packingChecks - before);
+        }
+    }
+
+    private void beginPacking(World world) {
+        packingGeneration = generation;
+        packingParts = new ArrayList<>();
+        packingIterator = cacheOrder.headMap(packingGeneration, true).values().iterator();
+        packingLimit = cache.size();
+        packingInts = 0;
+        packingWorld = world;
+        packingEdits = world.editsVersion();
+        packingGeometry = world.skyGeometryRevision();
+        packingModels = world.models().revision();
+        packingGrid = world.terrain().stressGrid();
+        packingMembership = world.skyStamp();
+        packingCurrent = true;
+    }
+
+    private boolean snapshotCurrent(World world) {
+        return packingWorld == world
+                && packingEdits == world.editsVersion()
+                && packingGeometry == world.skyGeometryRevision()
+                && packingModels == world.models().revision()
+                && packingGrid == world.terrain().stressGrid();
+    }
+
+    private PackingProgress selectTiles(World world, long deadline) {
+        while (packingIterator.hasNext()) {
+            if (packingParts.size() >= packingLimit) return PackingProgress.TRUNCATED;
+            if (packingChecks >= MAX_PACKING_CHECKS || System.nanoTime() >= deadline)
+                return PackingProgress.PAUSED;
+            packingChecks++;
+            var part = packingIterator.next();
+            if (part.installedGeneration > packingGeneration) continue;
+            if (!part.valid(world)) {
+                remove(part.ticket.column, part);
+                continue;
+            }
+            int size = part.data.data.length;
+            if (packingInts + size > WorldSkyVisibility.MAX_INTS) return PackingProgress.TRUNCATED;
+            packingParts.add(part);
+            packingInts += size;
+        }
+        return PackingProgress.COMPLETE;
+    }
+
+    private void submitMerge(World world, PackingProgress progress) {
+        submittedTruncated = progress == PackingProgress.TRUNCATED;
+        submittedGeneration = packingGeneration;
+        dirty = false;
+        packingIterator = null;
+
+        // Capture this generation's inputs before handing them to the terrain worker.
+        var parts = packingParts;
+        boolean fenced = packingCurrent;
+        long edits = packingEdits;
+        long geometry = packingGeometry;
+        long membership = packingMembership;
+        var timings = finishedWorkerNanos;
+        var previous = lastProduced;
+        packed =
+                world.prepareTerrainTask(
+                        () -> {
+                            long then = System.nanoTime();
+                            var result =
+                                    WorldSkyVisibility.merge(
+                                            parts.stream().map(Cached::data).toList());
+                            // Identity signals the renderer that it can keep the existing GPU
+                            // atlas.
+                            if (previous != null && Arrays.equals(previous.data, result.data))
+                                result = previous;
+                            var prepared =
+                                    new Prepared(
+                                            result, parts, fenced, edits, geometry, membership);
+                            timings.addAndGet(System.nanoTime() - then);
+                            return prepared;
+                        });
+    }
+
     @Override public void close(){closed=true;if(pending!=null)pending.cancel(true);if(packed!=null)packed.cancel(true);pending=null;packed=null;completed=null;capture=null;cache.clear();cacheOrder.clear();tickets.clear();inputs.clear();packingParts=null;packingIterator=null;lastProduced=null;models=null;modelWorld=null;scan=null;cleaning=null;bytes=0;dirty=false;}
 }
