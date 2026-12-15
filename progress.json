@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:49:39+00:00",
+  "updatedAt": "2026-12-15T03:49:42+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6299,6 +6299,21 @@
       "status": "in_progress",
       "note": "Planning a two-hour isolated desktop trial, separate mobile gateway measurement and rollback verification. The live session limit remains unchanged.",
       "updatedAt": "2026-12-15T03:38:04+00:00"
+    },
+    {
+      "id": "phy-009",
+      "title": "PHY-009 \u00b7 Propagate structural loads by material",
+      "description": "Planning and testing in isolated feature worktree after PR #284 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 194",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/194"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #284 merged.",
+      "updatedAt": "2026-12-15T03:49:42+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
