@@ -111,6 +111,7 @@ public class Chunk implements AutoCloseable {
     public void attach(World world, ChunkPos position) {
         failure = null;
         this.world = world;
+        if (edits!=null) edits.attach(world==null ? null : world.bricks);
         this.position = position;
         notifiedGeometryVersion=Long.MIN_VALUE;
     }
@@ -235,7 +236,7 @@ public class Chunk implements AutoCloseable {
                 fz + side,
                 dev.jayms.net.WorldVoxels.encode(edit));
         boolean nowFractional=getBlock(x,y,z)==dev.jayms.net.Blocks.PARTIAL;
-        if (nowFractional && edits == null) edits = new EditedBlocks();
+        if (nowFractional && edits == null) edits = new EditedBlocks(world==null ? null : world.bricks);
         if (edits != null) edits.changed(index(x,y,z), nowFractional);
         if(wasFractional!=nowFractional)fractionalCells+=nowFractional?1:-1;
         if (edit.depth() == 0) models.remove(index(x, y, z));
