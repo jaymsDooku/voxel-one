@@ -96,7 +96,7 @@ public class Main {
     }
 
     private CityFrame.Horse riding() {
-        return city().horses().stream()
+        return city().visibleHorses().stream()
                 .filter(h -> h.rider() == riderId())
                 .findFirst()
                 .orElse(null);
@@ -1425,7 +1425,7 @@ public class Main {
                     modelRenderer.renderDrop(drop, (float) glfwGetTime(), shader);
                 else playerModel.renderDrop(drop, (float) glfwGetTime(), shader);
         farmModels.crops(city().agriculture(), shader);
-        for (var cow : city().agriculture().cows()) {
+        for (var cow : city().visibleCows()) {
             var pose =
                     new Protocol.Pose(
                             cow.id(),
@@ -1445,7 +1445,7 @@ public class Main {
         roadMarkingModel.render(city(), detailed, shader);
         railwayModel.render(city(), shader);
         for (var ship : shippingRoutes.ships(city(), world)) shipModel.render(ship, shader);
-        for (var h : city().horses()) {
+        for (var h : city().visibleHorses()) {
             Protocol.Pose p =
                     new Protocol.Pose(
                             h.id(),
@@ -1890,7 +1890,7 @@ public class Main {
     }
 
     private boolean remoteMounted(Protocol.Pose pose) {
-        return city().horses().stream().anyMatch(horse -> horse.rider() == pose.id());
+        return city().visibleHorses().stream().anyMatch(horse -> horse.rider() == pose.id());
     }
 
     private void nameplate(String name, Vector3f position) {
@@ -1924,7 +1924,7 @@ public class Main {
             var aim = player.facingDirection();
             var blockHit = BlockRaycaster.cast(world, eye, aim, 6);
             if (blockHit != null) best = Math.min(best, blockHit.distance());
-            for (var h : city().horses()) {
+            for (var h : city().visibleHorses()) {
                 if (h.rider() != 0) continue;
                 float t = HorseInteraction.distance(h, eye, aim);
                 if (t < best) {

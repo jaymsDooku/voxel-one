@@ -69,38 +69,7 @@ public final class CapitalDashboard {
     }
 
     public static boolean available(CityFrame city) {
-        if (city.economy().budget() <= 0) return false;
-        for (var b : city.buildings())
-            if (b.type() == SpecialBuildings.EXCHANGE) {
-                var working =
-                        city.citizens().stream()
-                                .filter(
-                                        c ->
-                                                c.job() == b.id()
-                                                        && (c.activity()
-                                                                        .equals(
-                                                                                "Exchange analyst"
-                                                                                    + " (graduate)")
-                                                                || c.activity()
-                                                                        .equals(
-                                                                                "Exchange office"
-                                                                                    + " support"))
-                                                        && city.config()
-                                                                        .time(city.elapsed())
-                                                                        .period()
-                                                                == CityTime.Period.WORKDAY
-                                                        && c.x() > b.x()
-                                                        && c.x() < b.x() + 6
-                                                        && c.z() > b.z()
-                                                        && c.z() < b.z() + 7)
-                                .toList();
-                long grads =
-                        working.stream()
-                                .filter(c -> city.economy().capital().graduates().contains(c.id()))
-                                .count();
-                if (grads >= 2 && grads * 2 > working.size()) return true;
-            }
-        return false;
+        return city.exchangeAvailable();
     }
 
     private CityEconomy.Firm company(CityFrame city) {
