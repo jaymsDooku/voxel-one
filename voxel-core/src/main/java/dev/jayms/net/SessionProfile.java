@@ -25,6 +25,10 @@ public enum SessionProfile {
         return "Welcome " + AccountStore.normalize(username) + " [road-repair-v1]";
     }
 
+    static String bridgeWelcome(String username) {
+        return "Welcome " + AccountStore.normalize(username) + " [bridge-load-v1]";
+    }
+
     public static SessionProfile parse(String capacity) {
         return switch (capacity) {
             case "32" -> STANDARD;

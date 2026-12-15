@@ -5,7 +5,7 @@ import dev.jayms.net.model.*;
 
 import java.util.*;
 
-public class World implements AutoCloseable {
+public class World implements AutoCloseable, BlockRaycaster.View {
     private final Map<ChunkPos, Chunk> loadedChunks = new HashMap<>();
     private final Map<ChunkPos,Chunk> dirtyMeshes=new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<ChunkPos,Set<ChunkPos>> columnMembers=new HashMap<>();

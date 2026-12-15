@@ -407,7 +407,10 @@ public class Main {
             String assetNotice = dev.jayms.assets.AssetIntake.apply(Controls.directory(), GameIdentity.of(gameConfig.city()), offlineSave, local);
             if (!assetNotice.isEmpty()) notice = assetNotice;
             seed = local.seed;
-        } else seed = network.seed;
+        } else {
+            seed = network.seed;
+            network.subscribeBridges();
+        }
         int generatorVersion = network == null ? local.generatorVersion : network.generatorVersion;
         world = new World(seed, network == null ? local.models : network.models, generatorVersion);
         if (network == null) {
@@ -919,7 +922,10 @@ public class Main {
     }
 
     private void renderBridge() {
-        if (local == null || !local.span().pending() || bridgeBlocked) return;
+        var remote = network == null ? null : network.bridge();
+        if (remote == null && (local == null || !local.span().pending() || bridgeBlocked)) return;
+        var deck = remote == null ? local.span() : remote.deck();
+        float dy = remote == null ? local.bridgeDisplacement() : remote.displacement();
         if (bridgeCube == null) {
             var chunk = new Chunk();
             chunk.setBlock(0, 0, 0, Blocks.STONE);
@@ -929,10 +935,10 @@ public class Main {
         shader.setInt("uVertexColor", 0);
         shader.setInt("uInstanced", 0);
         shader.setInt("uLightingEnabled", 0);
-        for (var e : local.span().sources()) {
+        for (var e : deck.sources()) {
             var color = Blocks.color(e.type());
             shader.setVector3("uColor", color[0], color[1], color[2]);
-            shader.setMatrix4("uModel", new Matrix4f().translation(e.x(), e.y() + local.bridgeDisplacement(), e.z()));
+            shader.setMatrix4("uModel", new Matrix4f().translation(e.x(), e.y() + dy, e.z()));
             bridgeCube.render();
         }
     }
@@ -943,9 +949,15 @@ public class Main {
             return;
         }
         if (controls.matches(BRIDGE_LOAD, code)) {
-            if (network != null || local == null || city().config().city() || !captured || isometric
+            if (city().config().city() || !captured || isometric
                     || player.mounted() || jeep != null && jeep.driving() || renderOnlyReplay) {
-                notice = "Load bridges on foot in offline Sandbox";
+                notice = "Load bridges on foot in Sandbox";
+                return;
+            }
+            if (network != null) {
+                var hit = BlockRaycaster.cast(world, player.eyePosition(), player.facingDirection(), 6);
+                if (hit == null) notice = "Aim at a timber bridge within six blocks";
+                else if (!network.loadBridge(player.pose(network.id),hit.x(),hit.y(),hit.z())) notice = network.notice();
                 return;
             }
             try {

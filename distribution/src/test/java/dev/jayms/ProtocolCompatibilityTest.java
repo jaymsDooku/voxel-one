@@ -237,6 +237,8 @@ class ProtocolCompatibilityTest {
                     thread.start();
                     try (var client = new MultiplayerClient("127.0.0.1",listener.getLocalPort(),
                             "tester","test-password".toCharArray(),false,identity.fingerprint())) {
+                        assertFalse(client.subscribeBridges());
+                        assertFalse(client.loadBridge(client.spawn,15,80,24));
                         var replies = new java.util.ArrayList<String>();
                         assertEquals(supported, client.cityCommand(
                                 new CityCommand(CityCommand.REPAIR_ROAD,1,List.of()), replies::add));
