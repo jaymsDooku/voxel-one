@@ -32,6 +32,29 @@ final class ContactImpulse {
         return false;
     }
 
+    static float grip(RigidBody a, RigidBody b, float slidingA, float slidingB) {
+        return (float) Math.sqrt(Math.max(a.staticFriction, slidingA) * Math.max(b.staticFriction, slidingB));
+    }
+
+    /** Resistance is a length times total normal impulse. Clamp to the angular
+     * impulse that stops rolling, without damping spin about the contact normal. */
+    static void roll(RigidBody a, RigidBody b, Vector3f normal, float load) {
+        float limit = load * Math.max(a.rollingResistance, b.rollingResistance);
+        if (!(limit > 0)) return;
+        var axis = new Vector3f(a.angularVelocity).sub(b.angularVelocity);
+        axis.fma(-axis.dot(normal), normal);
+        float speed = axis.length();
+        if (speed < 1e-7f) return;
+        axis.div(speed);
+        var ra = a.inverseMass == 0 || a.kinematic ? new Vector3f() : a.inverseInertiaWorld(axis);
+        var rb = b.inverseMass == 0 || b.kinematic ? new Vector3f() : b.inverseInertiaWorld(axis);
+        float response = axis.dot(ra) + axis.dot(rb);
+        if (!(response > 0)) return;
+        float change = Math.min(limit, speed / response);
+        a.angularVelocity.fma(-change, ra);
+        b.angularVelocity.fma(change, rb);
+    }
+
     static final class Point {
         final Vector3f localA, localB, tangent = new Vector3f();
         float load;
@@ -46,7 +69,7 @@ final class ContactImpulse {
                     b.rotation.transformInverse(new Vector3f(position).sub(b.position)));
         }
 
-        void solve(RigidBody a, RigidBody b, Vector3f normal, boolean warm, float friction) {
+        void solve(RigidBody a, RigidBody b, Vector3f normal, boolean warm, float friction, float grip) {
             var point = a.anchor(localA).lerp(b.anchor(localB), .5f);
             var ra = new Vector3f(point).sub(a.position);
             var rb = new Vector3f(point).sub(b.position);
@@ -70,8 +93,8 @@ final class ContactImpulse {
                 slip.div(speed);
                 tangent.fma(-speed / (response(a, ra, slip) + response(b, rb, slip)), slip);
             }
-            float limit = load * friction;
-            if (tangent.lengthSquared() > limit * limit) tangent.normalize(limit);
+            float limit = load * grip;
+            if (tangent.lengthSquared() > limit * limit) tangent.normalize(load * friction);
             delta.set(tangent).sub(previous);
             apply(a, ra, delta);
             apply(b, rb, delta.negate());
@@ -80,11 +103,11 @@ final class ContactImpulse {
 
     static void resolve(RigidBody a, RigidBody b, Vector3f normal) {
         resolve(a, b, normal, ContactPatch.points(a, b, normal), (float) Math.sqrt(a.friction * b.friction),
-                Math.max(a.restitution, b.restitution));
+                grip(a,b,a.friction,b.friction), Math.max(a.restitution, b.restitution));
     }
 
     static void resolve(RigidBody a, RigidBody b, Vector3f normal, java.util.List<Vector3f> points,
-                        float coefficient, float bounce) {
+                        float coefficient, float grip, float bounce) {
         for (var point : points) {
             var ra = new Vector3f(point).sub(a.position);
             var rb = new Vector3f(point).sub(b.position);
@@ -97,6 +120,7 @@ final class ContactImpulse {
             apply(a, ra, impulse);
             apply(b, rb, impulse.negate());
 
+            roll(a, b, normal, magnitude);
             var slip = velocity(a, ra).sub(velocity(b, rb));
             slip.fma(-slip.dot(normal), normal);
             float speed = slip.length();
@@ -104,7 +128,7 @@ final class ContactImpulse {
             var tangent = slip.div(speed);
             float friction = magnitude * coefficient;
             float stop = speed / (response(a, ra, tangent) + response(b, rb, tangent));
-            impulse.set(tangent).mul(-Math.min(stop, friction));
+            impulse.set(tangent).mul(-(stop <= magnitude * grip ? stop : friction));
             apply(a, ra, impulse);
             apply(b, rb, impulse.negate());
         }

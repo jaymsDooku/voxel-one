@@ -11,12 +11,28 @@ final class BoxContact {
     /** Normal points from B toward A. Depth is zero at first impact. */
     record Hit(float time, Vector3f normal, float depth) {}
 
+    static boolean boxes(RigidBody a, RigidBody b) {
+        return a.shape == RigidBody.Shape.BOX && b.shape == RigidBody.Shape.BOX;
+    }
+
+    static Hit separation(RigidBody a, RigidBody b) {
+        if (!boxes(a, b)) return ShapeGeometry.separation(a, b);
+        var test = new Interval(a, b, new Vector3f());
+        test.measure = true;
+        intersect(test);
+        return new Hit(0, test.shallowNormal, (float) test.depth);
+    }
+
     static boolean aligned(RigidBody a, RigidBody b) {
-        return a.rotation.x == 0 && a.rotation.y == 0 && a.rotation.z == 0
+        return boxes(a, b) && a.rotation.x == 0 && a.rotation.y == 0 && a.rotation.z == 0
                 && b.rotation.x == 0 && b.rotation.y == 0 && b.rotation.z == 0;
     }
 
     static Hit contact(RigidBody a, RigidBody b) {
+        if (!boxes(a, b)) {
+            var hit = separation(a, b);
+            return hit.depth >= -2e-6f ? hit : null;
+        }
         if (aligned(a, b)) {
             var box = a.bounds();
             var other = b.bounds();
@@ -29,6 +45,10 @@ final class BoxContact {
 
     /** Permit the CCD clearance on a previously established contact only. */
     static Hit persistent(RigidBody a, RigidBody b) {
+        if (!boxes(a, b)) {
+            var hit = separation(a, b);
+            return hit.depth >= -.002f ? hit : null;
+        }
         if (aligned(a, b)) return contact(a, b);
         var interval = new Interval(a, b, new Vector3f());
         interval.margin = .002;
@@ -37,6 +57,7 @@ final class BoxContact {
     }
 
     static Hit sweep(RigidBody a, RigidBody b, Vector3f motion) {
+        if (!boxes(a, b)) return ShapeSweep.linear(a, b, motion);
         if (aligned(a, b)) {
             var hit = a.bounds().sweep(b.bounds(), motion);
             return hit == null ? null : new Hit(hit.time(), hit.normal(), 0);
@@ -51,6 +72,7 @@ final class BoxContact {
 
     static boolean overlaps(RigidBody a, RigidBody b) {
         if (!a.bounds().overlaps(b.bounds())) return false;
+        if (!boxes(a,b)) return separation(a,b).depth > 0;
         return aligned(a, b) || intersect(a, b, new Vector3f()) != null;
     }
 
@@ -59,6 +81,7 @@ final class BoxContact {
     /** A nonempty open interval is required, including for a complete crossing. */
     static Passage passage(RigidBody a, RigidBody b, Vector3f motion) {
         if (!a.bounds().swept(motion).overlaps(b.bounds())) return null;
+        if (!boxes(a,b)) return ShapeSweep.passage(a,b,motion);
         var interval = intersect(a, b, motion);
         if (interval == null || Math.max(0, interval.enter) >= Math.min(1, interval.exit)) return null;
         return new Passage(interval.enter, interval.exit);
@@ -98,6 +121,7 @@ final class BoxContact {
         private final Vector3d offset, motion;
         private double enter = Double.NEGATIVE_INFINITY, exit = Double.POSITIVE_INFINITY;
         private double margin;
+        private boolean measure;
         private double depth = Double.POSITIVE_INFINITY;
         private final Vector3f shallowNormal = new Vector3f(), enterNormal = new Vector3f();
 
@@ -134,12 +158,13 @@ final class BoxContact {
             double penetration = radius - Math.abs(distance);
             // The inputs are float poses. A shared tilted face can project a
             // fraction of an ulp inside even during exactly tangential travel.
-            if (margin == 0 && u != v && Math.abs(penetration) <= Math.ulp((float) radius)
+            if (!measure && margin == 0 && u != v && Math.abs(penetration) <= Math.ulp((float) radius)
                     && Math.abs(speed) <= Math.ulp((float) motion.length())) return false;
             if (penetration < depth || penetration == depth && prefer(axis, shallowNormal)) {
                 depth = penetration;
                 shallowNormal.set(axis).mul(distance < 0 ? -1 : 1);
             }
+            if (measure) return true;
             if (Math.abs(speed) < 1e-12) return penetration > -margin;
             double t0 = (-radius - distance) / speed;
             double t1 = (radius - distance) / speed;

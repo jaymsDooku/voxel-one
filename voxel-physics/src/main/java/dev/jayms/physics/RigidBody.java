@@ -15,18 +15,71 @@ public final class RigidBody {
     public final float inverseMass;
     public final List<VoxelCompound.Child> children;
     private final RigidBody[] views;
+    public enum Shape { BOX, CAPSULE, TRIANGULAR_PRISM }
+    public final Shape shape;
     public float friction=.6f,restitution=.1f,quietTime;
+    /** Static override (negative inherits sliding friction), rolling resistance length in metres. */
+    public float staticFriction = -1, rollingResistance;
     public int layer=1,mask=-1,material=3;
     public boolean trigger,sleeping,kinematic;
     public RigidBody(Vector3f position,Vector3f halfSize,float mass) {
+        this(position, halfSize, mass, Shape.BOX);
+    }
+
+    private RigidBody(Vector3f position, Vector3f halfSize, float mass, Shape shape) {
+        this.shape = shape;
         if(!position.isFinite()||!halfSize.isFinite()||halfSize.x<=0||halfSize.y<=0||halfSize.z<=0||!Float.isFinite(mass)||mass<0)throw new IllegalArgumentException("Invalid body");
         children = List.of();
         views = null;
         this.position=new Vector3f(position);this.halfSize=new Vector3f(halfSize);inverseMass=mass==0?0:1/mass;
         if(mass>0)inverseInertia.set(3/(mass*(halfSize.y*halfSize.y+halfSize.z*halfSize.z)),3/(mass*(halfSize.x*halfSize.x+halfSize.z*halfSize.z)),3/(mass*(halfSize.x*halfSize.x+halfSize.y*halfSize.y)));
     }
+    /** Local Y segment swept by a sphere. A zero half segment is a sphere. */
+    public static RigidBody capsule(Vector3f center, float radius, float halfSegment, float mass) {
+        if (halfSegment < 0 || !Float.isFinite(halfSegment)) throw new IllegalArgumentException("Capsule length");
+        var b = new RigidBody(center, new Vector3f(radius, radius + halfSegment, radius), mass, Shape.CAPSULE);
+        if (!Float.isFinite(b.halfSize.lengthSquared()) || halfSegment > 0 && radius + halfSegment == radius)
+            throw new IllegalArgumentException("Unrepresentable capsule dimensions");
+        if (mass > 0) {
+            // Cylinder and two hemispheres, including their first moments about the centre.
+            float r2 = radius * radius, h = halfSegment;
+            float cylinder = mass * h / (h + 2 * radius / 3);
+            float caps = mass - cylinder;
+            float axial = (.5f * cylinder + .4f * caps) * r2;
+            float transverse = cylinder * (.25f * r2 + h * h / 3)
+                    + caps * (.4f * r2 + h * h + .75f * radius * h);
+            b.inverseInertia.set(1 / transverse, 1 / axial, 1 / transverse);
+            b.checkInertia();
+        }
+        return b;
+    }
+
+    /** Solid isosceles triangle extruded along local Z. Position is the centroid. */
+    public static RigidBody triangularPrism(Vector3f center, float halfWidth, float height, float halfDepth, float mass) {
+        var b = new RigidBody(center, new Vector3f(halfWidth, height / 3, halfDepth), mass, Shape.TRIANGULAR_PRISM);
+        if (!Float.isFinite(b.halfSize.lengthSquared()) || !Float.isFinite(height * height))
+            throw new IllegalArgumentException("Unrepresentable prism dimensions");
+        if (mass > 0) {
+            float x = halfWidth * halfWidth / 6, y = height * height / 18, z = halfDepth * halfDepth / 3;
+            b.inverseInertia.set(1 / (mass * (y + z)), 1 / (mass * (x + z)), 1 / (mass * (x + y)));
+            b.checkInertia();
+        }
+        return b;
+    }
+
+    private void checkInertia() {
+        if (!Float.isFinite(inverseMass) || !inverseInertia.isFinite()
+                || inverseInertia.x <= 0 || inverseInertia.y <= 0 || inverseInertia.z <= 0)
+            throw new IllegalArgumentException("Unrepresentable inertia");
+    }
+
     // Preserve the exact reciprocal. Reconstructing mass can lose a bit on replay.
     RigidBody(float inverseMass, List<VoxelCompound.Child> children) {
+        this(inverseMass, children, Shape.BOX);
+    }
+
+    RigidBody(float inverseMass, List<VoxelCompound.Child> children, Shape shape) {
+        this.shape = shape;
         this.children = List.copyOf(children);
         views = children.isEmpty() ? null : new RigidBody[children.size()];
         position = new Vector3f();
@@ -64,6 +117,7 @@ public final class RigidBody {
             }
             return union;
         }
+        if (shape != Shape.BOX) return ShapeGeometry.bounds(this);
         Matrix3f m=new Matrix3f().set(rotation);
         float x=Math.abs(m.m00())*halfSize.x+Math.abs(m.m10())*halfSize.y+Math.abs(m.m20())*halfSize.z;
         float y=Math.abs(m.m01())*halfSize.x+Math.abs(m.m11())*halfSize.y+Math.abs(m.m21())*halfSize.z;
@@ -71,6 +125,7 @@ public final class RigidBody {
         return new Aabb(position.x-x,position.y-y,position.z-z,position.x+x,position.y+y,position.z+z);
     }
     Aabb.Hit ray(Vector3f origin, Vector3f direction, float distance) {
+        if (shape != Shape.BOX) return ShapeGeometry.ray(this, origin, direction, distance);
         var local = rotation.transformInverse(new Vector3f(origin).sub(position));
         var delta = rotation.transformInverse(new Vector3f(direction));
         var h = halfSize;
