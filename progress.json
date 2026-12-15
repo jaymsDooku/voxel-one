@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T15:22:29+00:00",
+  "updatedAt": "2026-12-15T15:33:59+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7667,8 +7667,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "77 tests and the pilot passed on 725daae. Full isolated comparison started. Same 64 desktop observers before and after adding 64 distant players. Each observer must stay below 10% movement byte growth for the two-hour trial.",
-      "updatedAt": "2026-12-15T13:14:20+00:00"
+      "note": "128-client trial passed on 725daae. All 128 active for two measured hours in separated Sandbox groups with 18,432,000 moves and 57,600 edits. Each original observer received 2.29% to 3.56% fewer movement bytes per second. Near and far pose p95 190 and 350 ms. Preparing evidence for review.",
+      "updatedAt": "2026-12-15T15:33:59+00:00"
     },
     {
       "id": "perf-01",
