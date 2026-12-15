@@ -3,8 +3,9 @@ package dev.jayms.physics;
 /** Finite-volume shallow water on a closed basin. Rusanov flux preserves conservative transport. */
 public final class ShallowWater {
     public final int width,height;public final float[] depth,momentumX,momentumZ,bed;
+    public final boolean[] solid;
     public float gravity=9.81f,cellSize=1;
-    public ShallowWater(int width,int height){if(width<2||height<2||(long)width*height>65536)throw new IllegalArgumentException("Invalid basin");this.width=width;this.height=height;int n=width*height;depth=new float[n];momentumX=new float[n];momentumZ=new float[n];bed=new float[n];}
+    public ShallowWater(int width,int height){if(width<2||height<2||(long)width*height>65536)throw new IllegalArgumentException("Invalid basin");this.width=width;this.height=height;int n=width*height;depth=new float[n];momentumX=new float[n];momentumZ=new float[n];bed=new float[n];solid=new boolean[n];}
     public void step(float dt) {
         if(!Float.isFinite(dt)||dt<0||dt>.25f)throw new IllegalArgumentException("Invalid shallow water step");
         float remaining=dt;
@@ -27,6 +28,7 @@ public final class ShallowWater {
         }
     }
     private void flux(int a,int b,boolean x,float dt,float[] dh,float[] dx,float[] dz) {
+        if (solid[a] || solid[b]) return;
         float ha=depth[a],hb=depth[b],qa=x?momentumX[a]:momentumZ[a],qb=x?momentumX[b]:momentumZ[b];
         float ua=qa/Math.max(.001f,ha),ub=qb/Math.max(.001f,hb);
         float c=Math.max(Math.abs(ua)+(float)Math.sqrt(gravity*ha),Math.abs(ub)+(float)Math.sqrt(gravity*hb));
