@@ -37,3 +37,19 @@ Run `mvn -pl voxel-core -Dtest=HierarchyBenchmark test` from the repository root
 Each row compares cold and incremental mesh arrays and ranges. The check expands indexed quads above the ground into unit faces, compares normals and material colours with exposed source faces, checks duplicates and the seam, then reconstructs occupancy from vertical crossings. Normal errors include missing or extra faces. Silhouette errors count changed rays across three orthographic views, including newly blocked rays. The unpinned column separately counts changed block values in cuts with authored protection disabled.
 
 Across 150 rows, 153,600 block positions, 50,860 unit faces and 48,000 rays, all measured errors were zero. Each cold pair reduced 1,024 leaves and 146 parents. Each carve or refill reused the eastern summary, produced one new cut and rebuilt two meshes including the seam neighbour. Arch, bridge and foliage changed one leaf and three parents. Changes to protected spans raised this to eight leaves and seven parents for the shaft and 15 leaves and 11 parents for the rail. These fixture results cover authored block geometry through step 8. They do not measure screen-space shading, generated tree proxies, frame time or openings missed by candidate discovery.
+
+## Measuring surface relief
+
+Each coarse tile uses half the largest rise across a shared cell edge as an estimate of the height lost on a slope. The worker checks the 544 horizontal and vertical pairs touching the 16×16 interior of the existing 18×18 grid before volume replacements lower support floors. It takes the maximum with the V6 footprint residual or older terrain's corner probes and retains the shoreline guard. The projected estimate feeds both split decisions and sibling priority. The near mask, one-level adjustment, six-pass feedback limit and streaming budgets are unchanged.
+
+Run `mvn -pl voxel-core -Dtest=AdaptiveTerrainTest,TerrainLodImageTest test`. The comparison isolates a single measured 64×64 tile in a fully ready plan, leaving other measurements unknown. Both plans use an 800-pixel viewport, a 12-pixel target, zero elevation and a camera 256 blocks west of the tile's minimum X at its minimum Z. Perspective projection Y 1.536 and orthographic projection Y 0.006 both give 2.4 pixels per block at the tile. Both projections produced the following results for V6 seed 748291.
+
+| Patch origin (X, Z) | Selected tiles before → after | Mean absolute height error in blocks before → after |
+| --- | ---: | ---: |
+| Flat overlay (128, −256) | 1 → 1 | 0 → 0 |
+| Smooth (128, −256) | 1 → 1 | 0.196 → 0.196 |
+| Alternating eight-block strips at grade 48 and natural ground (128, −256) | 1 → 4 | 0.089 → 0.048 |
+| Slope (−64, −384) | 1 → 4 | 1.098 → 0.616 |
+| Rough (−128, −512) | 4 → 4 | 1.148 → 1.148 |
+
+The test reconstructs the previous footprint and shoreline estimate and compares selected mesh tops at 4,096 block centres with fixed step-one surface samples. One tile uses step four and four siblings use step two. This top-down metric omits oblique visibility, shading and frame cost. An aligned cliff can already be exact and still trigger refinement. In the strip fixture the improvement comes from the natural ground between plateaus. Features missed by every sample can still disappear.

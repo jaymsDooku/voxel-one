@@ -126,6 +126,18 @@ public final class DistantTerrainMesher {
 
     static final class Oversize extends IllegalStateException {}
 
+    // Half the rise between adjacent cell tops estimates relief lost at their
+    // shared edge. Include the halo on all four sides, but skip its corners.
+    private static float boundaryError(float[][] heights) {
+        float rise = 0;
+        for (int i = 1; i <= 16; i++)
+            for (int j = 1; j <= 17; j++) {
+                rise = Math.max(rise, Math.abs(heights[i][j] - heights[i][j-1]));
+                rise = Math.max(rise, Math.abs(heights[j][i] - heights[j-1][i]));
+            }
+        return rise * .5f;
+    }
+
     Prepared prepare(DistantTerrainPlan.Tile tile) {
         int step = tile.step();
         Builder mesh = new Builder(step <= 4);
@@ -137,7 +149,6 @@ public final class DistantTerrainMesher {
         int[][] materials = new int[18][18];
         var coverage = detailed ? new TerrainPalette.Coverage[16][16] : null;
         int[] groundFaces = step >= 8 ? new int[256] : null;
-        float error = 0;
         boolean wet = false, dry = false;
         int[][][] samples = new int[16][16][];
         for (int a = -1; a <= 16; a++) {
@@ -166,6 +177,8 @@ public final class DistantTerrainMesher {
                 }
             }
         }
+        // Measure terrain before volume replacements lower their support floors.
+        float error = fine ? 0 : boundaryError(heights);
         var volume = new DistantVolume(this,terrain,tile);
         volume.prepare(structures,heights);
         List<DistantStructures.Box> buildings = fine ? List.of() : structures.build(terrain,tile,heights,volume);
@@ -181,11 +194,7 @@ public final class DistantTerrainMesher {
                     if (detailed) {
                         error = Math.max(error, coverage[a][b].error());
                     } else {
-                        // Half the centre-to-centre rise estimates error at the cell edge.
                         // Probe one corner in 16 cells to catch features between centres.
-                        float dx = Math.max(Math.abs(h - heights[a][b+1]), Math.abs(h - heights[a+2][b+1]));
-                        float dz = Math.max(Math.abs(h - heights[a+1][b]), Math.abs(h - heights[a+1][b+2]));
-                        error = Math.max(error, .5f * Math.max(dx, dz));
                         if ((a & 3) == 1 && (b & 3) == 1)
                             error = Math.max(error, Math.abs(h - (terrain.surfaceHeight(x,z) + 1)));
                     }

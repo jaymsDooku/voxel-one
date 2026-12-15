@@ -67,6 +67,33 @@ class AdaptiveTerrainTest {
         }
     }
 
+    private static Terrain plateau(int edge) {
+        var terrain = new Terrain(748291, Terrain.DETAIL_VERSION);
+        terrain.stressGrid(new Terrain.SurfaceOverlay() {
+            public boolean contains(int x, int z) { return x < edge; }
+            public int grade() { return 190; }
+            public int surface(int x, int z) { return Blocks.GRASS; }
+        });
+        return terrain;
+    }
+
+    @Test void alignedCliffAndNegativeHaloAffectSelectionAndFamilyPriority() {
+        var tile = new Tile(-320,0,64);
+        var flat = new Tile(256,0,64);
+        var plan = plan(t -> Double.NaN);
+        float level = new DistantTerrainMesher(plateau(324),List.of()).prepare(flat).error();
+        assertEquals(0,level);
+        for (int edge : new int[]{-288,-256}) {
+            var terrain = plateau(edge);
+            float cliff = new DistantTerrainMesher(terrain,List.of()).prepare(tile).error();
+            assertTrue(cliff > 10);
+            assertTrue(plan.priority(tile,cliff,0,0,0) > plan.priority(flat,level,0,0,0));
+            var adjusted = plan(t -> t.equals(tile) ? cliff : Double.NaN);
+            assertEquals(2, stepAt(adjusted,-300));
+            assertEquals(1, stepAt(adjusted,-95));
+        }
+    }
+
     @Test
     void feedbackWaitsForDrainAndOnlyReplansForNewDecisions() {
         var measurements = new TerrainMeasurements();

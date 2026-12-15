@@ -2,6 +2,8 @@ package dev.jayms;
 
 import static org.junit.jupiter.api.Assertions.*;
 import dev.jayms.net.Terrain;
+import dev.jayms.net.Blocks;
+import dev.jayms.DistantTerrainPlan.Tile;
 import java.awt.image.BufferedImage;
 import java.nio.file.*;
 import javax.imageio.ImageIO;
@@ -67,6 +69,75 @@ class TerrainLodImageTest {
             System.out.printf(Locale.ROOT,"LOD %d RGB MAE %.2f elevation MAE %.2f%n",size,mean,vertical);
             assertTrue(mean<30,"Visible palette discontinuity");
             assertTrue(vertical<Math.max(3,size/16.),"Visible height discontinuity");
+        }
+    }
+
+    // Reconstruct V6's former footprint-only estimate, including both water guards.
+    private static float footprintError(Terrain terrain, Tile tile) {
+        float error = 0;
+        boolean wet = false, dry = false;
+        for (int x=0;x<tile.size();x+=tile.step()) for (int z=0;z<tile.size();z+=tile.step()) {
+            var cell = TerrainPalette.coverage(terrain,tile.x()+x,tile.z()+z,tile.step());
+            error = Math.max(error,cell.error());
+            if (cell.material()==Blocks.WATER) wet=true;
+            else dry=true;
+        }
+        return wet && dry ? Math.max(error,tile.step()) : error;
+    }
+
+    private record Cut(int tiles, double mae) {}
+
+    private static Cut cut(DistantTerrainMesher mesher, Tile patch, boolean ortho,
+                           float error, float[] reference) {
+        var plan = new DistantTerrainPlan(patch.x()-256,patch.z(),ortho ? .006f : 1.536f,
+                800,ortho,0,1024,12,t -> t.equals(patch) ? error : Double.NaN);
+        var view = new View(patch.size());
+        int count = 0;
+        for (var t : plan.select(new HashSet<>(plan.tiles()))) {
+            int x=t.x()-patch.x(), z=t.z()-patch.z();
+            if (x>=patch.size() || z>=patch.size() || x+t.size()<=0 || z+t.size()<=0) continue;
+            view.draw(mesher.build(t),x,z);
+            count++;
+        }
+        double sum = 0;
+        for (int i=0;i<reference.length;i++) sum+=Math.abs(view.height[i]-reference[i]);
+        assertTrue(Double.isFinite(sum),"Uncovered patch");
+        return new Cut(count,sum/reference.length);
+    }
+
+    @Test void selectedSurfaceErrorAgainstUnitSamples() {
+        for (String name : List.of("flat","smooth","terraced","slope","rough")) {
+            var terrain = new Terrain(748291,Terrain.DETAIL_VERSION);
+            var patch = switch (name) {
+                case "slope" -> new Tile(-64,-384,64);
+                case "rough" -> new Tile(-128,-512,64);
+                default -> new Tile(128,-256,64);
+            };
+            if (name.equals("flat") || name.equals("terraced"))
+                terrain.stressGrid(new Terrain.SurfaceOverlay() {
+                    public boolean contains(int x,int z) { return name.equals("flat") || (x & 15)<8; }
+                    public int grade() { return 48; }
+                    public int surface(int x,int z) { return Blocks.GRASS; }
+                });
+            var mesher = new DistantTerrainMesher(terrain,List.of());
+            float old = footprintError(terrain,patch), measured = mesher.prepare(patch).error();
+            float[] reference = new float[64*64];
+            for (int i=0;i<reference.length;i++)
+                reference[i] = TerrainPalette.coverage(terrain,patch.x()+i%64,patch.z()+i/64,1).top();
+            for (boolean ortho : new boolean[]{false,true}) {
+                var before = cut(mesher,patch,ortho,old,reference);
+                var after = cut(mesher,patch,ortho,measured,reference);
+                System.out.printf(Locale.ROOT,"%s ortho=%s %.3f -> %.3f %s -> %s%n",
+                        name,ortho,old,measured,before,after);
+                if (name.equals("slope") || name.equals("terraced")) {
+                    assertEquals(1,before.tiles);
+                    assertEquals(4,after.tiles);
+                    assertTrue(after.mae < .75 * before.mae, name);
+                } else {
+                    assertEquals(before,after);
+                    assertEquals(name.equals("rough") ? 4 : 1,after.tiles);
+                }
+            }
         }
     }
 
