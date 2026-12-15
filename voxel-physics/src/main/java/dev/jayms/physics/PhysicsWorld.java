@@ -9,6 +9,7 @@ public final class PhysicsWorld {
     public final List<Constraints.Joint> joints=new ArrayList<>();
     public final Vector3f gravity=new Vector3f(0,-24,0),wind=new Vector3f();
     public int iterations=10;
+    final ContactCache contacts = new ContactCache();
     private final SpatialGrid<RigidBody> grid=new SpatialGrid<>(2);
     public record Overlap(RigidBody a,RigidBody b) {}
     private Set<Overlap> overlaps=Set.of(),entered=Set.of(),exited=Set.of();
@@ -27,6 +28,7 @@ public final class PhysicsWorld {
     }
     private float weight(RigidBody b){return b.kinematic?0:b.inverseMass;}
     private void substep(float h) {
+        contacts.begin(bodies);
         for(RigidBody b:bodies) {
             b.previous.set(b.position);
             if(weight(b)>0&&(b.force.lengthSquared()>0||b.torque.lengthSquared()>0))b.wake();
@@ -45,11 +47,11 @@ public final class PhysicsWorld {
                 if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)||!a.bounds().expanded(.002f).overlaps(b.bounds()))continue;
                 float sum = weight(a) + weight(b);
                 if (sum == 0) continue;
-                var hit = BoxContact.contact(a, b);
+                var hit = contacts.contact(a, b);
                 if (hit == null) continue;
                 Vector3f normal = hit.normal();
                 float depth = hit.depth();
-                ContactImpulse.resolve(a, b, normal);
+                contacts.resolve(a, b, normal);
                 float correction=Math.max(0,depth-.0001f)/sum*.8f;
                 a.position.fma(correction*weight(a),normal);b.position.fma(-correction*weight(b),normal);
             }
@@ -61,12 +63,15 @@ public final class PhysicsWorld {
             var a=bodies.get(i);var b=bodies.get(j);if((a.trigger||b.trigger)&&a.interacts(b)&&BoxContact.overlaps(a,b))current.add(new Overlap(a,b));
         }
         recordOverlaps(Set.copyOf(current));
+        contacts.finish();
         for(RigidBody b:bodies)if(weight(b)>0&&!b.trigger) {
             if(b.velocity.lengthSquared()<.015f&&b.angularVelocity.lengthSquared()<.015f&&b.force.lengthSquared()==0&&b.torque.lengthSquared()==0) {
-                b.quietTime+=h;if(b.quietTime>.75f){b.sleeping=true;b.velocity.zero();b.angularVelocity.zero();}
+                b.quietTime += h;
             } else {b.quietTime=0;b.sleeping=false;}
         }
+        contacts.sleep(bodies);
     }
+
     private boolean moving(RigidBody b) {
         return !b.sleeping && (weight(b)>0 || b.kinematic);
     }
@@ -102,7 +107,7 @@ public final class PhysicsWorld {
             for(RigidBody b:bodies)if(moving(b))b.position.fma(elapsed,motionVelocity(b));
             remaining-=elapsed;
             if(first==null)break;
-            ContactImpulse.resolve(first, second, normal);
+            contacts.resolve(first, second, normal);
             // Normal-only clearance absorbs floating-point TOI roundoff without
             // shortening tangential travel or consuming rebound time.
             float sum=weight(first)+weight(second);

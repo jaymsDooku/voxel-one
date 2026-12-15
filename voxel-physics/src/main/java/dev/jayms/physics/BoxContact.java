@@ -27,6 +27,15 @@ final class BoxContact {
         return sweep(a, b, new Vector3f());
     }
 
+    /** Permit the CCD clearance on a previously established contact only. */
+    static Hit persistent(RigidBody a, RigidBody b) {
+        if (aligned(a, b)) return contact(a, b);
+        var interval = new Interval(a, b, new Vector3f());
+        interval.margin = .002;
+        if (intersect(interval) == null) return null;
+        return new Hit(0, interval.shallowNormal, (float) interval.depth);
+    }
+
     static Hit sweep(RigidBody a, RigidBody b, Vector3f motion) {
         if (aligned(a, b)) {
             var hit = a.bounds().sweep(b.bounds(), motion);
@@ -67,7 +76,10 @@ final class BoxContact {
     }
 
     private static Interval intersect(RigidBody a, RigidBody b, Vector3f motion) {
-        var interval = new Interval(a, b, motion);
+        return intersect(new Interval(a, b, motion));
+    }
+
+    private static Interval intersect(Interval interval) {
         for (var axis : interval.u) if (!interval.clip(axis)) return null;
         if (interval.u != interval.v) {
             for (var axis : interval.v) if (!interval.clip(axis)) return null;
@@ -85,6 +97,7 @@ final class BoxContact {
         private final Vector3f halfA, halfB;
         private final Vector3d offset, motion;
         private double enter = Double.NEGATIVE_INFINITY, exit = Double.POSITIVE_INFINITY;
+        private double margin;
         private double depth = Double.POSITIVE_INFINITY;
         private final Vector3f shallowNormal = new Vector3f(), enterNormal = new Vector3f();
 
@@ -121,13 +134,13 @@ final class BoxContact {
             double penetration = radius - Math.abs(distance);
             // The inputs are float poses. A shared tilted face can project a
             // fraction of an ulp inside even during exactly tangential travel.
-            if (u != v && Math.abs(penetration) <= Math.ulp((float) radius)
+            if (margin == 0 && u != v && Math.abs(penetration) <= Math.ulp((float) radius)
                     && Math.abs(speed) <= Math.ulp((float) motion.length())) return false;
             if (penetration < depth || penetration == depth && prefer(axis, shallowNormal)) {
                 depth = penetration;
                 shallowNormal.set(axis).mul(distance < 0 ? -1 : 1);
             }
-            if (Math.abs(speed) < 1e-12) return penetration > 0;
+            if (Math.abs(speed) < 1e-12) return penetration > -margin;
             double t0 = (-radius - distance) / speed;
             double t1 = (radius - distance) / speed;
             double near = Math.min(t0, t1);
