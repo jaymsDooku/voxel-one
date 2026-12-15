@@ -20,5 +20,14 @@ public final class SpatialGrid<T> {
         return keys;
     }
     public void rebuild(Collection<T> bodies,Function<T,Aabb> bounds){buckets.clear();for(T body:bodies)for(Key k:keys(bounds.apply(body)))buckets.computeIfAbsent(k,key->new ArrayList<>()).add(body);}
-    public Set<T> query(Aabb bounds){Set<T> result=new LinkedHashSet<>();for(Key k:keys(bounds))result.addAll(buckets.getOrDefault(k,List.of()));return result;}
+    public Set<T> query(Aabb bounds) {
+        return query(bounds, new LinkedHashSet<>());
+    }
+
+    /** Reuse caller-owned scratch between non-overlapping queries, preserving candidate order. */
+    public Set<T> query(Aabb bounds, LinkedHashSet<T> result) {
+        result.clear();
+        for (Key k : keys(bounds)) result.addAll(buckets.getOrDefault(k, List.of()));
+        return result;
+    }
 }
