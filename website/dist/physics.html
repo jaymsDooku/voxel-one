@@ -1,0 +1,116 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1015"><meta name="description" content="Explore the Voxel One physics architecture and its source code."><title>Physics architecture · Voxel One</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230b1015%22/%3E%3Cpath d=%22M16 5 27 11 16 17 5 11ZM5 13 15 19 15 28 5 22ZM17 19 27 13 27 22 17 28Z%22 fill=%22%2378e3c1%22/%3E%3C/svg%3E"><link rel="stylesheet" href="site.css"><style>
+#main{max-width:56rem;margin:auto;padding:3rem 5%;overflow-wrap:anywhere}
+#main h1{font-size:clamp(2rem,6vw,4rem)}
+details{border-top:1px solid var(--line)}
+summary{font-size:1.25rem;cursor:pointer;padding:1rem 0;font-weight:600}
+summary::marker{color:var(--accent)}
+.flow{border-left:1px solid var(--line);margin:0 0 2rem .5rem;padding-left:1.5rem}
+.flow h3{position:relative;margin:0}
+.flow h3:before{content:"";position:absolute;left:calc(-1.5rem - 6px);top:.55em;width:11px;height:11px;background:var(--accent);border-radius:50%}
+.flow p{margin:.2rem 0 1.3rem;color:var(--muted)}
+.flow a{font-size:.9375rem}
+</style></head><body><a class="skip button" href="#main">Skip to content</a><header><div class="bar"><a class="brand" href="index.html">VOXEL <span>ONE</span></a><nav aria-label="Main navigation"><a href="index.html">The game</a><a href="docs.html">Documentation</a><a href="progress.html">Development</a></nav></div></header>
+<main id="main">
+<p class="eyebrow">Archify · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/docs/physics.md">Engine guide at db1ab19</a></p>
+<h1>Physics architecture</h1>
+<p>Players and jeeps query voxel geometry directly. The lab and battle arena run independent rigid-body simulations. Both paths share geometry code in voxel-core.</p>
+<details open>
+<summary>Modules</summary>
+<div class="flow">
+<h3>Game assembly</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/distribution/src/main/java/dev/jayms/Main.java">Main</a>
+<p>The distribution module connects core, sandbox, city and physics. It launches the lab and battle modes and connects offline city effects.</p>
+<h3>Sandbox</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-sandbox/src/main/java/dev/jayms/player/Player.java">Player</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-sandbox/src/main/java/dev/jayms/player/Jeep.java">Jeep</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-sandbox/src/main/java/dev/jayms/combat/arena/BasaltCourtyard.java">BasaltCourtyard</a>
+<p>Walkers, vehicles and arena collision use voxel-core directly.</p>
+<h3>Simulation</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/PhysicsLab.java">PhysicsLab</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/battle/BattleArena.java">BattleArena</a>
+<p>The lab and arena each own a separate simulation in voxel-physics.</p>
+<h3>Shared geometry</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-core/src/main/java/dev/jayms/physics/Aabb.java">Aabb</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-core/src/main/java/dev/jayms/physics/VoxelMotion.java">VoxelMotion</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-core/src/main/java/dev/jayms/physics/VoxelQueries.java">VoxelQueries</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-core/src/main/java/dev/jayms/World.java">World</a>
+<p>Both paths use voxel-core. World holds chunks and model data. Game modes own saved edits.</p>
+
+</div>
+</details>
+<details>
+<summary>Terrain</summary>
+<div class="flow">
+<h3>Walking</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-sandbox/src/main/java/dev/jayms/player/Player.java">Player</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-core/src/main/java/dev/jayms/physics/VoxelMotion.java">VoxelMotion</a>
+<p>Clip travel one axis at a time. To climb a step, check overhead clearance, move across, then sweep down to land.</p>
+<h3>Other callers</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-sandbox/src/main/java/dev/jayms/player/Jeep.java">Jeep</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-sandbox/src/main/java/dev/jayms/combat/arena/BasaltCourtyard.java">BasaltCourtyard</a>
+<p>Vehicles and arena checks query occupied space directly.</p>
+<h3>Collision lookup</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-core/src/main/java/dev/jayms/physics/VoxelQueries.java">VoxelQueries</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-core/src/main/java/dev/jayms/World.java">World</a>
+<p>Collect solid cells and occupied leaves of partial blocks and models. Unloaded cells block travel. Air and water allow passage.</p>
+<h3>Result</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-core/src/main/java/dev/jayms/physics/VoxelMotion.java">VoxelMotion</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-core/src/main/java/dev/jayms/physics/VoxelQueries.java">VoxelQueries</a>
+<p>The caller uses the permitted displacement, collision flag or boxes to decide its final pose.</p>
+<strong>Regression tests</strong><br><a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-sandbox/src/test/java/dev/jayms/JeepTest.java">JeepTest</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/physics/PhysicsTest.java">PhysicsTest</a>
+</div>
+</details>
+<details>
+<summary>Rigid bodies</summary>
+<div class="flow">
+<h3>Clock</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/PhysicsScene.java">PhysicsScene</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/battle/BattleArena.java">BattleArena</a>
+<p>The lab and arena run at 120 Hz. PhysicsWorld accepts up to 0.25 seconds and subdivides it into steps of at most 1/120 second.</p>
+<h3>Integrate</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/RigidBody.java">RigidBody</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/Constraints.java">Constraints</a>
+<p>Wake loaded bodies, integrate forces and torque, then reset joint multipliers once per substep.</p>
+<h3>Sweep</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/SpatialGrid.java">SpatialGrid</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-core/src/main/java/dev/jayms/physics/Aabb.java">Aabb</a>
+<p>Find candidates across swept bounds and advance all bodies to the earliest impact. Repeat for the remaining time. After 256 contacts, hold the last safe pose.</p>
+<h3>Solve</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/PhysicsWorld.java">PhysicsWorld</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/Constraints.java">Constraints</a>
+<p>Ten iterations by default correct penetration, apply linear contact impulses and solve distance and hinge joints. Springs run once afterward.</p>
+<h3>Report</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/PhysicsWorld.java">PhysicsWorld</a>
+<p>Record trigger transitions and sleep state. A crossing can enter and exit in one call. Clear forces and torque after all substeps.</p>
+<strong>Regression tests</strong><br><a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/physics/CcdMotionTest.java">CcdMotionTest</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/physics/ContactTriggerTest.java">ContactTriggerTest</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/physics/ForceInertiaTest.java">ForceInertiaTest</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/physics/DistanceLoadTest.java">DistanceLoadTest</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/physics/HingeInertiaTest.java">HingeInertiaTest</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/battle/BattleArenaTest.java">BattleArenaTest</a>
+</div>
+</details>
+<details>
+<summary>Collapse</summary>
+<div class="flow">
+<h3>Register</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/PhysicsScene.java">PhysicsScene</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/Destruction.java">Destruction</a>
+<p>The lab registers structural cells separately from its fixed floor. Removing a support starts a connectivity check.</p>
+<h3>Trace support</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/VoxelStructures.java">VoxelStructures</a>
+<p>Trace face neighbours to anchors. Stress estimates distribute loads along shortest support paths.</p>
+<h3>Detach</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/Destruction.java">Destruction</a>
+<p>Cutting the central support detaches 28 cells while preserving the independent anchored column.</p>
+<h3>Simulate debris</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/RigidBody.java">RigidBody</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/PhysicsWorld.java">PhysicsWorld</a>
+<p>Each detached cell becomes one body in the isolated lab world. Saved worlds require their own edit and persistence path.</p>
+<strong>Regression tests</strong><br><a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/physics/PhysicsTest.java">PhysicsTest</a>
+</div>
+</details>
+<details>
+<summary>Lab systems</summary>
+<div class="flow">
+<h3>Scene owner</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/PhysicsLab.java">PhysicsLab</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/PhysicsScene.java">PhysicsScene</a>
+<p>A resettable scene coordinates the rigid bodies and optional solvers.</p>
+<h3>Vehicle forces</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/VehicleForces.java">VehicleForces</a>
+<p>Wheel rays drive suspension and traction. In scene 3, water columns supply boat buoyancy.</p>
+<h3>Body update</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/PhysicsWorld.java">PhysicsWorld</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/CharacterController.java">CharacterController</a>
+<p>Advance the bodies, then move the character against them and carry it with its supporting platform.</p>
+<h3>Scene 3</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/FluidGrid.java">FluidGrid</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/ShallowWater.java">ShallowWater</a>
+<p>Cellular water, fire, heat and smoke share a grid. Shallow water and erosion use separate fields.</p>
+<h3>Scene 4</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/Deformable.java">Deformable</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/ParticleFluid.java">ParticleFluid</a>
+<p>Cloth and soft bodies use distance constraints. Particle density, pressure and viscosity run on the CPU.</p>
+<h3>Optional compute</h3>
+<a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/main/java/dev/jayms/physics/ComputeParticles.java">ComputeParticles</a>
+<p>OpenGL 4.3 can integrate particles. Collision and fluid force evaluation stay on the CPU.</p>
+<strong>Regression tests</strong><br><a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/physics/WheelContactTest.java">WheelContactTest</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/physics/PlatformCarryTest.java">PlatformCarryTest</a> · <a href="https://github.com/jaymsDooku/voxel-one/blob/db1ab19c5c6965f13fb75cbbb2aa56c0fd85e841/voxel-physics/src/test/java/dev/jayms/physics/PhysicsTest.java">PhysicsTest</a>
+</div>
+</details>
+</main><footer><span>Voxel One · A voxel engine in active development</span><span><a href="https://github.com/jaymsDooku/voxel-one">Source</a><a href="https://github.com/jaymsDooku/voxel-one/releases/latest">Desktop releases</a></span></footer></body></html>
