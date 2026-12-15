@@ -52,6 +52,12 @@ public final class PhysicsTrace {
         }
         s.append("},\"bodyIds\":").append(t.bodyIds())
                 .append(",\"sleeping\":").append(t.sleeping())
+                .append(",\"islandNear\":").append(t.work().near())
+                .append(",\"islandMiddle\":").append(t.work().middle())
+                .append(",\"islandFar\":").append(t.work().far())
+                .append(",\"islandSkipped\":").append(t.work().skipped())
+                .append(",\"islandPasses\":").append(t.work().passes())
+                .append(",\"islandWakes\":").append(t.work().wakes())
                 .append(",\"joints\":").append(t.joints())
                 .append(",\"overlaps\":").append(t.overlaps())
                 .append(",\"contactVisits\":").append(t.contactVisits())

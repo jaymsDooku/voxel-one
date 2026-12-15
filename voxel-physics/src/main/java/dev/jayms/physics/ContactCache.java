@@ -157,7 +157,7 @@ final class ContactCache {
         }
     }
 
-    private void includeConnected(Set<RigidBody> awake) {
+    void includeConnected(Set<RigidBody> awake) {
         if (awake.isEmpty() || patches.isEmpty()) return;
         var neighbors = new HashMap<RigidBody, List<RigidBody>>();
         for (var pair : patches.keySet()) {

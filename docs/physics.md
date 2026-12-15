@@ -601,3 +601,44 @@ The restart benchmark rotates three small worlds on OpenJDK 21.0.13. Each receiv
 | Legacy packed, settled | 252 | 5.882 | 17.807 |
 | Journaled, moving | 413 | 8.517 | 43.672 |
 | Journaled, sleeping | 466 | 3.790 | 20.399 |
+
+## Distance bands and sleeping islands (PHY-022)
+
+A simulation owner can call `world.focus(point)` before stepping a `PhysicsWorld`. The point is copied in world metres. Update it at tick boundaries. The default and `focus(null)` use the existing full solver. This is an opt-in engine API. It does not change the city traffic model, network interest or the bridge journal.
+
+The scheduler joins dynamic bodies through cached support contacts, unbroken built-in joints and overlapping candidate sweeps (including angular travel). The lowest body index represents a group. A shared static floor or kinematic anchor cannot join otherwise independent groups. Each group uses its nearest member's centre. The outward thresholds are 14 and 32 m, the return thresholds 12 and 30 m. A new member initially uses 12 and 32 m.
+
+| Band | Iterations per active island at the default setting |
+|---|---:|
+| Near | 10 |
+| Middle | 7 |
+| Far | 4 |
+| Asleep and unchanged | 0 |
+
+The configured world iteration count caps each band. Integration, force consumption, swept collisions, trigger checks and the CCD budget retain their original cadence. The first active step, new contacts, applied forces and torques, speeds over 0.5 m/s or 0.5 rad/s, travel joints and springs use full iterations. An unknown joint forces full work throughout the world. Contact and joint corrections stay in world order. A contact discovered during a solve promotes its group for the remaining passes.
+
+Quiet bodies sleep together after the existing 0.75 s threshold. Before integration, the previous support graph handles broken contact links. Joint membership, distance or hinge break-force edits, pose, shape extents, collision filters, gravity and nearby new obstacles can also wake the group. Existing sleeping stacks survive enabling the scheduler. At initial adoption a penetration over 2 mm counts as a new obstruction. A subsequent change can wake an entire group conservatively through bounding boxes. Tick snapshots retain the focus, band history, boundary state, joint membership and previously solved break forces. Disabling scheduling wakes sleeping joint endpoints and their contact neighbours once, so removing an anchor immediately afterwards leaves the load free to fall. Diagnostics report island counts per band, skipped groups, summed island passes and body wakes across substeps. These counters are zero when the scheduler is disabled.
+
+### Route comparison
+
+Run `mvn -pl voxel-physics -am -Dtest=IslandSchedulingTest,IslandBenchmark -Dsurefire.failIfNoSpecifiedTests=false test`. Two seed-186 four-box stacks settle for 600 ticks at x = ±4 m. Each then has a separate two-link hanging load above it, with a 0.35 m/s initial sideways velocity on its lower mass. The focus moves from x = 0 to 48 m and back at y = 4 m in 0.2 m increments. The full-rate reference starts from the same state.
+
+The test sets a **1 cm limit** on both position error and change in displacement relative to the reference at every tick. Across 481 ticks and 12 changes in band counts, peak position error was **9.051 mm** and peak one-tick displacement difference **0.497 mm**. Both stacks skipped iterative work every tick. The moving route used 6,500 active island passes compared with 9,620 at fixed near focus. Other checks cover shared floors, hysteresis, support edits, inserted colliders, joint removal, motors, external forces, a 720 m/s kinematic impact with trigger passage, and matching replay hashes and events after restoration.
+
+A separate test suspends a 1 kg load on a rope or hinge for 240 ticks and verifies the island sleeps. Reducing the break limit to 1 N under the 24 N load wakes the island and breaks the joint on the next tick. A snapshot taken after the edit and before that tick yields the same break event and hashes through 36 further ticks.
+
+### Cost on OpenJDK 21.0.13
+
+The benchmark rotates seven modes through three warmups and five measured runs each. Each row has 2,405 individual tick timings including focus updates. Allocation comes from the current JVM thread. Diagnostics run separately. Fixed near, middle and far use x = 0, 22 and 48 m respectively.
+
+| Mode | Median µs | p95 µs | Bytes/tick | Island passes per 481 ticks |
+|---|---:|---:|---:|---:|
+| Full rate | 148.61 | 226.42 | 422,729 | — |
+| Near | 129.66 | 205.74 | 398,870 | 9,620 |
+| Middle | 98.81 | 168.05 | 300,732 | 6,740 |
+| Far | 67.28 | 117.31 | 202,411 | 3,860 |
+| Moving route | 100.00 | 177.51 | 308,936 | 6,500 |
+| Loads alone, full rate | 31.30 | 45.94 | 110,278 | — |
+| Loads alone, near | 34.29 | 51.77 | 118,834 | 9,620 |
+
+The full-rate run visited sleeping contacts 38,480 times. Scheduled runs skipped these visits. With only the active loads, scheduling added 3.0 µs median and about 8.6 kB per tick. Grid rebuilds still cover the entire world while any island needs another pass. Sweeps and trigger checks also remain global. This small fixture measures solver costs without rendering or networking. The error bound applies to this route only. Long chains, sensitive impacts and dense scenes need their own comparisons. Host load and garbage collection affect tail timings.

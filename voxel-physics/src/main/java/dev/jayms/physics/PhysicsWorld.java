@@ -12,6 +12,22 @@ public final class PhysicsWorld {
     public final List<Constraints.Joint> joints=new ArrayList<>();
     public final Vector3f gravity=new Vector3f(0,-24,0),wind=new Vector3f();
     public int iterations=10;
+    Vector3f focus;
+    IslandSchedule schedule;
+
+    /** Opt in to distance-based iterative work. Pass null to restore full-rate solving. */
+    public void focus(Vector3f point) {
+        if (point == null) {
+            if (schedule != null) schedule.disable(this);
+            focus = null;
+            schedule = null;
+        } else {
+            if (!point.isFinite()) throw new IllegalArgumentException("Invalid focus");
+            if (schedule == null) schedule = new IslandSchedule();
+            focus = new Vector3f(point);
+        }
+    }
+
     final ContactCache contacts = new ContactCache();
     private final SpatialGrid<RigidBody> grid=new SpatialGrid<>(2);
     public record Overlap(RigidBody a,RigidBody b) {}
@@ -55,6 +71,8 @@ public final class PhysicsWorld {
     private void substep(float h, PhysicsDiagnostics d) {
         if (d != null) d.phase(INTEGRATION);
         contacts.begin(bodies);
+        drift.clear();
+        if (schedule != null) schedule.begin(this, h, grid);
         for(RigidBody b:bodies) {
             b.previous.set(b.position);
             if(weight(b)>0&&(b.force.lengthSquared()>0||b.torque.lengthSquared()>0))b.wake();
@@ -68,6 +86,7 @@ public final class PhysicsWorld {
         if (d != null) d.phase(CCD);
         sweepMotion(h, d);
         for(int iteration=0;iteration<iterations;iteration++) {
+            if (schedule != null && !schedule.pending(iteration)) break;
             if (d != null) d.phase(BROADPHASE);
             grid.rebuild(bodies,RigidBody::bounds);
             Map<RigidBody,Integer> ids=new IdentityHashMap<>();for(int i=0;i<bodies.size();i++)ids.put(bodies.get(i),i);
@@ -75,11 +94,12 @@ public final class PhysicsWorld {
             for(RigidBody a:bodies)for(RigidBody b:query(a.bounds().expanded(.002f), d, CONTACTS)) {
                 if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)||!a.bounds().expanded(.002f).overlaps(b.bounds()))continue;
                 float sum = weight(a) + weight(b);
-                if (sum == 0) continue;
+                if (sum == 0 || schedule != null && !schedule.solve(a, b, iteration)) continue;
                 for (int i = 0; i < a.boxCount(); i++) for (int j = 0; j < b.boxCount(); j++) {
                     var pair = new ContactCache.Pair(a, i, b, j);
                     var hit = contacts.contact(pair);
                     if (hit == null) continue;
+                    if (schedule != null && !contacts.patches.containsKey(pair)) schedule.impact(a, b);
                     if (d != null) d.contact(pair, hit.normal(), false);
                     contacts.resolve(pair, hit.normal(), iteration == 0);
                     float correction = Math.max(0, hit.depth() - .0001f) / sum * .8f;
@@ -88,7 +108,8 @@ public final class PhysicsWorld {
                 }
             }
             if (d != null) d.phase(JOINTS);
-            for(var joint:joints)if(!(joint instanceof Constraints.Spring))joint.solve(h);
+            for (var joint : joints) if (!(joint instanceof Constraints.Spring)
+                    && (schedule == null || schedule.solve(joint, iteration))) joint.solve(h);
         }
         if (d != null) d.phase(JOINTS);
         for(var joint:joints)if(joint instanceof Constraints.Spring)joint.solve(h);
@@ -105,7 +126,8 @@ public final class PhysicsWorld {
                 b.quietTime += h;
             } else {b.quietTime=0;b.sleeping=false;}
         }
-        contacts.sleep(bodies);
+        if (schedule == null) contacts.sleep(bodies);
+        else schedule.finish(d);
     }
 
     private boolean moving(RigidBody b) {
@@ -129,7 +151,7 @@ public final class PhysicsWorld {
         return moving(body) && body.angularVelocity.lengthSquared() > 0;
     }
 
-    private Aabb sweptBounds(RigidBody b, float duration) {
+    Aabb sweptBounds(RigidBody b, float duration) {
         var box = b.bounds().swept(motionVelocity(b).mul(duration));
         if (!spins(b)) return box;
         // Every child point stays within both its arc length and the diameter.
@@ -150,7 +172,6 @@ public final class PhysicsWorld {
 
     /** Advance every body on the same clock so impulses affect only time after contact. */
     private void sweepMotion(float h, PhysicsDiagnostics d) {
-        drift.clear();
         float remaining=h;
         Map<RigidBody,Integer> ids=new IdentityHashMap<>();
         for(int i=0;i<bodies.size();i++)ids.put(bodies.get(i),i);
@@ -209,6 +230,7 @@ public final class PhysicsWorld {
                 d.phase(CONTACTS);
                 d.contact(impact, normal, true);
             }
+            if (schedule != null && !contacts.patches.containsKey(impact)) schedule.impact(first, second);
             contacts.resolve(impact, normal, false);
             // Balance a new multi-point support before it can translate under
             // static load. The warm start and restitution still happen once.
