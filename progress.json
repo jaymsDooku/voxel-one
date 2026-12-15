@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T08:31:42+00:00",
+  "updatedAt": "2026-12-15T08:46:25+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6874,11 +6874,16 @@
           "kind": "image",
           "label": "phy020 network.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy020-network.png"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/302"
         }
       ],
-      "status": "in_progress",
-      "note": "Linux X11 local TLS multiplayer with synthetic bridge. B accepted and all five planks landed across the chunk edge. Software renderer decoded 8 F10 frames.",
-      "updatedAt": "2026-12-15T08:31:42+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #302 merged at 32bb110. Two clients converged on one collapse. All three server profiles verified.",
+      "updatedAt": "2026-12-15T08:46:25+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
