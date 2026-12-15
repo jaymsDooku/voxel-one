@@ -205,8 +205,13 @@ void main(){
                 if(i>=range.y)break;int id=texelFetch(uLightIndices,range.x+i).r;
                 vec4 light=texelFetch(uLights,id*2);vec3 delta=light.xyz-vWorldPosition;float d=length(delta);
                 float attenuation=pow(clamp(1.-d/light.w,0.,1.),2.)/(1.+d*d);
+                float cosine=max(0.,dot(N,normalize(delta)));
+#ifdef SKIP_ZERO_LIGHT
+                // Exactly zero contribution needs neither the shadow ray nor the colour fetch.
+                if(attenuation==0.||cosine==0.)continue;
+#endif
                 float visible=uTransportReady==1&&volumeInside(point)?pointShadow(point+N*.6,light.xyz):1.;
-                color+=albedo*texelFetch(uLights,id*2+1).rgb*max(0.,dot(N,normalize(delta)))*attenuation*visible*3.;
+                color+=albedo*texelFetch(uLights,id*2+1).rgb*cosine*attenuation*visible*3.;
             }
         }
     }

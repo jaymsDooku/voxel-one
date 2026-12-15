@@ -182,6 +182,10 @@ public final class ShaderProgram implements AutoCloseable {
                     }
                 }
                 matcher.appendTail(expanded);
+                if (resource.equals("shaders/voxel.frag")
+                        && Boolean.parseBoolean(System.getProperty("voxel.skipZeroLight", "true"))) {
+                    expanded.insert(expanded.indexOf("\n") + 1, "#define SKIP_ZERO_LIGHT 1\n");
+                }
                 return expanded.toString();
             }
         } catch (IOException exception) {
