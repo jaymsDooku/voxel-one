@@ -4,9 +4,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** One complete, render-thread-owned detail replacement. */
-record DetailMesh(List<Mesh> pages, long quads, long bytes, float waterHeight, boolean coarse, BrickTexture bricks)
+record DetailMesh(List<Mesh> pages, long quads, long bytes, float waterHeight, boolean coarse, BrickTexture bricks, boolean opaque)
         implements AutoCloseable {
-    static final DetailMesh EMPTY = new DetailMesh(List.of(), 0, 0, Float.NaN, false, null);
+    static final DetailMesh EMPTY = new DetailMesh(List.of(), 0, 0, Float.NaN, false, null, false);
 
     @Override public void close() {
         pages.forEach(Mesh::close);
@@ -18,6 +18,7 @@ record DetailMesh(List<Mesh> pages, long quads, long bytes, float waterHeight, b
         private final List<Mesh> pages = new ArrayList<>();
         private long quads, bytes;
         BrickTexture bricks;
+        private boolean opaque = true;
         private float water = Float.NaN;
 
         void check(MeshData data) {
@@ -30,7 +31,11 @@ record DetailMesh(List<Mesh> pages, long quads, long bytes, float waterHeight, b
             if (data == null) return;
             bytes += DetailedMeshScheduler.bytes(data);
             quads += data.indices().length / 6;
+            if (data.surface() == null) opaque = false;
             if (data.surface() != null) for (int i = 0; i < data.vertices().length; i += 9) {
+                // Surface channels from MeshDataGenerator: water has layer -2,
+                // glass and ice have roughness .12. Only ordinary opaque faces qualify.
+                if (data.surface()[i/3+2] == -2 || data.surface()[i/3+1] != .85f) opaque = false;
                 if (data.surface()[i / 3 + 2] == -2 && data.vertices()[i + 4] > .5f) {
                     float height = data.vertices()[i + 1];
                     water = Float.isNaN(water) ? height : Math.max(water, height);
@@ -39,7 +44,7 @@ record DetailMesh(List<Mesh> pages, long quads, long bytes, float waterHeight, b
         }
 
         DetailMesh take(boolean coarse) {
-            var result = new DetailMesh(List.copyOf(pages), quads, bytes, water, coarse, bricks);
+            var result = new DetailMesh(List.copyOf(pages), quads, bytes, water, coarse, bricks, opaque);
             bricks = null;
             pages.clear();
             return result;

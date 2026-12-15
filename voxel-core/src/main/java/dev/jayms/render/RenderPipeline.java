@@ -28,6 +28,11 @@ public final class RenderPipeline implements AutoCloseable {
     private VoxelTransport transport = new VoxelTransport();
     private final FrameBudget frameBudget = new FrameBudget();
     private final GpuDraw gpuDraw = new GpuDraw();
+    private final VisibilityPass visibility = new VisibilityPass();
+    private final Matrix4f projectionForDepth = new Matrix4f(), viewForDepth = new Matrix4f();
+    private final Vector3f eyeForDepth = new Vector3f();
+    private float jitterXForDepth,jitterYForDepth;
+    public int assistedChunks;
     private final Matrix4f viewProjection = new Matrix4f();
     private long worldRevision = -1,sceneGeneration;
     private WorldSkyVisibility worldSky;
@@ -628,7 +633,7 @@ public final class RenderPipeline implements AutoCloseable {
         frameBudget.begin(settings);
         updateAtmosphere(view, camera, isometric);
         viewProjection.set(projection).mul(view);
-        visibleChunks = occludedChunks = traversedChunks = 0;
+        visibleChunks = occludedChunks = traversedChunks = assistedChunks = 0;
         submittedDetailQuads = submittedDetailBytes = 0;
         int width = scaled(w);
         int height = scaled(h);
@@ -640,6 +645,13 @@ public final class RenderPipeline implements AutoCloseable {
         targets.bind();
         float jitterX = temporal.jitterX(width);
         float jitterY = temporal.jitterY(height);
+        if (visibility.available()) {
+            projectionForDepth.set(projection);
+            viewForDepth.set(view);
+            eyeForDepth.set(camera);
+            jitterXForDepth=jitterX;
+            jitterYForDepth=jitterY;
+        }
         drawSky(projection, view, camera, isometric, jitterX, jitterY);
         frameBudget.terrainBegin();
         bindDistantTerrain(projection, view, camera, jitterX, jitterY);
@@ -873,7 +885,7 @@ public final class RenderPipeline implements AutoCloseable {
         long pixels = (long) actualWidth() * actualHeight();
         long scene = pixels * (samples + 1L) * 12;
         long history = pixels * 2 * 12;
-        return lightingStores.retainedBytes()
+        return lightingStores.retainedBytes() + visibility.allocatedBytes()
                 + scene
                 + history
                 + shadowMap.estimatedBytes() + distantShadow.estimatedBytes()
@@ -897,6 +909,37 @@ public final class RenderPipeline implements AutoCloseable {
     }
 
     public boolean gpuDriven() { return gpuDraw.enabled(); }
+
+    /** The depth source and colour pass share this frame's exact selection, in draw order. */
+    public void detail(World world, java.util.Set<ChunkPos> detailed, FrustumIntersection frustum,
+                       ShaderProgram voxel, java.util.function.Consumer<Chunk> scenery) {
+        var visible = visibility.available() ? new java.util.ArrayList<Chunk>() : null;
+        for (var entry : world.getLoadedChunks().entrySet()) {
+            ChunkPos p = entry.getKey();
+            if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) continue;
+            int x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
+            if (!frustum.testAab(x,y,z,x+16,y+16,z+16)) continue;
+            Chunk c=entry.getValue();
+            if (visible == null) drawDetail(voxel,c,p);
+            else visible.add(c);
+            if (!c.scenery().isEmpty()) scenery.accept(c);
+        }
+        if (visible == null) return;
+        try {
+            visibility.prepare(visible,voxel,actualWidth(),actualHeight(),samples,
+                    projectionForDepth,viewForDepth,jitterXForDepth,jitterYForDepth,eyeForDepth);
+            for (var c : visible) drawDetail(voxel,c,c.position());
+            assistedChunks=visibility.tested();
+        } finally {
+            visibility.end();
+        }
+    }
+
+    private void drawDetail(ShaderProgram voxel, Chunk chunk, ChunkPos p) {
+        voxel.setMatrix4("uModel",new Matrix4f().translation(p.chunkX()*16,p.chunkY()*16,p.chunkZ()*16));
+        chunk(chunk,p);
+    }
+
     public void chunk(Chunk chunk, ChunkPos p) {
         if (chunk.getMesh() == null) return;
         float x=p.chunkX()*16,y=p.chunkY()*16,z=p.chunkZ()*16;
@@ -907,7 +950,8 @@ public final class RenderPipeline implements AutoCloseable {
             traversedChunks++;
             return;
         }
-        for (var page : chunk.meshPages()) gpuDraw.draw(page,viewProjection,x,y,z);
+        if (!visibility.draw(chunk))
+            for (var page : chunk.meshPages()) gpuDraw.draw(page,viewProjection,x,y,z);
         submittedDetailQuads += chunk.installedQuads();
         submittedDetailBytes += chunk.installedBytes();
     }
@@ -941,7 +985,7 @@ public final class RenderPipeline implements AutoCloseable {
         if (skyLightingUpload != null) closeSkyUpload();
         activeSky=null;skyVisibility.close();desiredSky=null;desiredVolume=null;volume=null;worldSky=null;desiredVolumeFence=activeVolumeFence=null;lightingBootstrapped=false;initialLightingUpdates=0;initialLightingFrame=false;hasIrradiance=false;activeRootBuffer=false;resetFocus();lastVolumeLatency=0;
         lighting.close();
-        hiZ.close(); gpuDraw.close(); frameBudget.close(); transport.close(); clusters.close(); particles.close(); probes.close(); water.close();
+        visibility.close(); hiZ.close(); gpuDraw.close(); frameBudget.close(); transport.close(); clusters.close(); particles.close(); probes.close(); water.close();
         if (targets != null) targets.close();
         glDeleteTextures(environment);
         lightingStores.releaseTexture(irradiance);

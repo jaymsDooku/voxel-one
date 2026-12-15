@@ -1400,23 +1400,8 @@ public class Main {
         distant.debug(debugVisible() ? renderDebug : RenderDebug.OFF);
         rendering.distant(distant, frustum, detailed, shader);
         var density = AlpineScenery.Density.valueOf(graphics.transaction.effective().get(GraphicsProfile.Key.SCENERY));
-        for (var entry : world.getLoadedChunks().entrySet()) {
-            ChunkPos p = entry.getKey();
-            if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) continue;
-            if (!frustum.testAab(
-                    p.chunkX() * 16,
-                    p.chunkY() * 16,
-                    p.chunkZ() * 16,
-                    p.chunkX() * 16 + 16,
-                    p.chunkY() * 16 + 16,
-                    p.chunkZ() * 16 + 16)) continue;
-            shader.setMatrix4(
-                    "uModel",
-                    new Matrix4f().translation(p.chunkX() * 16, p.chunkY() * 16, p.chunkZ() * 16));
-            Chunk c = entry.getValue();
-            rendering.chunk(c, p);
-            if (!c.scenery().isEmpty()) scenery.submit(c,location.x,location.z,density);
-        }
+        rendering.detail(world, detailed, frustum, shader,
+                c -> scenery.submit(c,location.x,location.z,density));
         scenery.render(shader);
         modelRenderer.render(world, frustum, shader);
         if (jeep != null) jeepModel.render(jeep, shader);
@@ -1754,7 +1739,8 @@ public class Main {
                 "Draws " + Mesh.drawCalls() + "  |  Triangles " + Mesh.triangles(),
                 "Chunks " + world.getLoadedChunks().size() + "  |  Visible " + rendering.visibleChunks
                         + "  |  Occluded " + rendering.occludedChunks
-                        + (rendering.traversedChunks > 0 ? "  |  Traced " + rendering.traversedChunks : ""),
+                        + (rendering.traversedChunks > 0 ? "  |  Traced " + rendering.traversedChunks : "")
+                        + (rendering.assistedChunks > 0 ? "  |  GPU tests " + rendering.assistedChunks : ""),
                 "Loaded occupied fine cells " + loaded.occupied() + "  |  Logical SVO entries " + loaded.nodes(),
                 String.format(Locale.ROOT, "Installed detail  %d quads / %.3f MiB", loaded.quads(),
                         loaded.bytes() / 1048576.),

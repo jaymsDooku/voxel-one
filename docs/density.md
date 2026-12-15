@@ -177,3 +177,40 @@ java -Dvoxel.brickTraversal=true -Ddensity.blocks=28 -Ddensity.settle=true -Drec
 ```
 
 The smoke reads a floating-point colour and depth target. Its independent CPU reference sorts all fine-grid plane crossings and samples the intervals using the chunk's material API. It checks 21 directed rays, 1,024 tied-plane seam cases and 8,192 seeded rays with exact normals and IDs and an absolute window-depth tolerance of 0.0001. Cases cover both projections, compensated jitter, six axes, diagonals, seams, empty space, near clipping, solid interiors and edits. It also checks foreground rejection, daylight response, picking, a water neighbour, glass exclusion, stale partial uploads, eviction and disposal. This measures correctness at sampled pixels, not frame throughput or performance on other GPUs.
+
+## Same-frame GPU visibility (DEN-008)
+
+Set `-Dvoxel.visibility=off|auto|force` on the desktop JVM. The default is **off**. Unrecognised values, unavailable OpenGL 4.3 and `-Dvoxel.gl33=true` select the ordinary path. This experiment is separate from `voxel.experimentalGpuDraw` and the GL 3.3 brick traversal prototype. Leave the other experimental draw switch off when measuring.
+
+- **Auto** measures eligible quads and page counts in each new camera's frustum and detail selection. It requires three consecutive frames with at least 65,536 quads and two pages to enter. It exits after six consecutive frames below 32,768 quads or two pages. Incompatible targets immediately reset the decision. These workload thresholds are experimental. A large visible mesh can still cost more with assistance.
+- **Force** bypasses the workload thresholds. Both modes need at least one eligible occluder and one candidate. F3 **GPU tests** counts chunks sent to compute. Generated triangle counts after indirect suppression are unavailable in game. Mesh draw and triangle counters include private prepass submissions and count requested indirect indices before suppression.
+- The prototype supports single-sample targets up to 4,000,000 pixels with the full viewport, conventional depth and opaque scene state. Scissoring, blending, stencil, unsafe depth state, a busy storage binding or incompatible clip controls bypass the pass. Resource or dispatch failures disable it on the affected renderer. The existing mixed scene depth and previous-frame HiZ are never used.
+
+Each selected frame clears a private 24-bit depth attachment. It draws at most 64 of the closest small opaque chunk meshes (1–2,048 quads) from the colour list using the same vertex program, camera, jitter and raster state. Dirty meshes, coarse proxies, traversed bricks, water, glass, ice and emitters cannot occlude. Models and scenery are separate draws. Edits, camera movement and eviction take effect through a fresh list and fresh depth each frame.
+
+Up to 32 larger opaque chunks (at most 16 pages each) are tested. One 64-lane workgroup per chunk projects its eight corners, expands for floating-point cancellation and two more pixels, then takes the maximum depth over the clipped rectangle. A clear pixel, near-plane intersection, camera inside the box or uncertain projection keeps all pages. Suppression requires the entire rectangle to be nearer by a depth bias of 0.0001 after expansion. The compute shader writes one indexed indirect draw command per page. Command and shader storage barriers precede consumption. Production never reads back depth. Every excluded chunk follows its ordinary path.
+
+### Reproduction and measurements
+
+Use a GL 4.3 desktop with a single-sample profile. The diagnostic requests a hidden core context. On Linux with Mesa the final command also constrains the reported GL version.
+
+```sh
+git rev-parse HEAD
+mvn -pl voxel-core -Dtest=VisibilityPolicyTest,FrameBudgetTest,GpuTimestampRingTest,BrickTraversalTest,MeshDataGeneratorTest,PagedMeshTest,DetailedMeshSchedulerTest,DensityStatsTest test
+mvn -DskipTests package
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+javac -cp "$JAR" -d target/visibility-smoke deploy/VisibilitySmoke.java
+java -cp "$JAR:target/visibility-smoke" dev.jayms.render.VisibilitySmoke
+MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 java -Dvoxel.gl33=true -cp "$JAR:target/visibility-smoke" dev.jayms.render.VisibilitySmoke
+```
+
+Local Linux trial on Mesa 25.0.7 llvmpipe (LLVM 19.1.7, 256 bits) with `MESA_GL_VERSION_OVERRIDE=4.3` and GLSL 430. The odd 321×219 target used RGBA16F, D24, single sampling, fixed subpixel jitter and unlit voxel colour. Each path warmed for eight iterations and ran 32 measured iterations, alternating which ran first. GL elapsed queries include clear, any private prepass, compute and final draws. Synchronous wall times include issuing those commands and waiting for the result. Both exclude setup, mesh generation, image readback and primitive queries. Memory covers mesh array bytes plus a four-byte estimate per depth texel and 320 command bytes when enabled. Driver and shader overhead are unknown.
+
+| Fixture | Path | Rear triangles generated | Mesh bytes | Extra bytes | GPU p50 / p95 ms | Wall p50 / p95 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| One visible checker block | Off | 24,576 | 2,665,008 | 0 | 0.162 / 0.204 | 1.671 / 1.907 |
+| One visible checker block | Force | 24,576 | 2,665,008 | 281,516 | 1.745 / 2.108 | 1.970 / 2.759 |
+| 20 hidden checker blocks | Off | 491,520 | 53,094,960 | 0 | 18.561 / 20.798 | 31.156 / 32.418 |
+| 20 hidden checker blocks | Force | 0 | 53,094,960 | 281,516 | 0.591 / 1.826 | 1.060 / 2.154 |
+
+All 1,265,382 RGBA/depth pixel comparisons across 18 scenes matched the bounded mesh path in each GL mode. The smoke checks wall-only controls, openings, dirty and transparent occluders, teleports, orthographic and perspective edges, near and inside cameras, eviction, unsupported state and coarse exclusion. The MSAA guard is exercised by supplying a multisample setting. GL 3.3 generated the full rear geometry. The software renderer benefited from complete occlusion and paid extra work for sparse visible detail. Keep the default off until physical GPUs and representative gameplay provide supporting evidence.

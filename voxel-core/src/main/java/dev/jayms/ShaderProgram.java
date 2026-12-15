@@ -30,6 +30,28 @@ public final class ShaderProgram implements AutoCloseable {
                 fragment.substring(0,start) + "#define BRICK_TRAVERSAL 1\n" + fragment.substring(start), null);
     }
 
+    public static ShaderProgram compute(String path) {
+        return new ShaderProgram(readFile(path));
+    }
+
+    private ShaderProgram(String computeSource) {
+        int shader = compileShader(org.lwjgl.opengl.GL43.GL_COMPUTE_SHADER, computeSource);
+        int program = glCreateProgram();
+        try {
+            glAttachShader(program, shader);
+            glLinkProgram(program);
+            if (glGetProgrami(program, GL_LINK_STATUS) == GL_FALSE)
+                throw new IllegalStateException("Compute link failed: " + glGetProgramInfoLog(program));
+            glDetachShader(program, shader);
+            programId = program;
+        } catch (RuntimeException failure) {
+            glDeleteProgram(program);
+            throw failure;
+        } finally {
+            glDeleteShader(shader);
+        }
+    }
+
     /** Capture vertex outputs in buffer order without a fragment stage. */
     public static ShaderProgram transformFeedback(String vertexPath, String... outputs) {
         if (outputs.length == 0) throw new IllegalArgumentException("Missing feedback outputs");

@@ -1,0 +1,65 @@
+#version 430 core
+// One workgroup tests the conservative screen rectangle for all pages of a chunk.
+// Cleared pixels are 1. A single uncovered sample keeps the entire chunk visible.
+layout(local_size_x=64) in;
+layout(std430,binding=0) writeonly buffer Draws { uint commands[]; };
+uniform sampler2D uDepth;
+uniform mat4 uProjection,uView;
+uniform vec3 uMin,uJitter;
+uniform int uCounts[16],uPages;
+shared float maxima[64];
+shared ivec2 firstPixel,span;
+shared float nearest;
+
+vec4 magnitude(mat4 m,vec4 a){
+    return abs(m[0])*a.x+abs(m[1])*a.y+abs(m[2])*a.z+abs(m[3])*a.w;
+}
+void bounds(){
+    nearest=0.;
+    span=ivec2(0);
+    firstPixel=ivec2(0);
+    vec3 lo=vec3(1.),hi=vec3(-1.);
+    // Bound transform round-off before dividing by W, including cancellation
+    // at large world coordinates. Near/eye intersections always draw.
+    vec4 error=64.*1.192093e-7*magnitude(uProjection,
+        magnitude(uView,vec4(max(abs(uMin),abs(uMin+16.)),1.)));
+    for(int i=0;i<8;i++){
+        vec3 p=uMin+vec3(i&1,(i>>1)&1,(i>>2)&1)*16.;
+        vec4 q=uProjection*uView*vec4(p,1);
+        if(!(q.w>error.w && q.z+q.w>error.z+error.w))return;
+        vec3 ndc=q.xyz/q.w;
+        vec3 margin=(error.xyz+abs(ndc)*error.w)/(q.w-error.w);
+        ndc.xy+=uJitter.xy;
+        if(any(isnan(ndc))||any(isinf(ndc))||any(isnan(margin))||any(isinf(margin)))return;
+        lo=min(lo,ndc-margin);
+        hi=max(hi,ndc+margin);
+    }
+    ivec2 size=textureSize(uDepth,0);
+    firstPixel=max(ivec2(0),ivec2(floor((max(lo.xy,vec2(-1))*.5+.5)*size))-2);
+    ivec2 last=min(size,ivec2(ceil((min(hi.xy,vec2(1))*.5+.5)*size))+2);
+    if(any(lessThanEqual(last,firstPixel)))return;
+    span=last-firstPixel;
+    nearest=lo.z*.5+.5-.0001;
+}
+void main(){
+    int lane=int(gl_LocalInvocationIndex);
+    if(lane==0)bounds();
+    barrier();
+    float depth=0.;
+    for(int i=lane;i<span.x*span.y;i+=64){
+        ivec2 pixel=firstPixel+ivec2(i%span.x,i/span.x);
+        depth=max(depth,texelFetch(uDepth,pixel,0).r);
+        if(depth>=nearest)break;
+    }
+    maxima[lane]=depth;
+    barrier();
+    if(lane==0){
+        float farthest=0.;
+        for(int i=0;i<64;i++)farthest=max(farthest,maxima[i]);
+        for(int p=0;p<uPages;p++){
+            commands[5*p]=nearest>farthest?0u:uint(uCounts[p]);
+            commands[5*p+1]=1u;
+            commands[5*p+2]=commands[5*p+3]=commands[5*p+4]=0u;
+        }
+    }
+}
