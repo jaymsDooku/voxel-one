@@ -197,73 +197,91 @@ public final class DistantTerrainRenderer implements AutoCloseable {
 
     public void update(World world, float x, float z) {
         frame++;
-        uploadNanos=uploadBytes=coverNanos=0;
-        if (owner!=world || terrain.stressGrid()!=world.terrain().stressGrid()) {
-            remove(t -> true);
-            cache.invalidate(t -> true);
-            cache.resetAge();
-            stamps.clear();
-            measurements.reset();
-            terrain=new Terrain(world.terrain().seed,world.terrain().version);
-            terrain.stressGrid(world.terrain().stressGrid());
-            owner=world;
-            revision=-1;
-            edits=Map.of();
-            plan=null;
-            casterRevision++;
-        }
-        int px = Math.floorDiv((int) Math.floor(x), 16) * 16;
-        int pz = Math.floorDiv((int) Math.floor(z), 16) * 16;
+        uploadNanos = uploadBytes = coverNanos = 0;
+        if (owner != world || terrain.stressGrid() != world.terrain().stressGrid()) resetTerrain(world);
+
+        updatePlan(planCenter(x), planCenter(z));
+        if (revision != world.editsVersion()) applyEdits(world);
+        coverRoots(world);
+        uploadReadyTiles(world);
+        queueMissingTiles();
+    }
+
+    private void resetTerrain(World world) {
+        remove(t -> true);
+        cache.invalidate(t -> true);
+        cache.resetAge();
+        stamps.clear();
+        measurements.reset();
+        terrain = new Terrain(world.terrain().seed, world.terrain().version);
+        terrain.stressGrid(world.terrain().stressGrid());
+        owner = world;
+        revision = -1;
+        edits = Map.of();
+        plan = null;
+        casterRevision++;
+    }
+
+    private static int planCenter(float coordinate) {
+        return Math.floorDiv((int) Math.floor(coordinate), 16) * 16;
+    }
+
+    private void updatePlan(int px, int pz) {
         long now = System.nanoTime();
         boolean moved = plan == null || planDirty || px != centerX || pz != centerZ;
-        // Under pressure a drained cut is the best affordable result. Re-ranking
-        // deferred siblings on every drain would repeatedly evict camera detail.
-        boolean drained=cache.deferred()==0 && pending.isEmpty() && meshes.size()==cache.limit();
-        if (moved || measurements.due(now,drained)) {
-            planDirty = false;
-            boolean jump=plan==null || Math.max(Math.abs(px-centerX),Math.abs(pz-centerZ))>=512;
-            if (jump) cache.resetAge();
-            int dx=jump ? 0 : lead(px-centerX), dz=jump ? 0 : lead(pz-centerZ);
-            centerX = px;
-            centerZ = pz;
-            plan = new DistantTerrainPlan(px,pz,screenProjection,screenHeight,orthographic,Math.max(0,elevation-24),radius,errorPixels,measurements::error);
-            measurements.planned(plan, now, !moved);
-            stamps.keySet().retainAll(new HashSet<>(plan.tiles()));
-            cache.replan(plan,px,pz,cacheMiB,measurements,dx,dz,frame,meshes.keySet());
-            selectedGeneration = -1;
-            remove(t -> !cache.admitted(t));
-            reprioritize();
+        // Re-ranking deferred siblings on every drain would repeatedly evict camera detail.
+        boolean drained = cache.deferred() == 0 && pending.isEmpty() && meshes.size() == cache.limit();
+        if (!moved && !measurements.due(now, drained)) return;
+
+        planDirty = false;
+        boolean jump = plan == null || Math.max(Math.abs(px - centerX), Math.abs(pz - centerZ)) >= 512;
+        if (jump) cache.resetAge();
+        int dx = jump ? 0 : lead(px - centerX);
+        int dz = jump ? 0 : lead(pz - centerZ);
+        centerX = px;
+        centerZ = pz;
+        plan = new DistantTerrainPlan(px, pz, screenProjection, screenHeight, orthographic,
+                Math.max(0, elevation - 24), radius, errorPixels, measurements::error);
+        measurements.planned(plan, now, !moved);
+        stamps.keySet().retainAll(new HashSet<>(plan.tiles()));
+        cache.replan(plan, px, pz, cacheMiB, measurements, dx, dz, frame, meshes.keySet());
+        selectedGeneration = -1;
+        remove(t -> !cache.admitted(t));
+        reprioritize();
+    }
+
+    private void applyEdits(World world) {
+        Map<String, Protocol.Edit> next = world.editsSnapshot();
+        var changed = DistantTerrainMesher.changedTiles(terrain, edits, next);
+        Predicate<DistantTerrainPlan.Tile> dirty = changed::contains;
+        for (var tile : plan.tiles()) {
+            if (!dirty.test(tile)) continue;
+            stamps.put(tile, world.editsVersion());
+            cache.waiting(tile, frame);
         }
-        if (revision != world.editsVersion()) {
-            Map<String, Protocol.Edit> next = world.editsSnapshot();
-            var changed = DistantTerrainMesher.changedTiles(terrain, edits, next);
-            Predicate<DistantTerrainPlan.Tile> dirty = changed::contains;
-            for (var tile:plan.tiles()) if (dirty.test(tile)) {
-                stamps.put(tile,world.editsVersion());
-                cache.waiting(tile,frame);
-            }
-            measurements.invalidate(changed);
-            cancel(dirty);
-            int blocked=cache.blocked();
-            var drop = cache.invalidateEdits(dirty, meshes.keySet());
-            if (blocked!=cache.blocked()) planDirty=true;
-            remove(drop::contains);
-            reprioritize();
-            edits = next;
-            mesher = new DistantTerrainMesher(terrain, edits.values(),hierarchy);
-            revision = world.editsVersion();
-            casterRevision++;
-        }
-        coverRoots(world);
-        long deadline=System.nanoTime()+1_500_000L;
-        while (System.nanoTime()<deadline && uploadBytes<FRAME_BYTES) {
-            int first=cache.firstMissing(meshes.keySet());
-            if (first>=cache.limit()) break;
-            var tile=cache.tile(first);
+        measurements.invalidate(changed);
+        cancel(dirty);
+        int blocked = cache.blocked();
+        var drop = cache.invalidateEdits(dirty, meshes.keySet());
+        if (blocked != cache.blocked()) planDirty = true;
+        remove(drop::contains);
+        reprioritize();
+        edits = next;
+        mesher = new DistantTerrainMesher(terrain, edits.values(), hierarchy);
+        revision = world.editsVersion();
+        casterRevision++;
+    }
+
+    private void uploadReadyTiles(World world) {
+        long deadline = System.nanoTime() + 1_500_000L;
+        while (System.nanoTime() < deadline && uploadBytes < FRAME_BYTES) {
+            int first = cache.firstMissing(meshes.keySet());
+            if (first >= cache.limit()) break;
+            var tile = cache.tile(first);
             if (!tile.equals(staging)) abandonUpload();
             try {
                 if (!reserveGroup(first)) break;
-                if (!publish(world,tile,deadline)) break;
+                if (!publish(world, tile, deadline)) break;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("Terrain generation interrupted", e);
@@ -271,21 +289,26 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 throw new IllegalStateException("Terrain generation failed", e.getCause());
             }
         }
-        for (int i=cache.firstMissing(meshes.keySet());i<cache.limit() && pending.size()<MAX_PENDING;i++) {
-            var tile=cache.tile(i);
-            if (!cache.needsBuild(tile,meshes.keySet()) || pending.containsKey(tile)) continue;
-            var job=queue.reserve(stamps.getOrDefault(tile,0L),() -> {
-                long start=System.nanoTime();
-                // Dirty tasks are cancelled before the new index is published.
-                // Unaffected queued jobs need not pin historical edit indexes.
-                var result=mesher.prepare(tile);
-                lastBuildNanos=System.nanoTime()-start;
-                return result;
-            });
-            if (job==null) break; // A cancelled callable is still unwinding.
-            pending.put(tile,job);
+    }
+
+    private void queueMissingTiles() {
+        int first = cache.firstMissing(meshes.keySet());
+        for (int i = first; i < cache.limit() && pending.size() < MAX_PENDING; i++) {
+            var tile = cache.tile(i);
+            if (!cache.needsBuild(tile, meshes.keySet()) || pending.containsKey(tile)) continue;
+            var job = queue.reserve(stamps.getOrDefault(tile, 0L), () -> prepareTile(tile));
+            if (job == null) break; // A cancelled callable is still unwinding.
+            pending.put(tile, job);
             worker.execute(job);
         }
+    }
+
+    private DistantTerrainMesher.Prepared prepareTile(DistantTerrainPlan.Tile tile) {
+        long start = System.nanoTime();
+        // Read the current mesher on the worker. Dirty jobs are cancelled before publication.
+        var result = mesher.prepare(tile);
+        lastBuildNanos = System.nanoTime() - start;
+        return result;
     }
 
     static int lead(int delta) { return Math.max(-96,Math.min(96,delta*4)); }
