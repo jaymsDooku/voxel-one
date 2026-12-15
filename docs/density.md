@@ -345,6 +345,26 @@ done
 
 The 3.3 option requests a 3.3 core context. Check the actual GL version in the log. On Mesa, prefix the 3.3 command with `MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330` to cap the version. Keep the summaries and raw `frames.csv` and `edits.csv`. Repeat on another GPU vendor and record the GPU model, dedicated VRAM, CPU, RAM, driver and OS. The default is 120 seconds warm per run, Low, 64 detail, 512 horizon, AA, shadows, automatic exposure and vsync disabled. Check effective settings in stdout. Shorter diagnostics such as `-Dseconds=60` run three actions instead of five.
 
+### Frame-indexed comparisons
+
+For paired runs, build both client jars and use **the same replay source** with each. Set `REV` to the revision that produced `JAR`, choose a fresh output directory per run, and retain stdout and the exit status. For example, with the variables above, run the standalone scheduling checks and then a short diagnostic.
+
+```sh
+classes=$(mktemp -d)
+javac -cp "$JAR" -d "$classes" deploy/DenseCityReplay{,Test}.java
+java -cp "$classes:$JAR" DenseCityReplayTest
+java -Xmx5g -Drevision="$REV" -Dframes=100 -Dactions=3 \
+  -cp "$classes:$JAR" DenseCityReplay "target/fixed-$REV"
+java -Xmx5g -Drevision="$REV" -Dframes=100 -Dactions=3 -Dreference=true \
+  -cp "$classes:$JAR" DenseCityReplay "target/reference-$REV"
+```
+
+Omit `seconds`, recording and interactive play for fixed runs. Use decimal integers without leading zeros. The route must visit all 11 segments (34 to 1,000,000 frames). Choose an odd action count from 3 through 30% of the frame count, default 5. With N frames and A actions, zero-based warm index i uses camera time i/N. Action a starts at floor(3Na/(10A)). A pending edit at the next scheduled action fails the run. The last must be visible before the camera leaves segment 0 at 34%. Choose enough frames for asynchronous uploads on both systems. The next callback samples the last interval, giving exactly N one-based warm CSV rows. Edit indices and PNG names use i, equal to warm row `frame` minus one.
+
+Reference mode saves the last back buffer of each segment before swap as `reference-<segment>-<i>.png`. Full readback and PNG encoding invalidate timings. Both reference and F10 runs report `timing_valid=false`. Even timed runs include the synchronous one-pixel visibility check during pending edits. Accept only successful runs. Check `run.properties` for the input digest, fixed occupancy, host and driver details, effective graphics settings, mode and separate cold costs. Match route poses and actual render dimensions across runs. Cold frame counts, worker completion, animation and GPU query availability can vary.
+
+Compute nearest-rank frame percentiles from warm `wall_ns`. GPU columns expose existing delayed queries in milliseconds, without waiting. Frame and atmosphere sample counts include cold results. The frame, atmosphere and atmosphere table averages are exponentially smoothed. Last values for shadows, probes, terrain, water, post, atmosphere and its table can repeat stale results. Unavailable values appear as `NaN`. These counters cannot assign a GPU cost to an individual camera pose. Never add overlapping stage times.
+
 ### Counting and checks
 
 The fixed census covers X −48…63, Y −32…127, Z −32…79 in block coordinates. Summing the octree occupancy once per loaded chunk key gives a spatial count in 1/16 units. For each of 608 model placements, substitute the window's 1,482 occupied cells for its 4,096-cell placeholder. Of 8,220,835,840 slots in 490 chunks, **3,007,365,056 are occupied**. Authored non-air overrides account for 117,247,936 and the remaining generated terrain accounts for 2,890,117,120. The authored regions in this fixture are disjoint. The 29,224 overrides include 83 distinct non-air codes. This census is independent of the packed slab benchmark.
