@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T05:37:08+00:00",
+  "updatedAt": "2026-12-15T05:51:24+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6124,11 +6124,41 @@
           "kind": "image",
           "label": "den010 f3.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den010-f3.png"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-011 \u00b7 Share immutable detail and trial finer assets",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/294"
+        },
+        {
+          "kind": "image",
+          "label": "den011 base.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den011-base.png"
+        },
+        {
+          "kind": "image",
+          "label": "den011 detail.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den011-detail.png"
+        },
+        {
+          "kind": "video",
+          "label": "den011 arcade.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den011-arcade.mp4"
+        },
+        {
+          "kind": "report",
+          "label": "den011 metrics.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den011-metrics.txt"
+        },
+        {
+          "kind": "report",
+          "label": "den011 sharing.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den011-sharing.csv"
         }
       ],
       "status": "in_progress",
-      "note": "Fifth epic merged in #290 and #292. Jumping between distant areas now presents temporary coarse terrain immediately. V6 needed up to 7.67 seconds to return to step 1 in the 64 MiB replay. Next is optional finer visual detail.",
-      "updatedAt": "2026-12-15T05:30:16+00:00"
+      "note": "DEN-011 merged in #294. Matched Mesa captures show 1/32 cosmetic mortar and grille trim with identical saves. Sharing saved 98% for identical bricks and cost 1.7% extra for unique ones. Starting the playable city benchmark. Hardware qualification needs discrete GPUs.",
+      "updatedAt": "2026-12-15T05:51:24+00:00"
     },
     {
       "id": "phy-003",
