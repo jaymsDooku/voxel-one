@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T04:59:37+00:00",
+  "updatedAt": "2026-12-15T05:05:51+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6064,11 +6064,31 @@
           "kind": "video",
           "label": "den008 gate.mp4",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den008-gate.mp4"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-009 \u00b7 Summarize fine detail for distant terrain",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/290"
+        },
+        {
+          "kind": "report",
+          "label": "den009 hierarchy.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den009-hierarchy.csv"
+        },
+        {
+          "kind": "video",
+          "label": "den009 approach.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den009-approach.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "den009 bridge.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den009-bridge.png"
         }
       ],
       "status": "in_progress",
-      "note": "Fourth epic merged. #288 passed full-frame colour and depth parity on Mesa GL 3.3 and 4.3. Visibility assistance skipped all hidden triangles in the dense fixture but slowed sparse draws, so the default stays off. Starting hierarchy summaries.",
-      "updatedAt": "2026-12-15T04:42:01+00:00"
+      "note": "DEN-009 merged in #290. 150 authored shaft, arch, rail, bridge and foliage cases, plus 400 independent cold-versus-cached checks, matched. Mesa GL replay preserved the bridge approach. Starting streaming pressure and recovery tests.",
+      "updatedAt": "2026-12-15T05:05:51+00:00"
     },
     {
       "id": "phy-003",
