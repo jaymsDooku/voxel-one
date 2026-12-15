@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:38:04+00:00",
+  "updatedAt": "2026-12-15T03:39:05+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6009,11 +6009,16 @@
           "kind": "report",
           "label": "den005 layouts.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den005-layouts.csv"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-006 \u00b7 Persist and synchronize brick revisions",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/283"
         }
       ],
       "status": "in_progress",
-      "note": "DEN-005 merged in #280. Both engine layouts verified every slot and 2,013,265,920 occupied cells. The 16\u00b3 cache used about 62 MiB of estimated metadata plus 1 GiB of indices. V3 and V6 game read and mesh parity checks passed. Storage results only. DEN-006 covers persistence and synchronization.",
-      "updatedAt": "2026-12-15T03:17:13+00:00"
+      "note": "DEN-006 passed a 2,000,000-override cold reload and 64 corruption cases at 09d6bd46. Rechecking multiplayer delivery after NET-05 merged into the same server file. PR #283 remains open for renewed review and CI.",
+      "updatedAt": "2026-12-15T03:39:05+00:00"
     },
     {
       "id": "phy-003",
