@@ -10,13 +10,21 @@ public final class SparseVoxelOctree {
     private static final class Node {
         final int color;
         final Node[] children;
+        // Null marks leaves and branches built by generation, fill or decoding.
+        final Object owner;
 
         Node(int color) {
             this.color = color;
             children = null;
+            owner = null;
         }
 
         Node(Node[] children) {
+            this(children, null);
+        }
+
+        Node(Node[] children, Object owner) {
+            this.owner = owner;
             color = 0;
             this.children = children;
         }
@@ -27,6 +35,10 @@ public final class SparseVoxelOctree {
     private Node root;
     private final int size;
     private boolean frozen;
+
+    // A token belongs to one handle until its next snapshot. Never share the
+    // token with the snapshot or let a node retain the owning tree itself.
+    private Object owner;
 
     public SparseVoxelOctree(int size) {
         if (size < 1 || size > 256 || (size & (size - 1)) != 0)
@@ -75,46 +87,65 @@ public final class SparseVoxelOctree {
     public int get(int x, int y, int z) {
         if (x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size) return 0;
         Node n = root;
-        for (int half = size / 2; n != null && n.children != null; half /= 2) {
-            int index = (x >= half ? 1 : 0) | (y >= half ? 2 : 0) | (z >= half ? 4 : 0);
-            if (x >= half) x -= half;
-            if (y >= half) y -= half;
-            if (z >= half) z -= half;
-            n = n.children[index];
+        for (int bit = Integer.numberOfTrailingZeros(size) - 1;
+                n != null && n.children != null; bit--) {
+            n = n.children[octant(x, y, z, bit)];
         }
         return n == null ? 0 : n.color;
     }
 
-    public void set(int x, int y, int z, int color) {
+    public synchronized void set(int x, int y, int z, int color) {
         if (frozen) throw new IllegalStateException("Published models are immutable");
         if (x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size)
             throw new IndexOutOfBoundsException();
         if (color != 0 && (color >>> 24) != 255)
             throw new IllegalArgumentException("Color must be opaque ARGB or air");
-        root = set(root, size, x, y, z, color);
+        if (owner == null) owner = new Object();
+        root = set(root, Integer.numberOfTrailingZeros(size) - 1, x, y, z, color);
     }
 
-    private static Node set(Node n, int size, int x, int y, int z, int color) {
-        if (size == 1) return color == 0 ? null : new Node(color);
-        if (n != null && n.children == null && n.color == color || n == null && color == 0)
-            return n;
-        int h = size / 2;
-        Node[] children = n != null && n.children != null ? n.children.clone() : new Node[8];
-        if (n != null && n.children == null) java.util.Arrays.fill(children, n);
-        int index = (x >= h ? 1 : 0) | (y >= h ? 2 : 0) | (z >= h ? 4 : 0);
-        children[index] = set(children[index], h, x % h, y % h, z % h, color);
-        int first = children[0] == null ? 0 : children[0].color;
-        boolean uniform = true;
-        for (Node child : children)
-            if (child != null && child.children != null
-                    || (child == null ? 0 : child.color) != first) {
-                uniform = false;
-                break;
-            }
-        return uniform ? (first == 0 ? null : new Node(first)) : new Node(children);
+    // At each level the next coordinate bits select X, Y and Z in wire order.
+    private static int octant(int x, int y, int z, int bit) {
+        return (x >>> bit & 1) | ((y << 1) >>> bit & 2) | ((z << 2) >>> bit & 4);
     }
 
-    public void fill(int x0, int y0, int z0, int x1, int y1, int z1, int color) {
+    private Node set(Node n, int bit, int x, int y, int z, int color) {
+        Node[] old = n == null ? null : n.children;
+        if (old == null && (n == null ? 0 : n.color) == color) return n;
+        if (bit < 0) return color == 0 ? null : new Node(color);
+
+        int index = octant(x, y, z, bit);
+        Node child = old == null ? n : old[index];
+        Node replacement = set(child, bit - 1, x, y, z, color);
+        // Decoding permits uncollapsed branches. Even an identical write
+        // canonicalizes uniform ancestors along its path.
+        if (child == replacement) return old != null && uniformChildren(old, replacement) ? replacement : n;
+
+        boolean exclusive = old != null && n.owner == owner;
+        Node[] children;
+        if (old == null) {
+            children = new Node[8];
+            if (n != null) java.util.Arrays.fill(children, n);
+        } else {
+            children = exclusive ? old : old.clone();
+        }
+        children[index] = replacement;
+        if (uniformChildren(children, replacement)) return replacement;
+        return exclusive ? n : new Node(children, owner);
+    }
+
+    private static boolean uniformChildren(Node[] children, Node replacement) {
+        // A branch cannot collapse while even one child is nonuniform.
+        if (replacement != null && replacement.children != null) return false;
+        for (Node sibling : children) {
+            if (sibling == replacement) continue;
+            if (sibling == null || replacement == null || sibling.children != null
+                    || sibling.color != replacement.color) return false;
+        }
+        return true;
+    }
+
+    public synchronized void fill(int x0, int y0, int z0, int x1, int y1, int z1, int color) {
         if (frozen) throw new IllegalStateException("Published octrees are immutable");
         if (x0 < 0 || y0 < 0 || z0 < 0 || x1 > size || y1 > size || z1 > size || x1 < x0 || y1 < y0
                 || z1 < z0) throw new IndexOutOfBoundsException();
@@ -173,8 +204,9 @@ public final class SparseVoxelOctree {
         return n == null ? 0 : n.children == null ? n.color : -1;
     }
 
-    public SparseVoxelOctree region(int x, int y, int z, int side) {
+    public synchronized SparseVoxelOctree region(int x, int y, int z, int side) {
         SparseVoxelOctree result = new SparseVoxelOctree(side);
+        owner = null;
         result.root = regionNode(x, y, z, side);
         return result;
     }
@@ -205,14 +237,21 @@ public final class SparseVoxelOctree {
         return n;
     }
 
-    // Nodes are persistent: edits copy only the path to a leaf, so snapshots share safely.
+    // Revoke exclusive mutation before exposing a root. The next write
+    // starts a new generation and clones only the affected shared path.
+    private synchronized Node snapshot() {
+        owner = null;
+        return root;
+    }
+
     public SparseVoxelOctree copy() {
         SparseVoxelOctree c = new SparseVoxelOctree(size);
-        c.root = root;
+        c.root = snapshot();
         return c;
     }
 
-    public SparseVoxelOctree freeze() {
+    public synchronized SparseVoxelOctree freeze() {
+        owner = null;
         frozen = true;
         return this;
     }
@@ -411,7 +450,7 @@ public final class SparseVoxelOctree {
     public void write(DataOutputStream out) throws IOException {
         out.writeByte(size == 256 ? 0 : size);
         if (size == 256) out.writeShort(size);
-        write(root, out);
+        write(snapshot(), out);
     }
 
     private static void write(Node n, DataOutputStream out) throws IOException {
