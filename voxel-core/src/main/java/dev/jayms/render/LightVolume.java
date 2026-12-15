@@ -156,26 +156,56 @@ public final class LightVolume {
             for (int dx = 0; dx < width; dx++) {
                 if (Thread.currentThread().isInterrupted())
                     throw new java.util.concurrent.CancellationException();
-                // Within a footprint all leaf intersections and attenuation agree.
-                // The old max-per-leaf reduction commutes with monotone attenuation,
-                // including a finer roof above the volume. Stop at the first blocker.
-                int step = skyStep[dx + width * dz];
-                for (int az = 0; az < UNIT; az += step)
-                    for (int ax = 0; ax < UNIT; ax += step) {
-                        int light = incoming(source, x + dx, y + height, z + dz, ax, az, step);
-                        for (int micro = height * UNIT - 1; micro >= 0 && light > 0; ) {
-                            int id = at(dx * UNIT + ax, micro, dz * UNIT + az);
-                            int side = side(id), op = opacity(material[id]);
-                            if (op == 255) light = 0;
-                            else if (op != 0) light = Math.max(0, light - 2 * side);
-                            if (light > sky[id]) {
-                                sky[id] = (short) light;
-                                offer(id);
-                            }
-                            micro -= side;
-                        }
-                    }
+                seedSkyColumn(source, dx, dz, skyStep[dx + width * dz]);
             }
+    }
+
+    private void seedSkyColumn(Sampler source, int dx, int dz, int step) {
+        // Every ray in a footprint crosses the same leaves, so only its brightest
+        // incoming sample needs to travel through the column.
+        for (int az = 0; az < UNIT; az += step) {
+            for (int ax = 0; ax < UNIT; ax += step) {
+                int light = incomingSky(source, x + dx, z + dz, ax, az, step);
+                traceSkyRay(dx * UNIT + ax, dz * UNIT + az, light);
+            }
+        }
+    }
+
+    private int incomingSky(
+            Sampler source, int worldX, int worldZ, int startX, int startZ, int step) {
+        int top = y + height;
+        if (step == UNIT) {
+            float visibility = source.skyVisibility(worldX + .5f, top, worldZ + .5f);
+            return Math.round(FULL * Math.max(0, Math.min(1, visibility)));
+        }
+
+        // A roof above the volume may have openings finer than this footprint.
+        float brightest = 0;
+        for (int u = startX; u < startX + step; u++) {
+            float sampleX = worldX + (u + .5f) / UNIT;
+            for (int v = startZ; v < startZ + step; v++) {
+                float sampleZ = worldZ + (v + .5f) / UNIT;
+                brightest = Math.max(brightest, source.skyVisibility(sampleX, top, sampleZ));
+                if (brightest >= 1) return FULL;
+            }
+        }
+        return Math.round(FULL * brightest);
+    }
+
+    private void traceSkyRay(int microX, int microZ, int light) {
+        for (int microY = height * UNIT - 1; microY >= 0 && light > 0; ) {
+            int leaf = at(microX, microY, microZ);
+            int opacity = opacity(material[leaf]);
+            if (opacity == 255) return;
+
+            int size = side(leaf);
+            if (opacity != 0) light = Math.max(0, light - 2 * size);
+            if (light > sky[leaf]) {
+                sky[leaf] = (short) light;
+                offer(leaf);
+            }
+            microY -= size;
+        }
     }
 
     private void seedLocalLight(float ambient) {
@@ -264,18 +294,6 @@ public final class LightVolume {
         uniformRoots = details.isEmpty();
         details.clear();
         coarseDetails = null;
-    }
-
-    private static int incoming(Sampler source, int x, int y, int z, int ax, int az, int step) {
-        if (step == UNIT)
-            return Math.round(FULL*Math.max(0,Math.min(1,source.skyVisibility(x+.5f,y,z+.5f))));
-        float max = 0;
-        for (int u = ax; u < ax+step; u++)
-            for (int v = az; v < az+step; v++) {
-                max = Math.max(max,source.skyVisibility(x+(u+.5f)/UNIT,y,z+(v+.5f)/UNIT));
-                if (max >= 1) return FULL;
-            }
-        return Math.round(FULL*max);
     }
 
     // Dynamic sky has no color bounce. Only non-emissive opaque stacks can collapse.
