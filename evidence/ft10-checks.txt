@@ -1,0 +1,12 @@
+run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.037 s -- in dev.jayms.render.FrameBudgetTest
+run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.078 s -- in dev.jayms.RenderingAlgorithmsTest
+run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.036 s -- in dev.jayms.render.TransportMipTest
+run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.016 s -- in dev.jayms.OpaqueDetailTest
+run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in dev.jayms.render.SimplePostTest
+run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in dev.jayms.render.GpuTimestampRingTest
+run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.324 s -- in dev.jayms.net.BrickSessionTest
+run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.913 s -- in dev.jayms.DenseDistrictTest
+PASS same-frame lighting HDR and depth 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Playtest: PASS. GL 3.3 staged upload integration on inherited role display; Mesa llvmpipe; synthetic world. Exact GPU readback of sky/fine roots, fine nodes and irradiance; byte-ca
+PASS same-frame lighting HDR and depth 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Playtest: PASS. GL 3.3 staged upload integration on inherited role display; Mesa llvmpipe; synthetic world. Exact GPU readback of sky/fine roots, fine nodes and irradiance; byte-ca
