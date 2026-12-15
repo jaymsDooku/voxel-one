@@ -19,6 +19,17 @@ public final class PhysicsScene implements AutoCloseable {
     public final RigidBody vehicle,platform,door,boat;
     public final float[] erosionHeight=new float[96],erosionWater=new float[96],sediment=new float[96];
     public int detached;public float time;public boolean paused;public int scene=1;public boolean xpbd=true;
+    private TruckRoute route;
+
+    public TruckRoute route() {
+        if (route == null) route = new TruckRoute(false);
+        return route;
+    }
+
+    public PhysicsWorld activeWorld() { return scene == 5 ? route().physics : physics; }
+
+    public void restartTruck(boolean loaded) { route = new TruckRoute(loaded); }
+
     public PhysicsScene() {
         voxels.addChunk(new ChunkPos(0,0,0),new Chunk());
         for(int x=0;x<16;x++)for(int z=0;z<16;z++)voxels.setBlock(x,0,z,Blocks.STONE);
@@ -60,7 +71,16 @@ public final class PhysicsScene implements AutoCloseable {
     }
 
     public void step(float dt, float drive, Vector3f walking, boolean jump, PhysicsDiagnostics diagnostics, long tick) {
+        step(dt, drive, 0, 0, walking, jump, diagnostics, tick);
+    }
+
+    public void step(float dt, float drive, float steer, float brake, Vector3f walking, boolean jump,
+                     PhysicsDiagnostics diagnostics, long tick) {
         if(paused)return;dt=Math.min(dt,1f/30);time+=dt;
+        if (scene == 5) {
+            route().step(dt,drive,steer,brake,diagnostics,tick);
+            return;
+        }
         platform.velocity.set(0,(float)Math.cos(time)*.8f,0);
         vehicle.force.add(VehicleForces.dragLift(vehicle.velocity,physics.wind,1.2f,4,.8f,.1f,new Vector3f(0,1,0)));
         for(int i=0;i<4;i++) {

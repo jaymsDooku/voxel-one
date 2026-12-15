@@ -35,8 +35,8 @@ final class PhysicsOverlay {
         ui.text("Bodies " + t.bodyIds().size() + "   Sleeping " + t.sleeping() + "   Joints " + t.joints()
                 + "   Overlaps " + t.overlaps() + "   Contact visits " + t.contactVisits() + "   Normals "
                 + t.samples().size() + (t.truncated() ? " (truncated)" : ""), 18, top + 75, 1.2f);
-        if (scene.scene == 3 || scene.scene == 4 || scene.physics.bodies.size() != t.bodyIds().size()) return;
-        int header = scene.lastFailure == null ? 105 : 137;
+        if (scene.scene == 3 || scene.scene == 4 || scene.activeWorld().bodies.size() != t.bodyIds().size()) return;
+        int header = scene.scene == 5 || scene.lastFailure == null ? 105 : 137;
         for (var c : t.samples()) {
             var start = new Vector3f(c.x(), c.y(), c.z());
             var a = project(camera, width, height, start);
@@ -54,13 +54,13 @@ final class PhysicsOverlay {
         // Dynamic and kinematic labels have priority in crowded views.
         // Leave space around the structural-failure marker as well.
         var placed = new ArrayList<Label>();
-        if (scene.lastFailure != null) {
+        if (scene.scene != 5 && scene.lastFailure != null) {
             var p = project(camera, width, height, scene.lastFailure.cell().center());
             if (p != null) placed.add(new Label(p.x, p.y, 24, 24));
         }
         for (int pass = 0; pass < 2; pass++) {
             for (int i = 0; i < t.bodyIds().size(); i++) {
-                var body = scene.physics.bodies.get(i);
+                var body = scene.activeWorld().bodies.get(i);
                 if ((body.inverseMass > 0 || body.kinematic) != (pass == 0)) continue;
                 var p = project(camera, width, height, body.position);
                 if (p == null || p.y < header + 10 || p.y > top - 10) continue;
