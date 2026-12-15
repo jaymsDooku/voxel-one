@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:20:45+00:00",
+  "updatedAt": "2026-12-15T01:34:40+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5819,6 +5819,21 @@
       "status": "in_progress",
       "note": "Planned deterministic stack, bridge and basin fixtures. Implementation underway in isolated worktree.",
       "updatedAt": "2026-12-15T01:20:45+00:00"
+    },
+    {
+      "id": "net-01",
+      "title": "NET-01 \u00b7 Instrument the multiplayer request path",
+      "description": "Preparing the protocol 30 baseline and planning server telemetry. Independent review follows the implementation.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Scope and acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/221"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Preparing the protocol 30 baseline and planning server telemetry. Independent review follows the implementation.",
+      "updatedAt": "2026-12-15T01:34:40+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
