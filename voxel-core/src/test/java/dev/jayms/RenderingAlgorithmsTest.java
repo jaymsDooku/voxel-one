@@ -69,6 +69,34 @@ class RenderingAlgorithmsTest {
         assertTrue(f.distance[center]<0);assertTrue(f.distance[center+1]>0);assertTrue(f.radiance[center*4]>3);assertEquals(1,f.radiance[center*4+3]);
         assertTrue(f.distance[center+2]>=f.distance[center+1]);for(float[] probes:f.probes)for(float value:probes)assertTrue(Float.isFinite(value));
     }
+
+    @Test
+    void probeUsesParentOnlyWhenTheNearIntervalIsClear() {
+        int side = 17;
+        int[] material = new int[side * side * side];
+        byte[] light = new byte[material.length * 4];
+        int stone = WorldVoxels.encode(Blocks.STONE);
+
+        // Direction zero starts at (4,4,4). Its parent starts at (8,8,8)
+        // and reaches the red cell at the first step of the far interval.
+        int far = 9 + side * (16 + side * 8);
+        material[far] = stone;
+        light[far * 4] = 127;
+        var clear = new TransportField(side, side, side, material, light, true);
+        assertArrayEquals(new float[] {.15f, 0, 0, 1}, java.util.Arrays.copyOf(clear.probes[0], 4));
+
+        // A green hit one step from the near origin takes precedence over red.
+        int near = 4 + side * (5 + side * 4);
+        material[near] = stone;
+        light[near * 4 + 1] = 127;
+        var blocked = new TransportField(side, side, side, material, light, true);
+        assertArrayEquals(new float[] {0, .15f, 0, 1}, java.util.Arrays.copyOf(blocked.probes[0], 4));
+
+        material[4 + side * (4 + side * 4)] = stone;
+        var invalid = new TransportField(side, side, side, material, light, true);
+        assertArrayEquals(new float[4], java.util.Arrays.copyOf(invalid.probes[0], 4));
+    }
+
     @Test void atmosphereIsFiniteAndSunwardScatteringIsBrighter(){
         Vector3f sun=new Vector3f(.4f,.8f,.2f).normalize();
         Vector3f forward=Atmosphere.radiance(sun,sun,1,1),away=Atmosphere.radiance(new Vector3f(sun).negate(),sun,1,1);
