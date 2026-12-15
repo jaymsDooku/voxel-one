@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:55:41+00:00",
+  "updatedAt": "2026-12-15T04:08:41+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6324,11 +6324,16 @@
           "kind": "image",
           "label": "phy009 fracture.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy009-fracture.png"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/285"
         }
       ],
-      "status": "in_progress",
-      "note": "466 tests passed. Verified compression failure location and stress in packaged lab with F10 recording on Linux Xvfb.",
-      "updatedAt": "2026-12-15T03:55:41+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #285 merged at 15f6e7f. 466 tests passed and native lab failure location verified.",
+      "updatedAt": "2026-12-15T04:08:41+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
