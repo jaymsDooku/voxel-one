@@ -16,7 +16,7 @@ The engine package `dev.jayms.physics` exposes the following systems. Units are 
 | raycasting | `PhysicsWorld.raycast`; the existing `BlockRaycaster` remains the terrain picking path |
 | ground/slope; stairs | `VoxelMotion.groundNormal` samples three feet contacts; controller support normals and slope limits; production walker sweeps exact voxel leaves and climbs 0.6-block steps, mounted walkers 1 block |
 | platforms; triggers | `CharacterController` carries the supported character with a kinematic body; `PhysicsWorld` exposes overlaps, entered and exited sets |
-| destruction; support; components; debris | `Destruction` owns an explicitly registered voxel scene; six-neighbour `VoxelStructures.analyze` classifies anchored components, then removes unsupported cells and creates physical debris |
+| destruction; support; components; debris | `Destruction` owns an explicitly registered voxel scene; `StructuralIndex` checks support after edits and `VoxelStructures.analyze` remains available for a full scan |
 | constrained bodies; hinges/doors; springs; cables | `Constraints.Distance`, `Hinge`, `Spring`; rope distance is unilateral, hinge aligns anchors and axes while leaving hinge rotation free |
 | suspension; wheels | `VehicleForces.Wheel` computes spring/damper support, slip-limited traction, brake torque and wheel angular speed; four contacts drive the lab vehicle |
 | buoyancy; cellular water | Submerged-volume force in `VehicleForces.buoyancy`; a floating box in scene 3; conservative bounded `FluidGrid` water transport with solid barriers |
@@ -183,6 +183,29 @@ In lab scene 1, press D to remove the support. The 25 bricks and three remaining
 
 The spatial grid indexes the union of transformed child bounds. Contacts, sweeps, character movement, triggers and rays test child boxes with the existing 98% collision size. Rendering uses the same boxes. Child friction and restitution govern the contact, while the parent receives the linear and angular impulses. Trigger events and ray results identify the parent. Swept trigger tests merge child overlap intervals so crossing an open gap produces an exit and re-entry, while continuous handoffs stay inside. Detachment removes references to the former static colliders immediately, allowing a snapshot before the next tick. The contact cache and replay state retain child indices. Snapshots are for the same engine build only. The fixed-topology replay API can start from a detached scene.
 
-Construction costs O(n log n) for sorting and O(n) for the mass and inertia sums. A candidate pair with n and m boxes can require n × m child checks per sweep or solver iteration. There is no child spatial index. The existing 8,192-cell connectivity limit and spatial grid bounds still apply. This implementation assumes rigid connections after detachment, with no secondary fracture. Orientation stays fixed within a linear sweep.
+Construction costs O(n log n) for sorting and O(n) for the mass and inertia sums. A candidate pair with n and m boxes can require n × m child checks per sweep or solver iteration. There is no child spatial index. The default connectivity budget is 8,192 visits per call. Large components can span calls and still have to fit the spatial grid bounds. This implementation assumes rigid connections after detachment, with no secondary fracture. Orientation stays fixed within a linear sweep.
 
 Run `mvn -pl voxel-physics -am -Dtest=VoxelCompoundTest,PhysicsTest,PhysicalMaterialsTest,ContactCacheTest -Dsurefire.failIfNoSpecifiedTests=false test`. Three unit cubes of 1 kg at cells (0,0,0), (1,0,0) and (0,1,0) have centre (5/6, 5/6, 1/2) m. Diagonal inertia is (7/6, 7/6, 11/6) kg·m² and Ixy is 1/3 kg·m². Tests cover that tensor, mixed densities, rotated point impulses, 480 m/s probes through the gap and into the arm, two overlapping compound bounds, and byte-identical snapshots with 120 subsequent tick comparisons.
+
+
+## Incremental structural support (PHY-008)
+
+`Destruction` tracks six-face adjacency. Corners and edges alone supply no support. Place cells with the foundation flag or call `setFoundation(cell, supported)` to change it without editing the block. Placement and foundation changes queue work for `detach()`. Destroy, fracture and explosion run a pass after applying their direct edits. The index seeds each changed cell and its six neighbors, so cutting a connector checks every surviving branch. It keeps component labels and chunk dependencies for unaffected structures. A removed collider wakes its former dynamic contacts and their connected neighbors.
+
+Existing constructors and the lab use isolated scenes. In that mode the registered set is the entire structure. For streamed data use an explicit constructor, for example
+
+```java
+var scene = new Destruction(world, physics, PhysicalMaterials.DEFAULTS,
+        Destruction.Boundaries.STREAMED, 8192);
+scene.registerLoaded(cell, true); // An already loaded foundation
+scene.setStructuralReady(chunk, true); // After registering the whole chunk
+int detached = scene.detach();
+var report = scene.lastScan();
+```
+
+- The owner supplies structural membership and foundation metadata. Use `registerLoaded` to mirror existing complete blocks, including removals to air or water, without generating new world edits. Use `place` to author a structural cell. Arbitrary partial-cell imports are outside this interface.
+- Each visited cell depends on its own chunk and all face-neighbor chunks. The index uses `ChunkPos.fromBlock` for negative and positive coordinates. A loaded chunk is unknown until the owner confirms registration, even if it contains no structure. Use `setStructuralReady(chunk, false)` before refreshing an incomplete registration. Unloading or replacing a chunk revokes its confirmation at the next scan. Existing registrations remain until the owner reconciles them. Refresh changed registrations, confirm readiness again and call `detach()`. No terrain sampling or world edits are required merely to report residency.
+- A component touching unknown data stays in place. The scan retries it when its dependencies change. The report lists missing chunks and completed but deferred components. For local work, `budgetExhausted()` means more seeds remain. Call `detach()` on later ticks until it clears. `overruns()` counts calls that hit the budget with unfinished work. Pending seeds are starting points, not a remaining cell estimate. An edit touching an active search restarts it. Unrelated edits leave it resumable.
+- The budget counts cells dequeued by connectivity searches. A complete component can publish while another is still pending. Final label updates, compound creation, edits, checking ready chunks and the separate stress and blast calculations are outside that budget. A change in one large connected structure can still require visiting all of it. This in-memory index does not subscribe to world edits or persist structure state.
+
+Run `mvn -pl voxel-physics -am -Dtest=StructuralIndexTest,PhysicsTest,VoxelCompoundTest -Dsurefire.failIfNoSpecifiedTests=false test`. Seed 193 starts with eight 12-cell spans. Across 240 cuts, repairs and foundation changes the incremental result matched an independent flood from foundations at every edit. Excluding the initial build, the index visited 995 cells versus 14,784 input cells for full scans, with 68 detached cells and zero budget overruns. These are traversal counts, not wall-clock timings. A four-visit budget test used three overruns across an interrupted search, repair and renewed cut. The five-cell span detached only after its final visit.

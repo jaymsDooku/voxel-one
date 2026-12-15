@@ -215,5 +215,10 @@ public final class PhysicsWorld {
         }
         return best;
     }
-    public void explode(Vector3f origin,float radius,float impulse){for(var b:bodies)b.impulse(VehicleForces.explosion(b.position,origin,radius,impulse));}
+    public void explode(Vector3f origin, float radius, float impulse) {
+        for (var b : bodies) {
+            var force = VehicleForces.explosion(b.position, origin, radius, impulse);
+            if (force.lengthSquared() > 0) b.impulse(force);
+        }
+    }
 }
