@@ -94,27 +94,30 @@ public final class TruckController {
             var wheel = wheels[i];
             float rpmFactor = Math.max(0, 1 - Math.max(0, Math.signum(drive) * wheel.angularSpeed) / 60);
             float torque = drive * rpmFactor;
-            var mount = mount(i);
-            var hit = world.raycast(mount, down, wheel.restLength + wheel.radius, GROUND);
-            if (hit == null || hit.body().trigger || hit.normal().dot(up) < .35f) {
-                surface[i] = Blocks.AIR;
-                wheel.drive(Float.POSITIVE_INFINITY, 0, 0, 0, torque, brake*2600, 0, dt);
-                continue;
-            }
-            surface[i] = hit.body().material;
-            var n = hit.normal();
-            var contact = mount.fma(hit.distance(), down);
-            var v = velocityAt(body, contact).sub(velocityAt(hit.body(), contact));
-            float angle = i < 2 ? steering : 0;
-            var forward = body.rotation.transform(new Vector3f((float)Math.cos(angle), 0, (float)Math.sin(angle)));
-            forward.fma(-forward.dot(n), n).normalize();
-            var right = new Vector3f(forward).cross(n);
-            wheel.drive(hit.distance(), v.dot(n), v.dot(forward), v.dot(right),
-                    torque, brake*2600, grip(surface[i]), dt);
-            var force = new Vector3f(n).mul(wheel.normalForce)
-                    .fma(wheel.traction, forward).fma(wheel.lateralForce, right);
-            body.force.add(force);
-            body.torque.add(new Vector3f(contact).sub(body.position).cross(force));
+            surface[i] = applyWheel(world,body,wheel,mount(i),up,down,i<2 ? steering : 0,torque,brake*2600,dt);
         }
+    }
+
+    static int applyWheel(PhysicsWorld world, RigidBody body, VehicleForces.Wheel wheel, Vector3f mount,
+                          Vector3f up, Vector3f down, float angle, float torque, float brakeTorque, float dt) {
+        var hit = world.raycast(mount, down, wheel.restLength + wheel.radius, GROUND);
+        if (hit == null || hit.body().trigger || hit.normal().dot(up) < .35f) {
+            wheel.drive(Float.POSITIVE_INFINITY, 0, 0, 0, torque, brakeTorque, 0, dt);
+            return Blocks.AIR;
+        }
+        int material = hit.body().material;
+        var n = hit.normal();
+        var contact = mount.fma(hit.distance(), down);
+        var v = velocityAt(body, contact).sub(velocityAt(hit.body(), contact));
+        var forward = body.rotation.transform(new Vector3f((float)Math.cos(angle), 0, (float)Math.sin(angle)));
+        forward.fma(-forward.dot(n), n).normalize();
+        var right = new Vector3f(forward).cross(n);
+        wheel.drive(hit.distance(), v.dot(n), v.dot(forward), v.dot(right),
+                torque, brakeTorque, grip(material), dt);
+        var force = new Vector3f(n).mul(wheel.normalForce)
+                .fma(wheel.traction, forward).fma(wheel.lateralForce, right);
+        body.force.add(force);
+        body.torque.add(new Vector3f(contact).sub(body.position).cross(force));
+        return material;
     }
 }

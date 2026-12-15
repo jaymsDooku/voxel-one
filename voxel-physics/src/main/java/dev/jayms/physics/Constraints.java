@@ -134,6 +134,10 @@ public final class Constraints {
             WorldState.writeVector(out, h.anchorB);
             WorldState.writeVector(out, h.axisA);
             out.writeFloat(h.breakForce);
+        } else if (joint instanceof TravelJoint t) {
+            out.writeByte(4);
+            endpoints(out, ids, t.a, t.b);
+            t.write(out);
         } else throw new IllegalArgumentException("Replay requires a built-in joint");
         out.writeBoolean(joint.broken());
     }
@@ -175,6 +179,7 @@ public final class Constraints {
                 h.broken = in.readBoolean();
                 return h;
             }
+            case 4 -> { return TravelJoint.read(in, a, b); }
             default -> throw new IllegalStateException("Unknown joint type");
         }
     }
