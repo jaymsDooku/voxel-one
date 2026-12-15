@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T05:51:52+00:00",
+  "updatedAt": "2026-12-15T05:51:55+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6589,6 +6589,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #293 merged at c71164f. 505 tests passed. Native loaded truck run verified with 19 decoded frames.",
       "updatedAt": "2026-12-15T05:51:52+00:00"
+    },
+    {
+      "id": "phy-014",
+      "title": "PHY-014 \u00b7 Connect a trailer and operate a powered lift",
+      "description": "Planning and testing in isolated feature worktree after PR #293 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 199",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/199"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #293 merged.",
+      "updatedAt": "2026-12-15T05:51:55+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
