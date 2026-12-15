@@ -79,7 +79,7 @@ public final class MixedTrial {
             if(name.equals("gateway"))writer.println(pin);
         }
         String read()throws IOException{return Objects.requireNonNull(reader.readLine(),"host stopped");}
-        Map<String,Object> command(String line)throws IOException{writer.println(line);return Json.response(read());}
+        synchronized Map<String,Object> command(String line)throws IOException{writer.println(line);return Json.response(read());}
         public void close()throws Exception{
             writer.println("stop");
             if(!process.waitFor(30,TimeUnit.SECONDS))process.destroyForcibly();
@@ -160,36 +160,101 @@ public final class MixedTrial {
     final class Window {
         final Histogram clicks=new Histogram(), poseAge=new Histogram(), lag=new Histogram(),
                 actions=new Histogram(), phoneLag=new Histogram(), states=new Histogram(), moves=new Histogram();
-        final long[] pending=new long[n];
+        final MixedReceipt[] edits=new MixedReceipt[n];
         final int[] sent=new int[n];
         final List<Future<?>> jobs=new ArrayList<>();
+        final Histogram dispatch=new Histogram(), accepted=new Histogram(), pickup=new Histogram();
         int history,roads,initialRoads,request;
+        volatile String diagnostic="";
+
+        void probe(int i,MixedReceipt receipt,String reason){
+            if(receipt==null || (receipt.diagnosed && reason.equals("slow")))return;
+            receipt.diagnosed=true;
+            var info=new TreeMap<String,Object>();
+            info.put("reason",reason);
+            info.put("editor",i);
+            info.put("ordinal",receipt.completed);
+            info.put("type",receipt.type());
+            info.put("elapsedMs",(nanoTime()-receipt.due())/1e6);
+            info.put("dispatchLagMs",receipt.sent==0?-1:(receipt.sent-receipt.due())/1e6);
+            info.put("ackMs",receipt.accepted==0?-1:(receipt.accepted-receipt.due())/1e6);
+            info.put("reads",receipt.reads);
+            info.put("readAgeMs",MixedHost.age(receipt.lastRead));
+            info.put("gc",MixedHost.gc());
+            info.put("relayMaxLagMs",relay.maxLag/1e6);
+            try{
+                if(phones[i]!=null){
+                    var p=phones[i];
+                    info.put("phoneSlot",((List<?>)p.previous.get("inventory")).get(0));
+                    info.put("phoneCell",p.cell());
+                    info.put("phoneDrops",((List<?>)p.previous.get("drops")).size());
+                    info.put("gateway",gateway.command("probe "+i));
+                }else{
+                    info.put("desktopCell",cells[i]);
+                    info.put("desktopInventory",desktop[i].inventory.countType(Blocks.STONE));
+                }
+                info.put("server",server.command("probe "+i));
+            }catch(Exception e){info.put("probeError",e.getClass().getSimpleName());}
+            diagnostic=Json.write(info);
+            System.err.println("Mixed diagnostic "+Json.write(info));
+        }
+
         void phone(int i,int seconds,long start)throws Exception{
             var p=phones[i];
-            for(int tick=0;tick<seconds*10;tick++){
-                long due=start+100_000_000L*tick+i*90_000_000L/n;
-                until(due);
-                long before=nanoTime();
-                p.move(pose(i,0,tick*2));
-                synchronized(moves){phoneLag.add(before-due);moves.add(nanoTime()-before);}
-                if(tick%15==i%15){
-                    before=nanoTime();
-                    p.state();
-                    synchronized(states){states.add(nanoTime()-before);}
-                }
-                if(i%64==0 && tick%10==3+i/64){
-                    before=nanoTime();
-                    int type=tick/10%2==0?0:Blocks.STONE;
-                    p.edit(type);
-                    if(type==0){
-                        while(p.count()!=1){
-                            check(nanoTime()-before<900_000_000L,"pickup timeout "+i+" durationMs="+(nanoTime()-before)/1e6);
-                            Thread.sleep(20);
-                            p.state();
+            int offset=3+i/64;
+            var r=i%64==0?new MixedReceipt(start+100_000_000L*offset+i*90_000_000L/n,seconds):null;
+            try{
+                for(int tick=0;tick<seconds*10 || r!=null && !r.done();tick++){
+                    long due=start+100_000_000L*tick+i*90_000_000L/n;
+                    until(due);
+                    boolean scheduled=tick<seconds*10;
+                    if(scheduled){
+                        long before=nanoTime();
+                        p.move(pose(i,0,tick*2));
+                        synchronized(moves){phoneLag.add(before-due);moves.add(nanoTime()-before);}
+                    }
+                    // Continue sending scheduled moves while a pickup is outstanding.
+                    // Reuse periodic reads. Only read again, never replay the mutation.
+                    boolean periodic=scheduled && tick%15==i%15;
+                    if(periodic || r!=null && r.pending()){
+                        long before=nanoTime();
+                        p.state();
+                        if(periodic)synchronized(states){states.add(nanoTime()-before);}
+                        if(r!=null && r.pending()){
+                            r.reads++;
+                            r.lastRead=nanoTime();
+                            observePhone(i,r,p);
                         }
                     }
-                    check(p.count()==(type==0?1:0) && p.cell()==type,"mobile inventory");
-                    synchronized(actions){actions.add(nanoTime()-before);}
+                    // Use the scheduled tick, not current wall time, for eligibility.
+                    // A delayed worker still owes every intervening move and edit.
+                    if(r!=null && r.ready(due)){
+                        r.dispatch(nanoTime());
+                        p.edit(r.type());
+                        r.accepted=nanoTime();
+                        observePhone(i,r,p);
+                    }
+                }
+            }catch(Exception | AssertionError failure){
+                probe(i,r,"failure");
+                throw failure;
+            }
+        }
+
+        void observePhone(int i,MixedReceipt r,MixedPhone p){
+            int slotCount=p.count();
+            var inventory=(List<?>)p.previous.get("inventory");
+            for(int j=1;j<inventory.size();j++)
+                check((double)((List<?>)inventory.get(j)).get(1)==0,"unexpected inventory slot");
+            long now=nanoTime(),due=r.due(),ack=r.accepted,send=r.sent;
+            boolean breaking=r.type()==Blocks.AIR;
+            if(now-due>=900_000_000L)probe(i,r,"slow");
+            if(r.observe(now,p.cell(),slotCount,((List<?>)p.previous.get("drops")).isEmpty())){
+                synchronized(actions){
+                    dispatch.add(send-due);
+                    accepted.add(ack-due);
+                    if(breaking)pickup.add(now-ack);
+                    actions.add(now-due);
                 }
             }
         }
@@ -197,12 +262,33 @@ public final class MixedTrial {
         void receive(){
             for(int i:desks){
                 poll(i);
-                if(pending[i]!=0 && !desktop[i].pending(new Protocol.Edit(base(i),HEIGHT,100,0))){
-                    check(desktop[i].lastEditAccepted(),"desktop edit rejected");
-                    clicks.add(nanoTime()-pending[i]);
-                    pending[i]=0;
-                }
+                var r=edits[i];
+                if(r==null || !r.pending())continue;
+                try{
+                    long now=nanoTime();
+                    if(now-r.due()>=900_000_000L)probe(i,r,"slow");
+                    if(r.accepted==0){
+                        if(desktop[i].pending(new Protocol.Edit(base(i),HEIGHT,100,0))){
+                            check(now-r.due()<=MixedReceipt.DEADLINE,"desktop receipt timeout");
+                            continue;
+                        }
+                        check(desktop[i].lastEditAccepted(),"desktop edit rejected");
+                        r.accepted=now;
+                        clicks.add(now-r.due());
+                    }
+                    r.observe(now,cells[i],desktop[i].inventory.countType(Blocks.STONE),desktop[i].drops.isEmpty());
+                }catch(AssertionError e){probe(i,r,"failure");throw e;}
             }
+        }
+
+        void dispatchDesktop(int i,long due){
+            var r=edits[i];
+            if(r==null || !r.ready(due))return;
+            var c=desktop[i];
+            int type=r.type();
+            check(cells[i]!=type && c.inventory.countType(Blocks.STONE)==(type==0?0:1),"desktop inventory");
+            r.dispatch(nanoTime());
+            check(c.edit(new Protocol.Edit(base(i),HEIGHT,100,type),pose(i,c.id,sent[i]),0),"edit");
         }
 
         void step(int i,int tick,long due){
@@ -214,12 +300,7 @@ public final class MixedTrial {
             stamp[i][seq%256]=now;
             check(c.offerMove(next),"desktop send");
             sent[i]++;
-            if(i%64==16 && tick%20==i/64+4){
-                int type=tick/20%2==0?0:Blocks.STONE;
-                check(pending[i]==0 && cells[i]!=type && c.inventory.countType(Blocks.STONE)==(type==0?0:1),"desktop inventory");
-                pending[i]=due;
-                check(c.edit(new Protocol.Edit(base(i),HEIGHT,100,type),next,0),"edit");
-            }
+            dispatchDesktop(i,due);
             if(tick>=20){
                 int other=i/16*16+(i%16==14?15:14);
                 var peer=c.remotePlayers.get(desktop[other].id);
@@ -255,6 +336,8 @@ public final class MixedTrial {
             log(phase+"Start",gateway.command("start"));
             relay.delay=new Histogram();
             long start=nanoTime()+50_000_000L;
+            for(int i:desks)if(i%64==16)
+                edits[i]=new MixedReceipt(start+(i/64+4)*50_000_000L+(i%4)*12_500_000L,seconds);
             for(int i:mobiles)jobs.add(pool.submit(()->{phone(i,seconds,start);return null;}));
             for(int tick=0;tick<seconds*20;tick++){
                 for(int cohort=0;cohort<4;cohort++){
@@ -274,7 +357,8 @@ public final class MixedTrial {
             long until=nanoTime()+3_000_000_000L;
             for(;;){
                 receive();
-                if(desks.stream().allMatch(i->pending[i]==0 && cells[i]==Blocks.STONE
+                for(int i:desks)dispatchDesktop(i,nanoTime());
+                if(desks.stream().allMatch(i->(edits[i]==null || edits[i].done()) && cells[i]==Blocks.STONE
                         && desktop[i].drops.isEmpty() && desktop[i].players.size()==15
                         && desktop[i].inventory.countType(Blocks.STONE)==0))break;
                 check(nanoTime()<until,"catchup");
@@ -297,7 +381,13 @@ public final class MixedTrial {
             data.put("desktopEditMs",clicks.report());
             data.put("desktopLagMs",lag.report());
             data.put("nearPoseMs",poseAge.report());
-            synchronized(actions){data.put("mobileEditMs",actions.report());}
+            synchronized(actions){
+                data.put("mobileEditMs",actions.report());
+                data.put("mobileDispatchMs",dispatch.report());
+                data.put("mobileAcceptedMs",accepted.report());
+                data.put("pickupAfterAckMs",pickup.report());
+            }
+            if(!diagnostic.isEmpty())data.put("lastDiagnostic",Json.response(diagnostic));
             synchronized(states){data.put("stateMs",states.report());}
             synchronized(moves){data.put("moveMs",moves.report());data.put("mobileLagMs",phoneLag.report());}
             synchronized(relay.delay){data.put("relayLagMs",relay.delay.report());}

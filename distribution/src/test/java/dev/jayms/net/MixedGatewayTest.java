@@ -38,9 +38,10 @@ class MixedGatewayTest {
         var world=dir.resolve("world.dat");
         seed(world,false,MixedTrial.fixture(128));
         var profile=SessionProfile.MIXED128;
+        var delivery=new MixedHost.Delivery();
         try(var server=new MultiplayerServer(HOST,0,world,new AccountStore(null),tls.context(),SEED,
                 GameConfig.sandbox(),ProductionCatalog.cityGame(),Terrain.CURRENT_VERSION,
-                new MultiplayerServer.Streams(){},profile,Subscriptions.Mode.FILTER)){
+                delivery,profile,Subscriptions.Mode.FILTER)){
             AdmissionStage.background(()->{
                 try{server.run();}catch(IOException e){throw new UncheckedIOException(e);}
             });
@@ -72,6 +73,11 @@ class MixedGatewayTest {
                     p.post("state",Map.of("focusX",9000,"focusZ",9000),409);
                     p.state();
                     assertEquals(1,p.count());
+                    var evidence=delivery.inspect(server,0);
+                    assertEquals(Map.of(0,1),evidence.get("holders"));
+                    assertEquals(Blocks.AIR,evidence.get("cell"));
+                    assertTrue((double)evidence.get("inventoryFlushAgeMs")>=0);
+                    assertEquals(1,MixedHost.phone(gateway,0).get("stones"));
                     // Server-originated fractional cells reach the cache through the same
                     // ordered stream as ordinary player edits, including removal to air.
                     for (var change : List.of(

@@ -71,6 +71,11 @@ def verify(path):
             require(end["sentBytes"]["CITY_RESULT"] > 0 and end["sentBytes"]["HISTORY_REPLY"] > 0, "city replies")
         edits = distribution(end, "desktopEditMs", n//64*seconds)
         mobile = distribution(end, "mobileEditMs", n//64*seconds)
+        dispatch = distribution(end, "mobileDispatchMs", n//64*seconds)
+        accepted = distribution(end, "mobileAcceptedMs", n//64*seconds)
+        distribution(end, "pickupAfterAckMs", n//128*seconds)
+        for quantile in ("p50","p95","p99","max"):
+            require(dispatch[quantile] <= accepted[quantile] <= mobile[quantile], "scheduled mobile receipt ordering")
         pose = distribution(end, "nearPoseMs", desktop*(seconds-1)*20)
         lag = distribution(end, "desktopLagMs", desktop*seconds*20)
         distribution(end, "mobileLagMs", phones*seconds*10)
