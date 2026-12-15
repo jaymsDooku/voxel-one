@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T04:38:56+00:00",
+  "updatedAt": "2026-12-15T04:42:01+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6044,11 +6044,31 @@
           "kind": "image",
           "label": "den007 trace stats.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den007-trace-stats.png"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-008 \u00b7 Compare compute-assisted traversal and meshing",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/288"
+        },
+        {
+          "kind": "report",
+          "label": "den008 visibility43.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den008-visibility43.txt"
+        },
+        {
+          "kind": "report",
+          "label": "den008 visibility33.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den008-visibility33.txt"
+        },
+        {
+          "kind": "video",
+          "label": "den008 gate.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den008-gate.mp4"
         }
       ],
       "status": "in_progress",
-      "note": "DEN-007 merged in #286. Mesa 3.3 and 4.5 passed 9,237 ray comparisons. The opt-in camera pass restored all 48 openings in a wall that exceeded the mesh budget. Auxiliary passes still use a coarse proxy. DEN-008 compares compute assistance.",
-      "updatedAt": "2026-12-15T04:19:54+00:00"
+      "note": "Fourth epic merged. #288 passed full-frame colour and depth parity on Mesa GL 3.3 and 4.3. Visibility assistance skipped all hidden triangles in the dense fixture but slowed sparse draws, so the default stays off. Starting hierarchy summaries.",
+      "updatedAt": "2026-12-15T04:42:01+00:00"
     },
     {
       "id": "phy-003",
