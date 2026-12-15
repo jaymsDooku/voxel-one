@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T21:49:45+00:00",
+  "updatedAt": "2026-12-15T22:03:27+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8574,10 +8574,36 @@
       "id": "dense-material-time",
       "title": "Dense district material and lighting frame times",
       "description": "Preparing FT-013 and FT-014. Measure whole-frame p95 on the three-billion-position route while preserving materials, lighting, geometry and edits.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "FT-013 \u00b7 Sample only contributing material projections on voxel faces",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/396"
+        },
+        {
+          "kind": "report",
+          "label": "ft13raw check45 Parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13raw-check45-Parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13raw check45 Measure.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13raw-check45-Measure.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13raw check33 Parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13raw-check33-Parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13raw check33 Measure.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13raw-check33-Measure.csv"
+        }
+      ],
       "status": "in_progress",
-      "note": "Preparing FT-013 and FT-014. Measure whole-frame p95 on the three-billion-position route while preserving materials, lighting, geometry and edits.",
-      "updatedAt": "2026-12-15T21:49:45+00:00"
+      "note": "PR #396 matches all 134,784,000 raw HDR and depth values on each GL path. A pre-existing invalid RGB pixel occurs on both paths. The shortcut ran on all 6,290,389 sampled material pixels. Whole-frame timing in progress.",
+      "updatedAt": "2026-12-15T22:03:27+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
