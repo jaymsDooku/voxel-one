@@ -43,7 +43,12 @@ public final class PhysicsWorld {
             Map<RigidBody,Integer> ids=new IdentityHashMap<>();for(int i=0;i<bodies.size();i++)ids.put(bodies.get(i),i);
             for(RigidBody a:bodies)for(RigidBody b:grid.query(a.bounds().expanded(.002f))) {
                 if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)||!a.bounds().expanded(.002f).overlaps(b.bounds()))continue;
-                Vector3f normal=a.bounds().penetrationNormal(b.bounds());float depth=a.bounds().penetration(b.bounds(),normal),sum=weight(a)+weight(b);if(sum==0)continue;
+                float sum = weight(a) + weight(b);
+                if (sum == 0) continue;
+                var hit = BoxContact.contact(a, b);
+                if (hit == null) continue;
+                Vector3f normal = hit.normal();
+                float depth = hit.depth();
                 float correction=Math.max(0,depth-.0001f)/sum*.8f;
                 a.position.fma(correction*weight(a),normal);b.position.fma(-correction*weight(b),normal);
                 resolveVelocity(a,b,normal);
@@ -53,7 +58,7 @@ public final class PhysicsWorld {
         for(var joint:joints)if(joint instanceof Constraints.Spring)joint.solve(h);
         Set<Overlap> current=new LinkedHashSet<>();
         for(int i=0;i<bodies.size();i++)for(int j=i+1;j<bodies.size();j++){
-            var a=bodies.get(i);var b=bodies.get(j);if((a.trigger||b.trigger)&&a.interacts(b)&&a.bounds().overlaps(b.bounds()))current.add(new Overlap(a,b));
+            var a=bodies.get(i);var b=bodies.get(j);if((a.trigger||b.trigger)&&a.interacts(b)&&BoxContact.overlaps(a,b))current.add(new Overlap(a,b));
         }
         recordOverlaps(Set.copyOf(current));
         for(RigidBody b:bodies)if(weight(b)>0&&!b.trigger) {
@@ -83,7 +88,7 @@ public final class PhysicsWorld {
                 if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)
                         ||weight(a)+weight(b)==0||!moving(a)&&!moving(b))continue;
                 Vector3f relative=motionVelocity(a).sub(motionVelocity(b)).mul(duration);
-                var hit=a.bounds().sweep(b.bounds(),relative);
+                var hit=BoxContact.sweep(a,b,relative);
                 if(hit!=null&&hit.time()<=fraction&&relative.dot(hit.normal())<-1e-8f) {
                     fraction=hit.time();first=a;second=b;normal=hit.normal();
                 }
@@ -112,26 +117,21 @@ public final class PhysicsWorld {
         for(int i=0;i<bodies.size();i++)for(int j=i+1;j<bodies.size();j++) {
             var a=bodies.get(i);var b=bodies.get(j);
             if(!(a.trigger||b.trigger)||!a.interacts(b))continue;
-            var pair=new Overlap(a,b);var ab=a.bounds();var bb=b.bounds();
-            Vector3f da=motionVelocity(a).mul(elapsed),db=motionVelocity(b).mul(elapsed);
-            boolean inside=ab.overlaps(bb),outsideEnd=!ab.translate(da).overlaps(bb.translate(db));
-            if(inside)start.add(pair);if(!outsideEnd)end.add(pair);
-            if(!inside&&outsideEnd&&sweptOverlap(ab,bb,new Vector3f(da).sub(db))){entered.add(pair);exited.add(pair);}
+            var motion = motionVelocity(a).sub(motionVelocity(b)).mul(elapsed);
+            var passage = BoxContact.passage(a, b, motion);
+            if (passage == null) continue;
+            var pair = new Overlap(a, b);
+            if (passage.start()) start.add(pair);
+            if (passage.end()) end.add(pair);
+            if (!passage.start() && !passage.end()) {
+                entered.add(pair);
+                exited.add(pair);
+            }
         }
-        recordOverlaps(start);recordOverlaps(end);
+        recordOverlaps(start);
+        recordOverlaps(end);
     }
-    private boolean sweptOverlap(Aabb a,Aabb b,Vector3f delta) {
-        float enter=0,exit=1;
-        float[] amin={a.x0(),a.y0(),a.z0()},amax={a.x1(),a.y1(),a.z1()};
-        float[] bmin={b.x0(),b.y0(),b.z0()},bmax={b.x1(),b.y1(),b.z1()};
-        for(int axis=0;axis<3;axis++){
-            float v=delta.get(axis);
-            if(Math.abs(v)<1e-9f){if(amax[axis]<=bmin[axis]||amin[axis]>=bmax[axis])return false;continue;}
-            float t0=(bmin[axis]-amax[axis])/v,t1=(bmax[axis]-amin[axis])/v;
-            enter=Math.max(enter,Math.min(t0,t1));exit=Math.min(exit,Math.max(t0,t1));
-        }
-        return enter<exit; // A grazing touch has no positive overlap interval.
-    }
+
     private void resolveVelocity(RigidBody a,RigidBody b,Vector3f normal) {
         float wa=weight(a),wb=weight(b),sum=wa+wb;if(sum==0)return;
         Vector3f relative=new Vector3f(a.velocity).sub(b.velocity);float vn=relative.dot(normal);if(vn>=0)return;
