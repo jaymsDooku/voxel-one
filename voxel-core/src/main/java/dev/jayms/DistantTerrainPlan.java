@@ -97,6 +97,22 @@ public final class DistantTerrainPlan {
         return 0;
     }
 
+    // Compare a family's visible error now and one short look-ahead away.
+    double priority(Tile tile,double measured,int dx,int dz,long age) {
+        float error=Double.isFinite(measured) ? (float)measured : tile.step();
+        double current=urgency(error,distance(tile,px,pz));
+        double ahead=urgency(error,distance(tile,px+dx,pz+dz));
+        // Let older families win among comparable errors, without evicting
+        // the camera path just because an expensive build finished late.
+        return .75*current+.25*ahead+Math.min(4,age/120.);
+    }
+
+    private double urgency(float error,int distance) {
+        float pixels=viewportHeight==0 ? 512*error/Math.max(1,range(distance))
+                : ScreenError.pixels(error,range(distance),projectionY,viewportHeight,orthographic);
+        return Math.min(16,pixels/errorPixels)+(distance<16 ? 32 : distance<96 ? 16 : 0);
+    }
+
     boolean changesSplit(Tile tile, float error) {
         int distance = distance(tile, px, pz);
         return adjustment(tile, distance, baseline(distance), error) != 0;

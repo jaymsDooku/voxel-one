@@ -96,6 +96,36 @@ public final class DistantTerrainMesher {
         return prepare(tile).data();
     }
 
+    // Immediate coverage only. At most 80 quads per root, with skirts at
+    // every patch boundary. No worker cache, edit replay or shadow casters.
+    static Prepared cover(Terrain terrain,DistantTerrainPlan.Tile tile) {
+        var mesh=new Builder(false);
+        mesh.partition=false;
+        int side=tile.size()/4;
+        for(int x=0;x<tile.size();x+=side) for(int z=0;z<tile.size();z+=side) {
+            int wx=tile.x()+x+side/2,wz=tile.z()+z+side/2;
+            int y=terrain.surfaceHeight(wx,wz);
+            // Avoid fine terrain, tree and snow replay on the context thread.
+            var column=terrain.column(wx,wz);
+            int type=y>column.height() ? Blocks.WATER : switch (column.biome()) {
+                case DESERT -> Blocks.SAND;
+                case SNOWY_MOUNTAINS -> Blocks.SNOW;
+                default -> Blocks.GRASS;
+            };
+            if (terrain.stressGrid()!=null && terrain.stressGrid().contains(wx,wz))
+                type=terrain.stressGrid().surface(wx,wz);
+            mesh.face(Face.TOP,x,y+1,z,side,0,side,type);
+            mesh.skirt(Face.LEFT,x,z,side,y+1,type);
+            mesh.skirt(Face.RIGHT,x+side,z,side,y+1,type);
+            mesh.skirt(Face.FRONT,x,z+side,side,y+1,type);
+            mesh.skirt(Face.BACK,x,z,side,y+1,type);
+        }
+        return new Prepared(mesh.finish(),new Ranges(mesh.i,mesh.i,mesh.i,0,
+                new DistantVolume.Stats(0,0,0,0,0,0,0)),0);
+    }
+
+    static final class Oversize extends IllegalStateException {}
+
     Prepared prepare(DistantTerrainPlan.Tile tile) {
         int step = tile.step();
         Builder mesh = new Builder(step <= 4);
@@ -462,6 +492,12 @@ public final class DistantTerrainMesher {
             if (textured) surface = new float[3 * 2048];
         }
 
+        private void check(int points,int elements) {
+            long floats=v+(long)points;
+            if (4*(floats+i+elements+(surface==null?0:floats/3))>TerrainBuildQueue.RESULT)
+                throw new Oversize();
+        }
+
         private void attributes(int count, int layer) {
             if (surface == null) return;
             int start = v / 9 * 3, end = start + count * 3;
@@ -488,6 +524,7 @@ public final class DistantTerrainMesher {
         }
 
         void face(Face face,float x,float y,float z,float w,float h,float d,int type,int tint) {
+            check(36,6);
             if (v + 36 > vertices.length) vertices = Arrays.copyOf(vertices, vertices.length * 2);
             if (i + 6 > indices.length) indices = Arrays.copyOf(indices, indices.length * 2);
             int first = v / 9;
@@ -524,6 +561,7 @@ public final class DistantTerrainMesher {
 
         void append(dev.jayms.net.model.ModelMesher.Geometry data, int x, int y, int z) {
             float[] points = data.vertices();
+            check(points.length,data.indices().length);
             attributes(points.length / 9, -1);
             if (v+points.length > vertices.length)
                 vertices = Arrays.copyOf(vertices,Math.max(v+points.length,vertices.length*2));

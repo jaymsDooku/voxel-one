@@ -17,6 +17,8 @@ final class TerrainMeasurements {
         return value == null ? Double.NaN : value;
     }
 
+    void invalidate(java.util.Set<Tile> dirty) { errors.keySet().removeAll(dirty); }
+
     void reset() {
         errors.clear();
         changed = false;
@@ -30,7 +32,7 @@ final class TerrainMeasurements {
     }
 
     void measure(DistantTerrainPlan plan, Tile tile, float error) {
-        // Only step-one meshes include edits. Those already use exact geometry.
+        // Exact step-one leaves cannot change their split.
         if (tile.step() > 1 && errors.putIfAbsent(tile, error) == null)
             changed |= plan.changesSplit(tile, error);
     }
