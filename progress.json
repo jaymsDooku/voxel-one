@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T23:42:49+00:00",
+  "updatedAt": "2026-12-15T23:45:29+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8854,11 +8854,26 @@
           "kind": "report",
           "label": "ft14 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-results.md"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 ci.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-ci.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 merged smoke.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-merged-smoke.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 merged.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-merged.zip"
         }
       ],
-      "status": "in_progress",
-      "note": "FT-014 repaired invalid lighting on both GL paths. No reliable frame-time gain. Across six 1080p pairs median p95 rose 0.3%. Short 360p runs rose 10.3% and longer 360p runs fell 1.8%. Both experimental shortcuts were removed.",
-      "updatedAt": "2026-12-15T23:41:12+00:00"
+      "status": "complete",
+      "note": "Merged #396 and #397 after independent review and 12 successful checks. Fixed invalid RGB and preserved all finite HDR and depth values. Three shortcuts rejected. No reliable p95 speedup. On merged fd3aa9d0, all four GL checks and both dense replays passed.",
+      "updatedAt": "2026-12-15T23:45:29+00:00"
     },
     {
       "id": "distant-detail-vista",
