@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:58:58+00:00",
+  "updatedAt": "2026-12-15T03:00:00+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5969,11 +5969,31 @@
           "kind": "image",
           "label": "den003 28 fallback.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den003-28-fallback.png"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-004 \u00b7 Protect detailed model imports and rendering",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/277"
+        },
+        {
+          "kind": "video",
+          "label": "den004 models.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den004-models.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "den004 held.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den004-held.png"
+        },
+        {
+          "kind": "image",
+          "label": "den004 preview.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den004-preview.png"
         }
       ],
       "status": "in_progress",
-      "note": "DEN-003 merged in #273. Linux llvmpipe restored missing 14-block V3 and 20-block V6 structures. 28 blocks showed a coarse fallback. All six CI checks passed. DEN-004 model rendering is next.",
-      "updatedAt": "2026-12-15T02:42:48+00:00"
+      "note": "DEN-004 merged in #277. Four of twelve stories complete. On Linux llvmpipe, the 98,304-quad checkerboard passed preview, placed, held and dropped rendering and cleanup. DEN-005 compares editable storage layouts.",
+      "updatedAt": "2026-12-15T03:00:00+00:00"
     },
     {
       "id": "phy-003",
