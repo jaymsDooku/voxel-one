@@ -50,6 +50,9 @@ public final class MultiplayerServer implements AutoCloseable {
     private final Map<String, Integer> health = new HashMap<>();
     private final Map<Integer, ItemDrop> drops = new LinkedHashMap<>();
     private final SpatialIndex spatial = new SpatialIndex(id -> peers.get(id).pose);
+    private final Subscriptions subscriptions;
+    private final boolean filtering;
+    private record Participant(Protocol.Pose pose, String name) {}
     private Terrain terrain;
     private WorldVoxels voxels;
     private ModelLibrary models = new ModelLibrary();
@@ -140,6 +143,14 @@ public final class MultiplayerServer implements AutoCloseable {
     MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
             SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
             int requestedGenerator, Streams streams, SessionProfile profile) throws IOException {
+        this(bind,port,save,accounts,tls,seed,game,production,requestedGenerator,streams,profile,
+                Subscriptions.Mode.OFF);
+    }
+
+    MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
+            SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
+            int requestedGenerator, Streams streams, SessionProfile profile, Subscriptions.Mode mode)
+            throws IOException {
         this.profile = Objects.requireNonNull(profile);
         brickSave = profile == SessionProfile.BRICKS;
         this.streams = streams;
@@ -247,6 +258,11 @@ public final class MultiplayerServer implements AutoCloseable {
                         terrain,
                         savedCity,
                         production);
+        filtering = mode == Subscriptions.Mode.FILTER;
+        if (mode != Subscriptions.Mode.OFF && (city.config().city() || profile != SessionProfile.STAGING))
+            throw new IllegalArgumentException("Subscriptions require 64-session Sandbox");
+        subscriptions = mode == Subscriptions.Mode.OFF ? null : new Subscriptions(spatial,
+                id -> peers.containsKey(id) ? peers.get(id).pose : null, drops::get, 32, 40);
         city.loadHistory(citySave);
         bridges = new BridgeAuthority(new dev.jayms.BlockRaycaster.View() {
             public Terrain terrain() { return terrain; }
@@ -420,7 +436,8 @@ public final class MultiplayerServer implements AutoCloseable {
             username = AccountStore.normalize(username);
             Map<String, Protocol.Edit> snapshot;
             BrickEdits.Frame baseline = null;
-            List<Peer> initialPlayers;
+            List<Participant> initialPlayers;
+            Subscriptions.View initialView;
             Map<Integer, ItemDrop> initialDrops;
             ModelLibrary initialModels;
             Inventory initialInventory;
@@ -456,8 +473,13 @@ public final class MultiplayerServer implements AutoCloseable {
                     joining.add(peer);
                     snapshot = Map.of();
                 } else snapshot = new LinkedHashMap<>(edits);
-                initialPlayers = new ArrayList<>(peers.values());
-                initialDrops = new LinkedHashMap<>(drops);
+                // Freeze the poses and their model library at the same lock cut.
+                initialView = plan(peer, EMPTY);
+                initialPlayers = new ArrayList<>();
+                for (var player : peers.values())
+                    if (!filtering || initialView.players().contains(player.pose.id()))
+                        initialPlayers.add(new Participant(player.pose, player.name));
+                initialDrops = visibleDrops(initialView);
                 initialModels = models.copy();
                 initialInventory = inventories.get(username).copy();
                 initialHealth = health.get(username);
@@ -515,40 +537,27 @@ public final class MultiplayerServer implements AutoCloseable {
                         if (!e.equals(snapshot.get(e.key())))
                             peer.enqueue(new Event(Protocol.BLOCK, null, e, null, 0, true));
                 }
+                // READY clears the client roster but retains snapshot drops.
+                var ready = plan(peer, initialView);
                 for (var p : peers.values())
-                    peer.enqueue(new Event(Protocol.JOIN, p.pose, null, p.name, 0, true));
+                    if (!filtering || ready.players().contains(p.pose.id()))
+                        peer.enqueue(joinFrame(p));
+                var readyDrops = filtering ? visibleDrops(ready) : drops;
                 sendInventory(peer);
-                for (ItemDrop drop : drops.values())
-                    if (!drop.equals(initialDrops.get(drop.id())))
-                        peer.enqueue(
-                                new Event(Protocol.DROP, null, null, null, 0, true, null, drop, 0));
+                for (ItemDrop drop : readyDrops.values())
+                    if (!drop.equals(initialDrops.get(drop.id()))) peer.enqueue(dropFrame(drop));
                 for (ItemDrop drop : initialDrops.values())
-                    if (!drops.containsKey(drop.id()))
-                        peer.enqueue(
-                                new Event(
-                                        Protocol.DROP,
-                                        null,
-                                        null,
-                                        null,
-                                        0,
-                                        true,
-                                        null,
-                                        new ItemDrop(
-                                                drop.id(),
-                                                drop.type(),
-                                                0,
-                                                drop.x(),
-                                                drop.y(),
-                                                drop.z()),
-                                        0));
-                var join = encode(new Event(Protocol.JOIN, peer.pose, null, peer.name, 0, true), false);
+                    if (!readyDrops.containsKey(drop.id())) peer.enqueue(removeFrame(drop));
+                var join = joinFrame(peer);
                 peer.enqueue(join);
                 peer.enqueue(cityState());
                 // Only the deadline or the handoff can claim this transport.
                 if (!running || peer.box.stopped() || !admissions.remove(transport))
                     throw new SocketException("Admission expired");
                 deadline.cancel(false);
-                broadcast(join);
+                if (subscriptions != null) subscriptions.install(peer.pose.id(), ready);
+                if (filtering) for (int id : ready.players()) peers.get(id).enqueue(join);
+                else broadcast(join);
                 peers.put(peer.pose.id(), peer);
                 spatial.track(peer.pose);
                 peer.box.ready = true;
@@ -663,7 +672,7 @@ public final class MultiplayerServer implements AutoCloseable {
                             updateHealth(peer, pose);
                             sendBridge(peer);
                             city.riderMoved(peer.pose.id(), peer.pose);
-                            broadcast(encode(new Event(type, peer.pose, null, null, 0, true), true));
+                            publishPose(peer, true, true);
                         } else if (type == Protocol.BLOCK) {
                             // The edit carries the exact pose when clicked, ordered ahead of this
                             // mutation.
@@ -713,17 +722,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                                     e.minY() + .35f,
                                                     e.minZ() + e.size() / 2);
                                     addDrop(drop);
-                                    broadcast(
-                                            new Event(
-                                                    Protocol.DROP,
-                                                    null,
-                                                    null,
-                                                    null,
-                                                    0,
-                                                    true,
-                                                    null,
-                                                    drop,
-                                                    0));
+                                    publishDrop(drop);
                                 }
                                 sendInventory(peer);
                                 bridges.edited(e);
@@ -732,8 +731,8 @@ public final class MultiplayerServer implements AutoCloseable {
                                 if (profile == SessionProfile.BRICKS)
                                     brickDelta(edits.revision() - 1, List.of(e));
                                 else broadcast(new Event(Protocol.BLOCK, null, e, null, 0, true));
-                                broadcast(new Event(Protocol.MOVE, peer.pose, null, null, 0, true));
-                            }
+                                publishPose(peer, false, true);
+                            } else publishPose(peer, false, false);
                             if (!accepted) metrics.reject(Rejection.EDIT_DENIED);
                             peer.enqueue(
                                     new Event(
@@ -762,6 +761,7 @@ public final class MultiplayerServer implements AutoCloseable {
                         } else if (type == Protocol.CRAFT || type == Protocol.DROP_ITEM) {
                             checkPose(peer, craftPose);
                             move(peer, craftPose);
+                            publishPose(peer, false, false);
                             boolean accepted=false;
                             String message;
                             if(craftRequest<=peer.lastCraftRequest) message="Repeated inventory request.";
@@ -775,7 +775,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                         int item=current.type(dropSlot);
                                         var drop=new ItemDrop(++nextDrop,item,1,Items.dropX(peer.pose.x()),peer.pose.y()+.35f,peer.pose.z());
                                         current.take(dropSlot,item); addDrop(drop);
-                                        broadcast(new Event(Protocol.DROP,null,null,null,0,true,null,drop,0));
+                                        publishDrop(drop);
                                         accepted=true; message="Dropped "+Items.name(item)+".";
                                     }
                                 } else {
@@ -794,7 +794,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                         inventories.put(peer.name,result.inventory());
                                         for(var drop:prepared) {
                                             addDrop(drop);
-                                            broadcast(new Event(Protocol.DROP,null,null,null,0,true,null,drop,0));
+                                            publishDrop(drop);
                                         }
                                         nextDrop+=needed; accepted=true;
                                     }
@@ -875,9 +875,110 @@ public final class MultiplayerServer implements AutoCloseable {
                 if (peer != null && peers.remove(peer.pose.id()) != null) {
                     spatial.leave(peer.pose.id());
                     city.release(peer.pose.id());
-                    broadcast(new Event(Protocol.LEAVE, peer.pose, null, null, 0, true));
+                    var leave = leaveFrame(peer);
+                    if (filtering)
+                        for (int id : subscriptions.current(peer.pose.id()).players()) peers.get(id).enqueue(leave);
+                    else broadcast(leave);
+                    if (subscriptions != null) subscriptions.install(peer.pose.id(), EMPTY);
                 }
             }
+        }
+    }
+
+    private static final Subscriptions.View EMPTY = new Subscriptions.View(Set.of(),Set.of());
+
+    private Subscriptions.View plan(Peer peer, Subscriptions.View prior) {
+        return subscriptions == null ? EMPTY : subscriptions.plan(peer.pose, prior);
+    }
+
+    private Map<Integer,ItemDrop> visibleDrops(Subscriptions.View view) {
+        if (!filtering) return new LinkedHashMap<>(drops);
+        var result = new LinkedHashMap<Integer,ItemDrop>();
+        for (int id : view.drops()) result.put(id,drops.get(id));
+        return result;
+    }
+
+    private static Frame joinFrame(Peer peer) {
+        return encode(new Event(Protocol.JOIN, peer.pose, null, peer.name, 0, true), false);
+    }
+
+    private static Frame leaveFrame(Peer peer) {
+        return encode(new Event(Protocol.LEAVE, peer.pose, null, null, 0, true), false);
+    }
+
+    private static Frame dropFrame(ItemDrop drop) {
+        return encode(new Event(Protocol.DROP,null,null,null,0,true,null,drop,0), false);
+    }
+
+    private static Frame removeFrame(ItemDrop d) {
+        return dropFrame(new ItemDrop(d.id(),d.type(),0,d.x(),d.y(),d.z()));
+    }
+
+    // Live, non-self deliveries only. Count both directions of membership changes.
+    record Traffic(long global, long proposed, long churn) {}
+    private long global, proposed, churn;
+    synchronized Traffic traffic() { return new Traffic(global, proposed, churn); }
+
+    private void publishPose(Peer peer, boolean replaceable, boolean legacyMove) {
+        if (!legacyMove && subscriptions == null) return;
+        var move = encode(new Event(Protocol.MOVE, peer.pose, null, null, 0, true), replaceable);
+        if (!filtering && legacyMove) broadcast(move);
+        if (subscriptions == null) return;
+        int id = peer.pose.id();
+        var old = subscriptions.current(id);
+        var next = plan(peer, old);
+        subscriptions.install(id, next);
+        if (legacyMove) global += peers.size()-1;
+        if (filtering && legacyMove) peer.enqueue(move);
+        for (int other : old.players()) if (!next.players().contains(other)) {
+            proposed += 2;
+            churn += 2;
+            if (filtering) {
+                peers.get(other).enqueue(leaveFrame(peer));
+                peer.enqueue(leaveFrame(peers.get(other)));
+            }
+        }
+        for (int other : next.players()) {
+            if (old.players().contains(other)) {
+                proposed++;
+                if (filtering) peers.get(other).enqueue(move);
+            } else {
+                proposed += 2;
+                churn += 2;
+                if (filtering) {
+                    peers.get(other).enqueue(joinFrame(peer));
+                    peer.enqueue(joinFrame(peers.get(other)));
+                }
+            }
+        }
+        for (int item : old.drops()) if (!next.drops().contains(item)) {
+            proposed++;
+            churn++;
+            if (filtering) peer.enqueue(removeFrame(drops.get(item)));
+        }
+        for (int item : next.drops()) if (!old.drops().contains(item)) {
+            proposed++;
+            churn++;
+            if (filtering) peer.enqueue(dropFrame(drops.get(item)));
+        }
+    }
+
+    private void publishDrop(ItemDrop d) {
+        var frame = dropFrame(d);
+        if (!filtering) broadcast(frame);
+        if (subscriptions == null) return;
+        global += peers.size();
+        var old = subscriptions.watching(d.id());
+        var next = subscriptions.update(d);
+        for (int id : old) if (!next.contains(id)) {
+            proposed++;
+            churn++;
+            if (filtering) peers.get(id).enqueue(removeFrame(d));
+        }
+        for (int id : next) {
+            proposed++;
+            if (!old.contains(id)) churn++;
+            if (filtering) peers.get(id).enqueue(frame);
         }
     }
 
@@ -1003,13 +1104,13 @@ public final class MultiplayerServer implements AutoCloseable {
                 y = Math.max(Terrain.MIN_Y + .3f, y - .3f);
                 d = new ItemDrop(d.id(), d.type(), d.count(), d.x(), y, d.z());
                 entry.setValue(d);
-                broadcast(new Event(Protocol.DROP, null, null, null, 0, true, null, d, 0));
+                publishDrop(d);
             }
             var pickup = pickups.transfer(d, id -> inventories.get(peers.get(id).name));
             if (pickup != null) {
                 sendInventory(peers.get(pickup.player()));
                 d = new ItemDrop(d.id(), d.type(), pickup.remaining(), d.x(), d.y(), d.z());
-                broadcast(new Event(Protocol.DROP, null, null, null, 0, true, null, d, 0));
+                publishDrop(d);
                 if (d.count() == 0) {
                     iterator.remove();
                     spatial.collected(d.id());
@@ -1211,7 +1312,7 @@ public final class MultiplayerServer implements AutoCloseable {
         final List<Frame> catchup = new ArrayList<>();
         int catchupBytes;
         boolean catchupOverflow;
-        final Outbox box = new Outbox(metrics, flushTimers);
+        final Outbox box = new Outbox(metrics, flushTimers, filtering);
         final ServerMetrics.Output output;
 
         Peer(Socket transport, ServerMetrics.Output output, String name, Protocol.Pose pose) {
@@ -1459,6 +1560,7 @@ public final class MultiplayerServer implements AutoCloseable {
     public synchronized void close() throws IOException {
         if (!running) return;
         running = false;
+        if (subscriptions != null) System.out.println("Sandbox subscriptions " + traffic());
         listener.close();
         admissions.forEach(this::abortAdmission);
         deadlines.shutdownNow();
@@ -1475,6 +1577,7 @@ public final class MultiplayerServer implements AutoCloseable {
             return;
         }
         SessionProfile profile = SessionProfile.STANDARD;
+        var mode = Subscriptions.Mode.OFF;
         String bind = "0.0.0.0", create = null;
         Integer explicitPort = null;
         var terrainOptions = new TerrainOptions();
@@ -1504,6 +1607,8 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--atmosphere-haze" -> atmosphereHaze=Double.parseDouble(args[++i]);
                 case "--atmosphere-thickness" -> atmosphereThickness=Double.parseDouble(args[++i]);
                 case "--brick-edits" -> bricks = true;
+                case "--subscriptions" ->
+                    mode = Subscriptions.Mode.valueOf(args[++i].toUpperCase(Locale.ROOT));
                 case "--session-limit" -> profile = SessionProfile.parse(args[++i]);
                 case "--bind" -> bind = args[++i];
                 case "--terrain-version", "--alpine-year", "--alpine-season" -> terrainOptions.read(args, i++);
@@ -1515,7 +1620,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--create-account" -> create = args[++i];
                 default ->
                         throw new IllegalArgumentException(
-                                "Usage: --session-limit 32|64 [--brick-edits] --bind ADDRESS --port PORT --world FILE --accounts FILE"
+                                "Usage: --session-limit 32|64 [--subscriptions off|shadow|filter] [--brick-edits] --bind ADDRESS --port PORT --world FILE --accounts FILE"
                                         + " --tls-dir DIRECTORY --seed NUMBER --terrain-version 1|2|3|4|5|6 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --create-account NAME"
                                         + " --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
@@ -1554,7 +1659,7 @@ public final class MultiplayerServer implements AutoCloseable {
                         new GameConfig(cityGame, cityGame && cycle, daySeconds, startHour,atmosphere),
                         productionFile == null
                                 ? ProductionCatalog.cityGame()
-                                : ProductionCatalog.load(productionFile), generator, profile)) {
+                                : ProductionCatalog.load(productionFile), generator, new Streams() {}, profile, mode)) {
             Runtime.getRuntime()
                     .addShutdownHook(
                             new Thread(

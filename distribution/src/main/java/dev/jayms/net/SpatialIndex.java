@@ -33,6 +33,14 @@ final class SpatialIndex {
             if (bucket.isEmpty()) cells.remove(old);
         }
 
+        Set<Integer> query(float x, float y, float z, int radius) {
+            var ids = new HashSet<Integer>();
+            visit(cell((double)x-radius, (double)y-radius, (double)z-radius),
+                    cell((double)x+radius, (double)y+radius, (double)z+radius),
+                    key -> ids.addAll(cells.get(key)));
+            return ids;
+        }
+
         void visit(ChunkPos min, ChunkPos max, Consumer<ChunkPos> visit) {
             for (int x = min.chunkX(); x <= max.chunkX(); x++)
                 for (int y = min.chunkY(); y <= max.chunkY(); y++)
@@ -48,6 +56,14 @@ final class SpatialIndex {
 
     SpatialIndex(IntFunction<Protocol.Pose> pose) {
         this.pose = pose;
+    }
+
+    Set<Integer> players(float x, float y, float z, int radius) {
+        return players.query(x, y, z, radius);
+    }
+
+    Set<Integer> drops(Protocol.Pose p, int radius) {
+        return drops.query(p.x(), p.y(), p.z(), radius);
     }
 
     void track(Protocol.Pose p) { players.move(p.id(), p.x(), p.y(), p.z()); }

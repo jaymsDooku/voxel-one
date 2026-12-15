@@ -504,7 +504,18 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                                 remotePlayers.remove(leaving);
                             };
                 } else throw new IOException("Unknown server message");
-                if (!events.offer(event)) throw new IOException("Incoming queue full");
+                // A dense STAGING transition can span several game frames.
+                // Pause this reader instead of growing the queue or reordering events.
+                if (!events.offer(event)) {
+                    try {
+                        if (serverProtocol != SessionProfile.STAGING.version
+                                || !events.offer(event, 500, TimeUnit.MILLISECONDS))
+                            throw new IOException("Incoming queue full");
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("Reader interrupted", e);
+                    }
+                }
             }
         } catch (IOException e) {
             if (connected)
