@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:46:25+00:00",
+  "updatedAt": "2026-12-15T02:46:28+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6099,6 +6099,21 @@
       "status": "in_progress",
       "note": "Planning compatible, configurable session, login and snapshot limits for a staged 64-player test. Retain 32 default sessions.",
       "updatedAt": "2026-12-15T02:44:56+00:00"
+    },
+    {
+      "id": "phy-006",
+      "title": "PHY-006 \u00b7 Cache contact manifolds for stable stacks",
+      "description": "Planning and testing in isolated feature worktree after PR #276 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 191",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/191"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #276 merged.",
+      "updatedAt": "2026-12-15T02:46:28+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
