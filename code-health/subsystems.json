@@ -1,0 +1,28 @@
+{
+  "voxel-core": {
+    "graphics": ["render/*", "BrickTexture", "Camera", "Isometric*", "Mesh*", "ModelMesh", "DetailMesh", "DetailedMeshScheduler", "Face", "ShaderProgram", "RenderDebug", "*Renderer", "CosmeticFacade"],
+    "terrain": ["Terrain*", "Distant*", "ChunkGenerator", "net/Alpine*", "net/Terrain*", "net/Geography"],
+    "world": ["Block*", "Brick*", "Chunk*", "EditedBlocks", "PageStream", "VoxelBrick", "World*", "net/Blocks", "net/BrickEdits", "net/WorldVoxels"],
+    "models": ["net/model/*"],
+    "atmosphere": ["net/atmosphere/*"],
+    "items": ["net/Item*"],
+    "platform": ["CloseSequence", "GameIdentity", "OwnerTrace", "DensityStats", "PublishedFuture", "Util", "net/LongLruCache", "window/*"],
+    "network": ["net/*"],
+    "assets": ["assets/*"],
+    "audio": ["music/*"],
+    "physics": ["physics/*"],
+    "recording": ["recording/*"],
+    "ui": ["ui/*"]
+  },
+  "voxel-sandbox": {
+    "arena": ["combat/arena/*"],
+    "duels": ["combat/duel/*"],
+    "factions": ["combat/faction/*", "combat/hcf/*"],
+    "practice": ["combat/practice/*"],
+    "combat": ["combat/*"],
+    "player": ["player/*"],
+    "survival": ["net/*"],
+    "ui": ["ui/*"],
+    "world": ["DenseDistrict"]
+  }
+}

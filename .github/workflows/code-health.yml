@@ -1,0 +1,50 @@
+name: Code health
+on:
+  pull_request:
+    paths:
+      - 'voxel-core/src/main/java/**'
+      - 'voxel-sandbox/src/main/java/**'
+      - 'code-health/**'
+      - '.github/workflows/code-health.yml'
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: code-health/pom.xml
+      - name: Test the index and rebuild the committed database
+        run: |
+          python3 -m unittest discover -s code-health/tests
+          python3 code-health/health.py database
+      - name: Measure the checkout
+        run: python3 code-health/health.py refresh --out "$RUNNER_TEMP/current"
+      - name: Compare the PR merge result with its base using the same analyser
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          python3 code-health/health.py refresh --source "$RUNNER_TEMP/base" --out "$RUNNER_TEMP/previous"
+          python3 code-health/health.py compare --base "$RUNNER_TEMP/previous" --out "$RUNNER_TEMP/current" >> "$GITHUB_STEP_SUMMARY"
+      - name: Show module totals
+        if: github.event_name != 'pull_request'
+        run: cat "$RUNNER_TEMP/current/reports/overview.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: code-health
+          path: ${{ runner.temp }}/current/
+          retention-days: 14
