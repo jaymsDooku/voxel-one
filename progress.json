@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T10:21:18+00:00",
+  "updatedAt": "2026-12-15T10:35:43+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7209,11 +7209,21 @@
           "kind": "image",
           "label": "phy024 debris.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy024-debris.png"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/323"
+        },
+        {
+          "kind": "link",
+          "label": "Replay and measurements",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/master/docs/physics.md#reproduce-the-chain-without-graphics"
         }
       ],
-      "status": "in_progress",
-      "note": "Linux X11 crossing replay. Only overloaded ordinary span failed and flooded low room. Reinforced and empty controls held. All 83 F10 frames decoded.",
-      "updatedAt": "2026-12-15T10:19:47+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #323 merged at 5e0428d. 1322 local distribution tests passed, one optional test skipped. All 24 stories and 9 epics completed.",
+      "updatedAt": "2026-12-15T10:35:43+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
