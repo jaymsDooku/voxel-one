@@ -140,4 +140,21 @@ class WorldSkyVisibilityTest {
         }
     }
 
+    @Test
+    void indexedMasksClipAtBothEndsOfAFullWord() throws Exception {
+        try (var world = new World(42)) {
+            for (int z = -2; z < 2; z++) world.addChunk(new ChunkPos(0, 4, z), new Chunk());
+            var sky = WorldSkyVisibility.build(world);
+            assertTrue(sky.indexSpan > 0);
+            assertEquals(-1L, sky.knownColumnMask(0, -32, 64));
+            assertEquals(Long.MIN_VALUE, sky.knownColumnMask(0, -95, 64));
+            assertEquals(1L, sky.knownColumnMask(0, 31, 64));
+            assertEquals(0L, sky.knownColumnMask(0, Integer.MAX_VALUE, 64));
+            world.unloadChunk(new ChunkPos(0, 4, -1));
+            sky = WorldSkyVisibility.build(world);
+            assertEquals(0xffff_ffff_0000_ffffL, sky.knownColumnMask(0, -32, 64));
+            assertEquals(-1f, sky.sampleKnown(0, 70, -1, -1));
+            assertEquals(1f, sky.sampleKnown(0, 70, 0, -1));
+        }
+    }
 }

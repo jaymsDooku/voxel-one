@@ -35,26 +35,50 @@ public final class WorldSkyVisibility {
             data[p]=z;data[p+1]=(long)lastZ-z+1==count?count:-1;data[p+2]=first;
         }
     }
-    /** Bounded presence query for a row of at most64 world columns. No terrain sampling. */
-    public long knownColumnMask(int x,int minZ,int count){
-        if(count<0||count>64)throw new IllegalArgumentException("Sky query width");if(count==0)return 0;
-        if(indexSpan>0){
-            long row=(long)x-indexOrigin;if(row<0||row>=indexSpan)return 0;
-            int p=indexOffset+(int)row*3,n=data[p+1];if(n==0)return 0;
-            if(n>0){
-                long first=Math.max((long)minZ,data[p]),last=Math.min((long)minZ+count,(long)data[p]+n);
-                if(last<=first)return 0;int length=(int)(last-first),shift=(int)(first-minZ);
-                return (length==64?-1L:(1L<<length)-1)<<shift;
-            }
+    /** Bit i indicates whether (x, minZ + i) is known without sampling geometry. */
+    public long knownColumnMask(int x, int minZ, int count) {
+        if (count < 0 || count > Long.SIZE) throw new IllegalArgumentException("Sky query width");
+        if (count == 0) return 0;
+        if (indexSpan > 0) {
+            long row = (long) x - indexOrigin;
+            if (row < 0 || row >= indexSpan) return 0;
+            int entry = indexOffset + (int) row * 3;
+            int length = data[entry + 1];
+            if (length == 0) return 0;
+            if (length > 0) return contiguousMask(minZ, count, data[entry], length);
+            // Negative lengths describe sparse rows. Search their sorted headers below.
         }
-        int low=0,high=columns;
-        while(low<high){int middle=(low+high)>>>1,p=middle*4;if(data[p]<x||data[p]==x&&data[p+1]<minZ)low=middle+1;else high=middle;}
-        long mask=0;
-        for(int i=low;i<columns&&data[i*4]==x;i++){
-            long bit=(long)data[i*4+1]-minZ;if(bit>=count)break;if(bit>=0)mask|=1L<<(int)bit;
+        long mask = 0;
+        for (int i = lowerBound(x, minZ); i < columns && data[i * 4] == x; i++) {
+            long bit = (long) data[i * 4 + 1] - minZ;
+            if (bit >= count) break;
+            mask |= 1L << bit;
         }
         return mask;
     }
+
+    private static long contiguousMask(int minZ, int count, int rowStart, int length) {
+        long first = Math.max(minZ, rowStart);
+        long end = Math.min((long) minZ + count, (long) rowStart + length);
+        if (end <= first) return 0;
+        long bits = end - first;
+        long mask = bits == Long.SIZE ? -1L : (1L << bits) - 1;
+        return mask << (first - minZ);
+    }
+
+    /** First sorted column at or after (x,z), or columns when the key is past the end. */
+    private int lowerBound(int x, int z) {
+        int low = 0;
+        int high = columns;
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            int header = middle * 4;
+            if (data[header] < x || (data[header] == x && data[header + 1] < z)) low = middle + 1;
+            else high = middle;
+        }
+        return low;
+    }
+
     private int payloadLength(){return indexSpan==0?data.length:indexOffset;}
     public static WorldSkyVisibility build(World world){
         cancelled();
@@ -177,16 +201,29 @@ public final class WorldSkyVisibility {
     }
     /** CPU mirror for coverage and fine-geometry regression checks. */
     public float sample(float x,float y,float z){return sampleKnown(x,y,z,0);}
-    public float sampleKnown(float x,float y,float z,float unknown){
-        int lo=0,hi=columns-1,cx=(int)Math.floor(x),cz=(int)Math.floor(z);
-        while(lo<=hi){int m=(lo+hi)>>>1,i=m*4,c=Integer.compare(cx,data[i]);if(c==0)c=Integer.compare(cz,data[i+1]);
-            if(c<0)hi=m-1;else if(c>0)lo=m+1;else{
-                int count=data[i+3];if(count<0)return y>=Float.intBitsToFloat(data[i+2])?1:0;float t=1;
-                for(int s=0;s<count;s++){int a=data[i+2]+s*7;float[] v=new float[7];for(int k=0;k<7;k++)v[k]=Float.intBitsToFloat(data[a+k]);
-                    if(y>=v[4])break;
-                    if(x>=v[0]&&x<v[3]&&z>=v[2]&&z<v[5])t*=v[6];if(t==0)return 0;
-                }return t;
+    public float sampleKnown(float x, float y, float z, float unknown) {
+        int cx = (int) Math.floor(x);
+        int cz = (int) Math.floor(z);
+        int column = lowerBound(cx, cz);
+        if (column == columns) return unknown;
+        int header = column * 4;
+        if (data[header] != cx || data[header + 1] != cz) return unknown;
+
+        int count = data[header + 3];
+        int offset = data[header + 2];
+        // A negative count stores the opaque ceiling height directly in the header.
+        if (count < 0) return y >= Float.intBitsToFloat(offset) ? 1 : 0;
+        float transmission = 1;
+        for (int i = 0; i < count; i++, offset += 7) {
+            if (y >= Float.intBitsToFloat(data[offset + 4])) break;
+            if (x >= Float.intBitsToFloat(data[offset])
+                    && x < Float.intBitsToFloat(data[offset + 3])
+                    && z >= Float.intBitsToFloat(data[offset + 2])
+                    && z < Float.intBitsToFloat(data[offset + 5])) {
+                transmission *= Float.intBitsToFloat(data[offset + 6]);
+                if (transmission == 0) return 0;
             }
-        }return unknown;
+        }
+        return transmission;
     }
 }
