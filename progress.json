@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T16:57:03+00:00",
+  "updatedAt": "2026-12-15T16:59:43+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8184,11 +8184,81 @@
           "kind": "report",
           "label": "ft11 hd summary.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 smoke.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-smoke.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 final summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-final-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 final frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-final-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 repeat.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-repeat.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft11 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "The trial at 4c59df87 showed no repeatable frame-time improvement. Three 1080p pairs on Mesa software moved median p95 from 650.2 to 655.8 ms. PR #379 retains the clear-sky default and tests both orders.",
-      "updatedAt": "2026-12-15T16:57:03+00:00"
+      "note": "FT-011 retained the existing clear-sky default. The trial tied at 155.3 ms p95 across six 640\u00d7360 pairs and went from 650.2 to 655.8 ms across three 1080p pairs on Mesa software rendering.",
+      "updatedAt": "2026-12-15T16:59:43+00:00"
     },
     {
       "id": "perf-06",
