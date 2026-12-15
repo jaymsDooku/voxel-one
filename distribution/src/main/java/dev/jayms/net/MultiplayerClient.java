@@ -179,7 +179,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 // Reconnect because old servers close on mismatch.
                 if (requested == Protocol.VERSION && version >= Protocol.CITY_BASE_VERSION
                         && (version <= Protocol.SPECIAL_BUILDINGS_VERSION || version == 22 || version == 29
-                                || version == SessionProfile.STAGING.version || version == SessionProfile.BRICKS.version)) {
+                                || version == SessionProfile.DETAIL.version || version == SessionProfile.STAGING.version || version == SessionProfile.BRICKS.version)) {
                     if (in.readBoolean()) throw new IOException("Unexpected protocol acceptance");
                     Protocol.readText(in, 256);
                     socket.close();
@@ -331,9 +331,12 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         players.put(p.id(), p);
         names.put(p.id(), name);
         remotePlayers
-                .computeIfAbsent(p.id(), ignored -> new RemotePlayer(name))
+                .computeIfAbsent(p.id(), ignored -> new RemotePlayer(name, serverProtocol == SessionProfile.DETAIL.version))
                 .accept(p, System.nanoTime());
     }
+
+    interface Probe { void received(int type, Protocol.Pose pose); }
+    volatile Probe probe;
 
     private void read() {
         // Track wire order independently of game-thread polling and its queued READY reset.
@@ -406,6 +409,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     };
                 } else if (type == Protocol.MOVE) {
                     var p = Protocol.Pose.read(in);
+                    var observer = probe;
+                    if (observer != null) observer.received(type, p);
                     if (!roster.contains(p.id())) continue;
                     long received = System.nanoTime();
                     event =
@@ -459,6 +464,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                             };
                 } else if (type == Protocol.RESPAWN) {
                     var p = Protocol.Pose.read(in);
+                    var observer = probe;
+                    if (observer != null) observer.received(type, p);
                     event = () -> respawn = p;
                 } else if (type == Protocol.MODEL_DEFINE) {
                     var model = ModelLibrary.Entry.read(in);
@@ -508,7 +515,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 // Pause this reader instead of growing the queue or reordering events.
                 if (!events.offer(event)) {
                     try {
-                        if (serverProtocol != SessionProfile.STAGING.version
+                        if ((serverProtocol != SessionProfile.STAGING.version && serverProtocol != SessionProfile.DETAIL.version)
                                 || !events.offer(event, 500, TimeUnit.MILLISECONDS))
                             throw new IOException("Incoming queue full");
                     } catch (InterruptedException e) {

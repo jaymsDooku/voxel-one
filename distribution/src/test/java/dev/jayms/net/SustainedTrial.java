@@ -13,15 +13,15 @@ import static dev.jayms.net.BaselineHost.*;
 import static java.lang.System.nanoTime;
 
 /** Explicit opt-in. No external endpoints, accounts, profiles or world paths accepted. */
-public final class SustainedTrial {
+public class SustainedTrial {
     static final long STEP = 50_000_000L;
     static final String PASSWORD = UUID.randomUUID().toString();
-    final MultiplayerClient[] clients = new MultiplayerClient[64];
-    final int[][] cells = new int[64][16];
+    final MultiplayerClient[] clients = new MultiplayerClient[128];
+    final int[][] cells = new int[128][16];
     static final int HISTORY = 256;
-    final long[][] times = new long[64][HISTORY];
-    final long[] dispatched = new long[64];
-    final int[] expected = new int[64];
+    final long[][] times = new long[128][HISTORY];
+    final long[] dispatched = new long[128];
+    final int[] expected = new int[128];
     String pin;
     TrialRelay relay;
     PrintWriter input;
@@ -60,13 +60,13 @@ public final class SustainedTrial {
         }
     }
 
-    static Protocol.Pose position(int i, int id, int sequence) {
+    Protocol.Pose position(int i, int id, int sequence) {
         float dx = i%4==0 ? 1.1f : 2+i%4;
         return new Protocol.Pose(id,x(i)+.5f+dx,HEIGHT+.01f,
                 z(i)+.5f+.35f*(float)Math.sin(sequence*.15),sequence,0);
     }
 
-    static Protocol.Edit cell(int i, int type) { return new Protocol.Edit(x(i),HEIGHT,z(i),type); }
+    Protocol.Edit cell(int i, int type) { return new Protocol.Edit(x(i),HEIGHT,z(i),type); }
 
     void observe(int i, List<Protocol.Edit> updates) {
         for (var e : updates)
@@ -182,18 +182,18 @@ public final class SustainedTrial {
     }
 
     static final class Work {
-        final Histogram lag=new Histogram(), edits=new Histogram(), pose=new Histogram();
+        final Histogram lag=new Histogram(), edits=new Histogram(), pose=new Histogram(), farPose=new Histogram();
         final TrialStats stats=new TrialStats();
-        final long[] pending=new long[64], sent=new long[64];
-        final EditSchedule[] schedule=new EditSchedule[64];
+        final long[] pending=new long[128], sent=new long[128];
+        final EditSchedule[] schedule=new EditSchedule[128];
         final Histogram editLag=new Histogram(), fromClick=new Histogram();
         long deferred;
         Work() { Arrays.setAll(schedule,i -> new EditSchedule()); }
-        final int[] moves=new int[64];
+        final int[] moves=new int[128];
         long stale, invalid, late, actions;
         int slowestReceiver;
         long worstAge;
-        final long[] maxAge=new long[64], staleCount=new long[64], above3200=new long[64];
+        final long[] maxAge=new long[128], staleCount=new long[128], above3200=new long[128];
         Map<String,Object> byReceiver(int n) {
             var rows=new TreeMap<String,Object>();
             for (int i=0;i<n;i++) if (maxAge[i]!=0)
@@ -203,15 +203,18 @@ public final class SustainedTrial {
         }
     }
 
+    int editorStride() { return 4; }
+    int poseStart() { return 6; }
+
     void receive(Work w,int n) {
         poll(n);
-        for (int i=0;i<n;i+=4) {
+        for (int i=0;i<n;i+=editorStride()) {
             if (w.pending[i]==0 || clients[i].pending(cell(i,0))) continue;
             long now=nanoTime();
             w.edits.add(now-w.pending[i]);
             w.fromClick.add(now-w.sent[i]);
             w.pending[i]=0;
-            check(cells[i][i/4]==(expected[i]==1?0:Blocks.STONE),"wrong receipt");
+            check(cells[i][i/editorStride()]==(expected[i]==1?0:Blocks.STONE),"wrong receipt");
         }
     }
 
@@ -226,8 +229,8 @@ public final class SustainedTrial {
         c.move(p);
         w.moves[i]++;
         var schedule=w.schedule[i];
-        boolean ready=i%4==0 && w.pending[i]==0 && c.inventory.countType(Blocks.STONE)==expected[i];
-        if (i%4==0 && tick%20==i/4) {
+        boolean ready=i%editorStride()==0 && w.pending[i]==0 && c.inventory.countType(Blocks.STONE)==expected[i];
+        if (i%editorStride()==0 && tick%20==i/editorStride()) {
             if (!ready || schedule.outstanding!=0) w.deferred++;
             schedule.schedule(due);
         }
@@ -242,9 +245,12 @@ public final class SustainedTrial {
             expected[i]^=1;
             w.actions++;
         }
-        if (tick<6 || (fault && i>=62)) return;
-        int other=i^1;
-        var remote=c.remotePlayers.get(clients[other].id);
+        if (tick<poseStart() || (fault && i>=62)) return;
+        samplePose(w,i,i^1,now,false);
+    }
+
+    void samplePose(Work w, int i, int other, long now, boolean far) {
+        var remote=clients[i].remotePlayers.get(clients[other].id);
         var sample=remote==null?null:remote.sample(now);
         double yaw=sample==null?Double.NaN:sample.yaw();
         int a=(int)yaw, b=(int)Math.ceil(yaw);
@@ -254,6 +260,10 @@ public final class SustainedTrial {
         }
         long t=times[other][a%HISTORY];
         long age=now-t-(long)((times[other][b%HISTORY]-t)*(yaw-a));
+        if (far) {
+            w.farPose.add(age);
+            return;
+        }
         if (age>w.worstAge) {
             w.worstAge=age;
             w.slowestReceiver=i;
@@ -316,9 +326,12 @@ public final class SustainedTrial {
         if (!phase.endsWith("Minute")) data.put("byReceiver",w.byReceiver(n));
         data.put("stale",w.stale);
         data.put("invalid",w.invalid);
+        observations(data,w,n);
         log(phase,data);
         return host;
     }
+
+    void observations(Map<String,Object> data, Work w, int n) {}
 
     static long deadline(long start,int cohort) { return start+cohort*(STEP/4); }
 
@@ -394,6 +407,10 @@ public final class SustainedTrial {
         log(phase+"DrainMs",(nanoTime()-stopped)/1e6);
         var host=record(phase,w,n);
         verify(n);
+        finish(phase,seconds,fault,w,n,host);
+    }
+
+    void finish(String phase,int seconds,boolean fault,Work w,int n,Map<String,Object> host) throws Exception {
         check(w.actions==seconds*16 && w.edits.count==w.actions && Json.integer(host,"BLOCK")==w.actions,"edits");
         if (!fault) {
             check(Json.integer(host,"MOVE")==seconds*1280 && Json.integer(host,"minActive")==64,"moves or sessions");

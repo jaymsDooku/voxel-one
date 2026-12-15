@@ -20,11 +20,12 @@ public final class SustainedHost {
     private final Snapshot first;
     private Timing previous;
     private long oldest, missed;
-    private int low = 64;
+    private int low;
 
     SustainedHost(MultiplayerServer server) {
         this.server = server;
         first = server.metricsSnapshot();
+        low = first.activeSessions();
         previous = first.activity().get(Operation.TICK).work();
         process.process();
     }

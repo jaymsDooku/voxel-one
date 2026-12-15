@@ -11,7 +11,8 @@ import static java.lang.System.nanoTime;
 final class TrialRelay implements AutoCloseable {
     private static final long DELAY = 25_000_000;
     final Selector selector = Selector.open();
-    final int[] ports = new int[65];
+    final int[] ports;
+    final int groups;
     final int target;
     final Thread worker;
     volatile boolean prepareFault, stall, done;
@@ -30,6 +31,12 @@ final class TrialRelay implements AutoCloseable {
     }
 
     TrialRelay(int target) throws IOException {
+        this(target,65,4);
+    }
+
+    TrialRelay(int target, int count, int groups) throws IOException {
+        ports = new int[count];
+        this.groups = groups;
         this.target = target;
         for (int i = 0; i < ports.length; i++) {
             var listener = ServerSocketChannel.open();
@@ -54,7 +61,7 @@ final class TrialRelay implements AutoCloseable {
         var client = register(((ServerSocketChannel)key.channel()).accept());
         var socket = SocketChannel.open();
         if (index==63 && prepareFault) socket.setOption(StandardSocketOptions.SO_RCVBUF,8192);
-        socket.bind(new InetSocketAddress("127.0.0." + (2 + index % 4), 0));
+        socket.bind(new InetSocketAddress("127.0.0." + (2 + index % groups), 0));
         socket.connect(new InetSocketAddress("127.0.0.1", target));
         var server = register(socket);
         server.blocked = index == 63;

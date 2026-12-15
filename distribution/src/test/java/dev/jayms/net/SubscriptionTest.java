@@ -93,11 +93,15 @@ class SubscriptionTest {
     SecureTransport.ServerIdentity identity;
 
     MultiplayerServer start(MultiplayerServer.Streams streams, Subscriptions.Mode mode) throws Exception {
+        return start(streams,mode,SessionProfile.STAGING);
+    }
+
+    MultiplayerServer start(MultiplayerServer.Streams streams, Subscriptions.Mode mode, SessionProfile profile) throws Exception {
         identity=SecureTransport.server(root.resolve("tls"));
         var file=root.resolve("pile.dat");
         var server=new MultiplayerServer("127.0.0.1",0,java.nio.file.Files.exists(file) ? file : null,new AccountStore(null),identity.context(),
                 Terrain.DEFAULT_SEED,GameConfig.sandbox(),ProductionCatalog.cityGame(),3,streams,
-                SessionProfile.STAGING,mode);
+                profile,mode);
         new Thread(new FutureTask<Void>(() -> { server.run(); return null; })).start();
         return server;
     }
@@ -170,6 +174,31 @@ class SubscriptionTest {
         }
     }
 
+    @Test void detailReentryBeforeFirstPose() throws Exception {
+        var streams=new MultiplayerServer.Streams(){};
+        assertThrows(IllegalArgumentException.class,()->start(streams,Subscriptions.Mode.OFF,SessionProfile.DETAIL));
+        try (var server=start(streams,Subscriptions.Mode.FILTER,SessionProfile.DETAIL);
+             var a=login(server,"idle",true)) {
+            try (var b=login(server,"mobile",true)) {
+                until(()->a.players.containsKey(b.id) && b.players.containsKey(a.id),a,b);
+                b.move(at(b,50));
+                until(()->a.players.isEmpty() && b.players.isEmpty(),a,b);
+                b.move(at(b,25));
+                b.move(at(b,26));
+                until(()->at(b,26).equals(a.players.get(b.id)) && b.players.containsKey(a.id),a,b);
+            }
+            until(()->a.players.isEmpty(),a);
+            var summary=server.subscriptionSummary();
+            assertFalse(summary.contains("proposed"));
+            var sent=server.metricsSnapshot().sent();
+            for (var family:List.of(ServerMetrics.Family.MOVE,ServerMetrics.Family.JOIN,ServerMetrics.Family.LEAVE)) {
+                var count=sent.get(family);
+                assertTrue(count.messages()>0);
+                assertTrue(summary.contains(family+" messages="+count.messages()+" bytes="+count.bytes()));
+            }
+        }
+    }
+
     @Test void shadowLeavesGlobalFramesIntact() throws Exception {
         try (var server=start(new MultiplayerServer.Streams(){},Subscriptions.Mode.SHADOW);
              var a=login(server,"still",true);var b=login(server,"moving",true)) {
@@ -177,6 +206,7 @@ class SubscriptionTest {
             b.move(far);
             until(() -> far.equals(a.players.get(b.id)),a,b);
             assertEquals(2,server.traffic().churn());
+            assertEquals("Sandbox subscriptions "+server.traffic(),server.subscriptionSummary());
             roster(a,Set.of(b.id));
         }
     }

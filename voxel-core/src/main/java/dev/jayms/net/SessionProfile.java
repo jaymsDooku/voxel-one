@@ -6,6 +6,7 @@ import java.io.*;
 public enum SessionProfile {
     STANDARD(Protocol.VERSION, 32),
     STAGING(31, 64),
+    DETAIL(33, 128),
     BRICKS(0x425201, 32);
 
     // Stable refusals also understood by the gateway. Never forward arbitrary auth text.
@@ -19,7 +20,7 @@ public enum SessionProfile {
         this.capacity = capacity;
     }
 
-    // Successful login already carries an ignored UTF greeting on all three profiles.
+    // Successful login already carries an ignored UTF greeting on all profiles.
     // Match the entire reply so a name or unrelated banner cannot enable command 16.
     static String roadRepairWelcome(String username) {
         return "Welcome " + AccountStore.normalize(username) + " [road-repair-v1]";
@@ -38,17 +39,18 @@ public enum SessionProfile {
     }
 
     public void writeCapabilities(DataOutput out) throws IOException {
-        if (this == STAGING) {
-            out.writeInt(EXTENDED_ROSTER);
+        if (this == STAGING || this == DETAIL) {
+            out.writeInt(this == DETAIL ? 3 : EXTENDED_ROSTER);
             out.writeInt(capacity);
         }
     }
 
     public static int readCapacity(DataInput in, int version) throws IOException {
         if (version <= Protocol.VERSION || version == BRICKS.version) return STANDARD.capacity;
-        if (version != STAGING.version || in.readInt() != EXTENDED_ROSTER
-                || in.readInt() != STAGING.capacity)
+        var profile = version == DETAIL.version ? DETAIL : STAGING;
+        if (version != profile.version || in.readInt() != (profile == DETAIL ? 3 : EXTENDED_ROSTER)
+                || in.readInt() != profile.capacity)
             throw new IOException("Invalid roster capabilities");
-        return STAGING.capacity;
+        return profile.capacity;
     }
 }
