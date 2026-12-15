@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T07:44:03+00:00",
+  "updatedAt": "2026-12-15T07:44:06+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6824,6 +6824,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #300 merged at cbe9aaf. 554 tests passed. Weather replay matched across frame rates.",
       "updatedAt": "2026-12-15T07:44:03+00:00"
+    },
+    {
+      "id": "phy-019",
+      "title": "PHY-019 \u00b7 Persist ground wear and infrastructure damage",
+      "description": "Planning and testing in isolated feature worktree after PR #300 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 204",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/204"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #300 merged.",
+      "updatedAt": "2026-12-15T07:44:06+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
