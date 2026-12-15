@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:03:59+00:00",
+  "updatedAt": "2026-12-15T01:18:50+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5754,11 +5754,41 @@
           "kind": "video",
           "label": "render volume.mp4",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-volume.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "render arch before.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-arch-before.png"
+        },
+        {
+          "kind": "image",
+          "label": "render arch after.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-arch-after.png"
+        },
+        {
+          "kind": "image",
+          "label": "render volume ridge.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-volume-ridge.png"
+        },
+        {
+          "kind": "video",
+          "label": "render bridge approach.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-bridge-approach.mp4"
+        },
+        {
+          "kind": "report",
+          "label": "voxel renderer checks.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/voxel-renderer-checks.md"
+        },
+        {
+          "kind": "link",
+          "label": "Merged renderer",
+          "url": "https://github.com/jaymsDooku/voxel-one/commit/3f113c82690cd28755fa4bfcb07e0d48ab2b3931"
         }
       ],
-      "status": "in_progress",
-      "note": "Merged through material shading. Testing the combined renderer after structure and shadow review. The V3 bridge scene on Linux software OpenGL showed 48 active bricks and no volume fallbacks. A seeded shaft into a cave matched all 96 sampled positions at each of four steps on both V3 and V6. Independent review and CI in progress.",
-      "updatedAt": "2026-12-15T01:00:34+00:00"
+      "status": "complete",
+      "note": "Merged F3 and all seven renderer improvements in order after independent reviews and successful Linux, Windows and browser checks. All 313 core tests passed on merged master 3f113c82. Linux Mesa software OpenGL runs covered a V3 bridge approach, a V6 arch before and after the hierarchy, distant shadows and cache pressure. One seeded 768-position shaft and cave volume matched at all four steps in V3 and V6. Coarser tiles and budget fallbacks still simplify geometry.",
+      "updatedAt": "2026-12-15T01:18:50+00:00"
     },
     {
       "id": "multiplayer-architecture",
