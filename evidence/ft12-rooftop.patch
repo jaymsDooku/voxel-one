@@ -1,0 +1,10 @@
+--- a/deploy/DenseCityReplay.java
++++ b/deploy/DenseCityReplay.java
+@@ -298,6 +298,7 @@
+ 
+     private void camera(float time) throws Exception {
+         point=DenseDistrict.camera(time);
++        if (point.segment() >= 7 && point.segment() <= 9) point=new View(point.position(),point.yaw(),20f,point.segment());
+         player=new Player(point.position(),point.yaw(),point.pitch(),(Camera)get("camera"));
+         player.toggleFlight();
+         set("player",player);
