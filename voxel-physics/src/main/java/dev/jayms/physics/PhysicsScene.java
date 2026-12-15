@@ -23,13 +23,22 @@ public final class PhysicsScene implements AutoCloseable {
     public final float[] erosionHeight=new float[96],erosionWater=new float[96],sediment=new float[96];
     public int detached;public float time;public boolean paused;public int scene=1;public boolean xpbd=true;
     private TruckRoute route;
+    public StormRun storm;
+
+    public void restartStorm(boolean assisted) throws Exception {
+        if (storm!=null) storm.close();
+        storm=new StormRun(assisted);
+    }
 
     public TruckRoute route() {
         if (route == null) route = new TruckRoute(false);
         return route;
     }
 
-    public PhysicsWorld activeWorld() { return scene == 5 ? route().physics : physics; }
+    public PhysicsWorld activeWorld() {
+        if (scene==3 && storm!=null) return storm.physics;
+        return scene==5 ? route().physics : physics;
+    }
 
     public void restartTruck(boolean loaded) { restartTruck(loaded,route!=null && route.rig!=null); }
 
@@ -99,6 +108,10 @@ public final class PhysicsScene implements AutoCloseable {
     public void step(float dt, float drive, float steer, float brake, Vector3f walking, boolean jump,
                      PhysicsDiagnostics diagnostics, long tick) {
         if(paused)return;dt=Math.min(dt,1f/30);time+=dt;
+        if (scene==3 && storm!=null) {
+            storm.step(dt,diagnostics,tick);
+            return;
+        }
         if (scene == 5) {
             route().step(dt,drive,steer,brake,diagnostics,tick);
             return;
@@ -126,5 +139,8 @@ public final class PhysicsScene implements AutoCloseable {
         if(scene==3) {FluidGrid.erode(erosionHeight,erosionWater,sediment,12,dt,.6f);}
         if(scene==4) {cloth.step(dt,new Vector3f(physics.wind).add(0,-9.81f,0),8,1,xpbd);soft.step(dt,new Vector3f(0,-9.81f,0),8,1,xpbd);particles.step(dt,new Vector3f(0,-9.81f,0),1);}
     }
-    @Override public void close() throws Exception {voxels.close();}
+    @Override public void close() throws Exception {
+        try { if (storm!=null) storm.close(); }
+        finally { voxels.close(); }
+    }
 }

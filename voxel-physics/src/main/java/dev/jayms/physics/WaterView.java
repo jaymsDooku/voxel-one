@@ -24,13 +24,17 @@ final class WaterView {
         return new Matrix4f().lookAt(eye,new Vector3f(16,2,6),new Vector3f(0,1,0));
     }
 
-    private void box(float x,float y,float z,float width,float height,float length,int rgb) {
+    void box(float x,float y,float z,float width,float height,float length,int rgb) {
         shader.setVector3("uColor",((rgb>>16)&255)/255f,((rgb>>8)&255)/255f,(rgb&255)/255f);
         shader.setMatrix4("uModel",new Matrix4f().translation(x,y,z).scale(width,height,length).translate(-.5f,-.5f,-.5f));
         cube.render();
     }
 
     void draw() {
+        if (scene.storm!=null) {
+            new StormView(this,scene.storm).draw();
+            return;
+        }
         var grid=scene.fluid;
         var shallow=scene.shallow;
         var basin=scene.water.basinOrigin;
@@ -77,16 +81,20 @@ final class WaterView {
         for (int sign : new int[]{-1,1})
             box(x+.7f*sign,2,5.5f,.17f,2,.85f,0x94908c);
         box(x,3.17f,5.5f,2.2f,.3f,1.15f,burning ? 0x622e16 : 0xb76f34);
-        if (burning) for (int i=0;i<4;i++) {
-            float h=.8f+.36f*(float)Math.sin(scene.time*12+3*i);
-            box(x-.75f+i*.5f,3.32f+h/2,5.5f,.4f,h,.5f,i%2==0 ? 0xff581d : 0xffb127);
+        plume(x,3.32f,5.5f,fire,scene.time);
+    }
+
+    void plume(float x,float y,float z,TimberFire fire,float time) {
+        if (fire.burning()) for (int i=0;i<4;i++) {
+            float h=.8f+.36f*(float)Math.sin(time*12+3*i);
+            box(x-.75f+i*.5f,y+h/2,z,.4f,h,.5f,i%2==0 ? 0xff581d : 0xffb127);
         }
         for (int i=0;i<12;i++) {
-            float phase=(scene.time*.7f+i/12f)%1;
+            float phase=(time*.7f+i/12f)%1;
             double smoke=(phase<.5f ? fire.lower : fire.upper).smokeKg();
             float side=(float)Math.min(.37,Math.sqrt(smoke)*6)*(.7f+phase*.5f);
-            if (side>.04f) box(x+.25f*(float)Math.sin(i+phase*7),4+phase*3.5f,
-                    5.5f+.35f*(i%3-1),side,side,side,0x939aa2);
+            if (side>.04f) box(x+.25f*(float)Math.sin(i+phase*7),y+.68f+phase*3.5f,
+                    z+.35f*(i%3-1),side,side,side,0x939aa2);
         }
     }
 
@@ -96,13 +104,17 @@ final class WaterView {
     }
 
     void hud(Overlay ui,int width,int height) {
+        if (scene.storm!=null) {
+            new StormView(this,scene.storm).hud(ui,width,height,scene.paused);
+            return;
+        }
         var water=scene.water;
         var totals=water.totals();
         var t=scene.thermal;
         ui.text(String.format(Locale.ROOT,"%s   %.1f C   Ice %.0f%%    Heat error %+.2e J",
                 t.cycle(),t.sample.kelvin()-273.15,t.sample.iceKg()*100,t.energy().errorJ()),
                 364,18,1.2f,.6f,.91f,1,1);
-        ui.text("V Gate   H Raise / lower channel   N Freeze / thaw   R Reset   Space Pause   F10 Record   F3 Diagnostics",18,70,1.16f);
+        ui.text("S Storm   A Drained storm   V Gate   H Level   N Freeze / thaw   R Reset   Space Pause   F10 Record",18,70,1.16f);
         ui.rectangle(0,height-103,width,103,.04f,.06f,.09f,.95f);
         ui.text(reading("DRY",t.dry),18,height-90,1.23f,1,.67f,.35f,1);
         ui.text(reading("EXPOSED",t.exposed),width*.5f,height-90,1.23f,.6f,.91f,1,1);

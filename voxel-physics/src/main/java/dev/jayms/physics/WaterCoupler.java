@@ -36,6 +36,7 @@ public final class WaterCoupler {
     private final int[] queue;
     private final BitSet visited = new BitSet();
     private final double initial;
+    private double inflow;
     private final Predicate<ChunkPos> loaded;
     public boolean open;
 
@@ -82,8 +83,21 @@ public final class WaterCoupler {
         return new Totals(local,river,trapped);
     }
 
-    public double error() { return totals().volume()-initial; }
-    public double tolerance() { return Math.max(1e-6,1e-5*initial); }
+    /** External water at rest. Return only representable volume, leaving any remainder upstream. */
+    public double supply(int cell, double volume) {
+        if (!(volume>=0 && volume<=Float.MAX_VALUE) || channel.cellSize!=1)
+            throw new IllegalArgumentException("Invalid channel inflow");
+        if (channel.solid[cell]) return 0;
+        double before=channel.depth[cell];
+        float after=(float)(before+volume);
+        if (after-before>volume) after=Math.nextDown(after);
+        channel.depth[cell]=after;
+        inflow+=after-before;
+        return after-before;
+    }
+
+    public double error() { return totals().volume()-initial-inflow; }
+    public double tolerance() { return Math.max(1e-6,1e-5*(initial+inflow)); }
     public float capacity(int i) { return capacity[i]; }
 
     boolean sealed(int a, int b) {
