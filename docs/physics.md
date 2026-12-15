@@ -1,5 +1,7 @@
 # Engine physics
 
+See the [physics roadmap and GitHub stories](physics-roadmap.md) for planned work and validation targets.
+
 Launch the native playground with `java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-lab` after `mvn package`. The lab uses synthetic scenes. It does not open a network connection, load an account, or edit a city or sandbox save. Escape closes it. F10 records the framebuffer through the game's recorder.
 
 Use 1–5 to switch scenes. D cuts the central support; 28 connected voxels become falling debris. X applies a destructive blast. F fractures overloaded cells. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles wind. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
