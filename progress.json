@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T06:58:43+00:00",
+  "updatedAt": "2026-12-15T07:07:17+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6759,11 +6759,26 @@
           "kind": "link",
           "label": "Story 202",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/202"
+        },
+        {
+          "kind": "video",
+          "label": "phy017 storm.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy017-storm.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "phy017 storm.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy017-storm.png"
+        },
+        {
+          "kind": "image",
+          "label": "phy017 drain.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy017-drain.png"
         }
       ],
       "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #298 merged.",
-      "updatedAt": "2026-12-15T06:58:43+00:00"
+      "note": "Linux X11 paired storms at 7.6 seconds. Drainage keeps footing intact and prevents interior flooding. All 39 F10 frames decoded.",
+      "updatedAt": "2026-12-15T07:07:17+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
