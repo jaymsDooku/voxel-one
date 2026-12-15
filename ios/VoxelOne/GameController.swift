@@ -11,7 +11,10 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
     private var networkFailureText:String?
     private var jumpOrigin:Float?;private var jumpRose=false
     private var moveBusy=false
-    private var sessionID=UUID()
+    private var pollBackoff=StatePollBackoff()
+    private var sessionID=UUID() {
+        didSet {pollBackoff.reset();lastPoll=0}
+    }
     private var queuedAction:([String:Any],String)?
     private var busy=false,paused=false,inMenu=true,active=true
     private var graphicsOpen=false
@@ -201,7 +204,7 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
             let state=try await gateway.action(request);guard id==sessionID else{return}
             var visible=state
             if renderer.planning {visible=try await gateway.state(world,focus:SCNFocus(x:renderer.focus.x,z:renderer.focus.z))}
-            guard id==sessionID else{return};try world.replace(visible);renderer.rebuild(world);renderer.mark(points,world:world)
+            guard id==sessionID else{return};try world.replace(visible);pollBackoff.reset();renderer.rebuild(world);renderer.mark(points,world:world)
             notify(state.notice.isEmpty ? success:state.notice,persistent:true)
         }catch{if id==sessionID && !paused {notify(error.localizedDescription,persistent:true)}};if id==sessionID {busy=false;refreshHUD();runQueuedAction()}}
     }
@@ -239,12 +242,32 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
             lastMove=link.timestamp;moveBusy=true;let id=sessionID
             Task {do {try await gateway.move(world)}catch {if id==sessionID && !paused {failNetwork(error.localizedDescription)}};if id==sessionID {moveBusy=false}}
         }
-        if let gateway=gateway,!busy,!paused,link.timestamp-lastPoll>1.5 {
+        if let gateway=gateway,!busy,!paused,link.timestamp-lastPoll>1.5,link.timestamp>=pollBackoff.retryAt {
             lastPoll=link.timestamp;busy=true;let id=sessionID
             let focus=renderer.planning ? SCNFocus(x:renderer.focus.x,z:renderer.focus.z):nil
-            Task {do{let state=try await gateway.state(world,focus:focus);guard id==sessionID else{return};try world.replace(state);renderer.rebuild(world);renderer.mark(points,world:world)}catch{
-                if id==sessionID && !paused {failNetwork(error.localizedDescription)}
-            };if id==sessionID {busy=false;refreshHUD();runQueuedAction()}}
+            Task {
+                defer {if id==sessionID {busy=false;refreshHUD();runQueuedAction()}}
+                do {
+                    let state=try await gateway.state(world,focus:focus,periodic:true)
+                    guard id==sessionID else{return}
+                    try world.replace(state)
+                    pollBackoff.reset()
+                    renderer.rebuild(world);renderer.mark(points,world:world)
+                } catch is StatePollBackoff.Busy {
+                    guard id==sessionID else{return}
+                    // Never turn an old queued touch into a delayed mutation.
+                    let hadAction=queuedAction != nil
+                    queuedAction=nil
+                    guard !paused else{return}
+                    if pollBackoff.postpone(now:CACurrentMediaTime(),jitter:Double.random(in:0...1)) {
+                        notify(hadAction ? "Server busy. Queued action canceled. Refreshing shortly." : "Server busy. Refreshing shortly.")
+                    } else {
+                        failNetwork("The server is still busy. Sign in again later.")
+                    }
+                } catch {
+                    if id==sessionID && !paused {failNetwork(error.localizedDescription)}
+                }
+            }
         }
         if gateway==nil,link.timestamp-lastSave>5 {lastSave=link.timestamp;saveOffline()}
         refreshHUD()
