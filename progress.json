@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T10:54:24+00:00",
+  "updatedAt": "2026-12-15T11:43:22+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6477,8 +6477,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "A shared batch timer lowered task switches in short comparison trials. Final pilot met movement, edit, fault and rollback targets. 58 regression tests plus 16 focused retests passed. Started a fresh two-hour qualification on efa747d with unchanged workload and thresholds.",
-      "updatedAt": "2026-12-15T09:31:33+00:00"
+      "note": "Run 4 passed all trial checks at efa747d. 64 headless Sandbox clients, 7,200 seconds measured, 9,216,000 moves and 115,200 confirmed edits. Edit p95/99 69/94 ms, nearby sampled pose p95 162 ms. Impairment, separate mobile gateway and default restart passed. Preparing evidence for review.",
+      "updatedAt": "2026-12-15T11:43:22+00:00"
     },
     {
       "id": "phy-009",
