@@ -188,4 +188,56 @@ class WaterCouplerTest {
         hull.position.y=2;
         assertEquals(0,water.displace(hull).volume());
     }
+
+    @Test void surfaceJustTouchingFullFootprintHasNoImmersionOrForce() {
+        var grid=new FluidGrid(1,1,1);
+        grid.water[0]=.25f;
+        var water=pair(grid,new ShallowWater(2,2));
+        var hull=new RigidBody(new Vector3f(.5f,.75f,.5f),new Vector3f(.5f),100);
+        var wet=water.displace(hull);
+        wet.apply(hull,1000,10);
+        assertEquals(0,wet.volume());
+        assertEquals(0,hull.force.y);
+        assertEquals(.25,water.capacity(0));
+        assertEquals(0,water.error());
+    }
+
+    @Test void fullWidthHullSealsOutletInEitherDirectionAndReopensOnDeparture() {
+        for (float depth : new float[]{0,1}) {
+            var grid=new FluidGrid(1,1,1);
+            grid.water[0]=.25f;
+            var river=new ShallowWater(2,2);
+            river.depth[0]=depth;
+            var water=pair(grid,river);
+            var hull=new RigidBody(new Vector3f(.75f,.5f,.5f),new Vector3f(.25f,.5f,.5f),100);
+            water.displace(hull);
+            water.exchange(.25f);
+            assertTrue(water.ledger().isEmpty());
+            assertEquals(.25,grid.water[0]);
+            assertEquals(depth,river.depth[0]);
+            hull.position.x=.25f; // Same occupied volume, opposite wall.
+            water.displace(hull);
+            water.exchange(.25f);
+            assertTrue(depth==0 ? water.toBasin()<0 : water.toBasin()>0);
+            assertEquals(0,water.error());
+        }
+    }
+
+    @Test void occludedInternalFacesStopFlowAndDisplacementOnAllAxes() {
+        for (int axis=0;axis<3;axis++) for (int side=0;side<2;side++) {
+            var grid=new FluidGrid(axis==0 ? 2 : 1,axis==1 ? 2 : 1,axis==2 ? 2 : 1);
+            grid.water[1]=1;
+            var water=pair(grid,new ShallowWater(2,2));
+            water.open=false;
+            var center=new Vector3f(.5f).setComponent(axis,side==0 ? .75f : 1.25f);
+            var size=new Vector3f(.5f).setComponent(axis,.25f);
+            var hull=new RigidBody(center,size,100);
+            for (int i=0;i<20;i++) water.step(DT,hull,1000,10);
+            assertEquals(0,grid.water[0]);
+            assertEquals(1,grid.water[1]+water.totals().retained());
+            water.step(DT,null,1000,10);
+            assertTrue(grid.water[0]>0);
+            assertEquals(0,water.error(),1e-6);
+        }
+    }
 }

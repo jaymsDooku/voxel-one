@@ -13,7 +13,7 @@ public final class FluidGrid {
     public int index(int x,int y,int z) {if(x<0||y<0||z<0||x>=nx||y>=ny||z>=nz) throw new IndexOutOfBoundsException();return (y*nz+z)*nx+x;}
     private void flow(int a,int b,float fraction,boolean down,WaterCoupler hull) {
         if(solid[a]||solid[b]) return;
-        if (hull!=null && hull.capacity(a)==0) return;
+        if (hull!=null && (hull.capacity(a)==0 || hull.sealed(a,b))) return;
         float room=Math.max(0,(hull==null ? 1 : hull.capacity(b))-water[b]);
         float amount=down ? Math.min(water[a],room) :
                 Math.max(0,(head(a,hull)-head(b,hull))*.5f);

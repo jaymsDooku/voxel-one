@@ -29,6 +29,9 @@ public final class WaterCoupler {
     private final BitSet outlets = new BitSet();
     private final List<Transfer> ledger = new ArrayList<>();
     private final float[] area, bottom, top, capacity;
+    // Store shared faces on the cell on their negative side, regardless of flow direction.
+    private static final int X=1, Y=2, Z=4, OUTLET_WIDTH=8;
+    private final byte[] covered;
     private final double[] retained;
     private final int[] queue;
     private final BitSet visited = new BitSet();
@@ -50,6 +53,7 @@ public final class WaterCoupler {
         bottom = new float[n];
         top = new float[n];
         capacity = new float[n];
+        covered = new byte[n];
         Arrays.fill(capacity,1);
         retained = new double[n];
         queue = new int[n];
@@ -82,6 +86,12 @@ public final class WaterCoupler {
     public double tolerance() { return Math.max(1e-6,1e-5*initial); }
     public float capacity(int i) { return capacity[i]; }
 
+    boolean sealed(int a, int b) {
+        int stride = Math.abs(b-a);
+        int axis = stride==1 && grid.nx>1 ? X : stride==grid.nx && grid.nz>1 ? Z : Y;
+        return (covered[Math.min(a,b)] & axis)!=0;
+    }
+
     // Invert the free volume below a level, accounting for the hull's horizontal footprint.
     float height(int i, float volume) {
         if (area[i]==0 || volume<=bottom[i]) return volume;
@@ -101,10 +111,11 @@ public final class WaterCoupler {
         while (end<capacity.length && !grid.solid[end] && capacity[end]>0) {
             water += grid.water[end];
             end += stride;
+            if ((covered[end-stride] & Y)!=0) break;
         }
         float h = 0;
         for (;i<end;i+=stride) {
-            if (water<capacity[i]) return h+height(i,water);
+            if (water<=capacity[i]) return h+height(i,water);
             water -= capacity[i];
             h++;
         }
@@ -136,6 +147,8 @@ public final class WaterCoupler {
                     || !loaded.test(ChunkPos.fromBlock(x-1,y,z)) || !loaded.test(ChunkPos.fromBlock(x,y,z))) continue;
             float bed = channelOrigin.y+channel.bed[j]-y;
             float sill = Math.max(0,bed);
+            // A full-width obstruction resting on the sill raises it, possibly to the lintel.
+            if ((covered[i] & OUTLET_WIDTH)!=0 && bottom[i]<=sill) sill=Math.max(sill,top[i]);
             if (sill>=1) continue;
             float depth = channel.depth[j];
             float head = Math.max(0,depth+bed-sill)-Math.max(0,column(i)-sill);
@@ -161,6 +174,7 @@ public final class WaterCoupler {
     public Immersion displace(RigidBody hull) {
         Arrays.fill(capacity,1);
         Arrays.fill(area,0);
+        Arrays.fill(covered,(byte)0);
         if (hull!=null) {
             var lo = new Vector3f(hull.position).sub(hull.halfSize);
             var hi = new Vector3f(hull.position).add(hull.halfSize);
@@ -175,6 +189,20 @@ public final class WaterCoupler {
                 bottom[i] = Math.max(0,lo.y-y);
                 top[i] = Math.min(1,hi.y-y);
                 capacity[i] = 1-area[i]*(top[i]-bottom[i]);
+                boolean fullHeight = bottom[i]==0 && top[i]==1;
+                if (length==1 && hi.x>=x+1) {
+                    covered[i] |= OUTLET_WIDTH;
+                    if (fullHeight) covered[i] |= X;
+                }
+                if (length==1 && fullHeight && lo.x<=x && x>basinOrigin.x) covered[i-1] |= X;
+                if (width==1 && fullHeight) {
+                    if (hi.z>=z+1) covered[i] |= Z;
+                    if (lo.z<=z && z>basinOrigin.z) covered[i-grid.nx] |= Z;
+                }
+                if (area[i]==1) {
+                    if (top[i]==1) covered[i] |= Y;
+                    if (bottom[i]==0 && y>basinOrigin.y) covered[i-grid.nx*grid.nz] |= Y;
+                }
             }
         }
         for (int i=0;i<capacity.length;i++) {
@@ -188,8 +216,8 @@ public final class WaterCoupler {
         return immersion(hull);
     }
 
-    private void enqueue(int i) {
-        if (!visited.get(i) && !grid.solid[i] && capacity[i]>0) {
+    private void enqueue(int from,int i) {
+        if (!sealed(from,i) && !visited.get(i) && !grid.solid[i] && capacity[i]>0) {
             visited.set(i);
             queue[tail++] = i;
         }
@@ -214,12 +242,12 @@ public final class WaterCoupler {
                 if (retained[source]<1e-10) break;
             }
             int x = i%grid.nx, z = (i/grid.nx)%grid.nz;
-            if (i+plane<capacity.length) enqueue(i+plane);
-            if (i>=plane) enqueue(i-plane);
-            if (x>0) enqueue(i-1);
-            if (x+1<grid.nx) enqueue(i+1);
-            if (z>0) enqueue(i-grid.nx);
-            if (z+1<grid.nz) enqueue(i+grid.nx);
+            if (i+plane<capacity.length) enqueue(i,i+plane);
+            if (i>=plane) enqueue(i,i-plane);
+            if (x>0) enqueue(i,i-1);
+            if (x+1<grid.nx) enqueue(i,i+1);
+            if (z>0) enqueue(i,i-grid.nx);
+            if (z+1<grid.nz) enqueue(i,i+grid.nx);
         }
     }
 
@@ -240,10 +268,12 @@ public final class WaterCoupler {
                 while (end<capacity.length && !grid.solid[end]) {
                     water += grid.water[end]+retained[end];
                     end+=plane;
+                    if ((covered[end-plane] & Y)!=0) break;
                 }
                 for (;j<end;j+=plane) {
                     if (area[j]>0 && water>0) {
-                        float level = water>=capacity[j] ? 1 : height(j,(float)water);
+                        // At equality the free surface can just touch a full-width hull.
+                        float level = water>capacity[j] ? 1 : height(j,(float)water);
                         float h = Math.max(0,Math.min(top[j],level)-bottom[j]);
                         float displaced = h*area[j];
                         volume += displaced;
