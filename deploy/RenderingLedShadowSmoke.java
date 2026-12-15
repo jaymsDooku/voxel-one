@@ -8,7 +8,7 @@ import org.lwjgl.opengl.GL;
 
 /** Executes the production fragment helper against actual transport textures. */
 public final class RenderingLedShadowSmoke {
-    static int scalar,vector,vao,radiance,distance;
+    static int alphaPath,signPath,vao,radiance,distance;
     static final int LIMIT=64;
     static final List<String> results=new ArrayList<>();
     static int shader(int type,String source){int id=glCreateShader(type);glShaderSource(id,source);glCompileShader(id);if(glGetShaderi(id,GL_COMPILE_STATUS)==0)throw new AssertionError(glGetShaderInfoLog(id));return id;}
@@ -18,7 +18,7 @@ public final class RenderingLedShadowSmoke {
         // One pixel per iteration. Record the cell before any early exit, including ties
         // and the terminating cell. A shorter traversal leaves a distinctive sentinel.
         String traced=helper.replace(loop,loop+"if(i==int(gl_FragCoord.x))visit=vec3(cell);");
-        String fragment="#version 330 core\n"+(optimized?"#define VECTOR_SHADOW 1\n":"")+"""
+        String fragment="#version 330 core\n"+(optimized?"#define SHADOW_SIGN 1\n":"")+"""
                 uniform vec3 uVolumeOrigin,uVolumeSize,uOrigin,uTarget;
                 uniform sampler3D uVoxelRadiance,uDistanceField;
                 out vec4 color;
@@ -56,7 +56,7 @@ public final class RenderingLedShadowSmoke {
     }
 
     private static float compare(String name,float[] p,float[] target) {
-        float[] expected=trace(scalar,p,target),actual=trace(vector,p,target);
+        float[] expected=trace(alphaPath,p,target),actual=trace(signPath,p,target);
         int mismatch=Arrays.mismatch(expected,actual);
         if(mismatch>=0)throw new AssertionError(name+" mismatch at step "+mismatch/4);
         if(!Float.isFinite(actual[0]))throw new AssertionError(name+" visibility");
@@ -80,8 +80,8 @@ public final class RenderingLedShadowSmoke {
         long window=glfwCreateWindow(64,64,"LED segment GPU checks",0,0);if(window==0)throw new AssertionError("Window");glfwMakeContextCurrent(window);GL.createCapabilities();
         String source=Files.readString(Path.of("voxel-core/src/main/resources/shaders/voxel.frag"));String helper=source.substring(source.indexOf("bool volumeInside"),source.indexOf("vec3 cone"));
         int vs=shader(GL_VERTEX_SHADER,"#version 330 core\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}");
-        scalar=compile(vs,helper,false);
-        vector=compile(vs,helper,true);
+        alphaPath=compile(vs,helper,false);
+        signPath=compile(vs,helper,true);
         radiance=glGenTextures();distance=glGenTextures();for(int id:new int[]{radiance,distance}){glBindTexture(GL_TEXTURE_3D,id);glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_3D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);}
         int fbo=glGenFramebuffers(),color=glGenTextures();glBindTexture(GL_TEXTURE_2D,color);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,LIMIT,1,0,GL_RGBA,GL_FLOAT,(java.nio.ByteBuffer)null);glBindFramebuffer(GL_FRAMEBUFFER,fbo);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,color,0);if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new AssertionError("Float framebuffer");
         vao=glGenVertexArrays();glBindVertexArray(vao);glViewport(0,0,LIMIT,1);
@@ -123,15 +123,20 @@ public final class RenderingLedShadowSmoke {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_3D,radiance);
         glTexImage3D(GL_TEXTURE_3D,0,GL_RGBA16F,80,1,1,0,GL_RGBA,GL_FLOAT,new float[80*4]);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_3D,distance);
+        float[] emptyDistance=new float[80];
+        Arrays.fill(emptyDistance,80f/1.7320508f-.5f);
+        glTexImage3D(GL_TEXTURE_3D,0,GL_R16F,80,1,1,0,GL_RED,GL_FLOAT,emptyDistance);
         if(compare("conservative cap",new float[]{.5f,.5f,.5f},new float[]{77,.5f,.5f})!=0)
             throw new AssertionError("64-step cap");
-        var cap=trace(vector,new float[]{.5f,.5f,.5f},new float[]{77,.5f,.5f});
+        var cap=trace(signPath,new float[]{.5f,.5f,.5f},new float[]{77,.5f,.5f});
         for(int i=0;i<LIMIT;i++)
             if(cap[4*i+1]!=i || cap[4*i+2]!=0 || cap[4*i+3]!=0)
                 throw new AssertionError("Missing visit at cap step "+i);
         results.add("512 moving rays and conservative 64-step cap matched all visited cells");
         if(glGetError()!=GL_NO_ERROR)throw new AssertionError("GL errors");
         Files.writeString(Path.of(args[0]),"Playtest: PASS. Production pointShadow GLSL helper; real worker TransportField textures; inherited assigned X11; synthetic cells; "+glGetString(GL_VERSION)+"; "+glGetString(GL_RENDERER)+".\n"+String.join("\n",results)+"\n");
-        glDeleteProgram(scalar);glDeleteProgram(vector);glDeleteShader(vs);glDeleteVertexArrays(vao);glDeleteFramebuffers(fbo);glDeleteTextures(color);glDeleteTextures(radiance);glDeleteTextures(distance);glfwDestroyWindow(window);glfwTerminate();System.out.println("PASS: "+(results.size()-1)+" GPU segments plus 512 moving rays and step cap");
+        glDeleteProgram(alphaPath);glDeleteProgram(signPath);glDeleteShader(vs);glDeleteVertexArrays(vao);glDeleteFramebuffers(fbo);glDeleteTextures(color);glDeleteTextures(radiance);glDeleteTextures(distance);glfwDestroyWindow(window);glfwTerminate();System.out.println("PASS: "+(results.size()-1)+" GPU segments plus 512 moving rays and step cap");
     }
 }

@@ -40,9 +40,9 @@ public final class LightingParitySmoke {
         }
     }
 
-    private static ShaderProgram program(boolean skipZero,boolean vector) {
+    private static ShaderProgram program(boolean skipZero,boolean signPath) {
         System.setProperty("voxel.skipZeroLight",Boolean.toString(skipZero));
-        System.setProperty("voxel.vectorShadow",Boolean.toString(vector));
+        System.setProperty("voxel.shadowSign",Boolean.toString(signPath));
         return new ShaderProgram("shaders/voxel.vert","shaders/voxel.frag");
     }
 

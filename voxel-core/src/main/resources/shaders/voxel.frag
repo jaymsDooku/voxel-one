@@ -93,18 +93,19 @@ float pointShadow(vec3 p,vec3 target){
     }
     for(int i=0;i<64;i++){
         if(all(equal(cell,emitter)))return 1.;
+#ifdef SHADOW_SIGN
+        // The level-zero SDF sign encodes the same solid mask as radiance alpha.
+        // Use the exact cell, never filtered distances or a distance-based stride.
+        if(any(lessThan(cell,ivec3(0)))||any(greaterThanEqual(cell,textureSize(uDistanceField,0))))return 1.;
+        if(texelFetch(uDistanceField,cell,0).r<0.)return 0.;
+#else
         if(any(lessThan(cell,ivec3(0)))||any(greaterThanEqual(cell,textureSize(uVoxelRadiance,0))))return 1.;
         if(texelFetch(uVoxelRadiance,cell,0).a>.5)return 0.;
+#endif
         float t=min(next.x,min(next.y,next.z));
         if(t>=limit)return 1.;
         // Advance all tied axes; cells touched only at an edge are not blockers.
-#ifdef VECTOR_SHADOW
-        bvec3 hit=lessThanEqual(next,vec3(t+.00001));
-        cell+=step*ivec3(hit);
-        next=mix(next,next+stride,hit);
-#else
         for(int axis=0;axis<3;axis++)if(next[axis]<=t+.00001){cell[axis]+=step[axis];next[axis]+=stride[axis];}
-#endif
     }
     return 0.; // Conservative bound; radius-12 clustered lights need fewer than 64 cells.
 }
