@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b1015"><meta name="description" content="Trace Voxel One sessions, block edits, mobile play and persistence from client to server."><title>Networking and multiplayer · Voxel One</title><link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%230b1015%22/%3E%3Cpath d=%22M16 5 27 11 16 17 5 11ZM5 13 15 19 15 28 5 22ZM17 19 27 13 27 22 17 28Z%22 fill=%22%2378e3c1%22/%3E%3C/svg%3E"><link rel="stylesheet" href="site.css"><link rel="stylesheet" href="networking.css"><script type="module" src="networking.js"></script></head><body><a class="skip button" href="#main">Skip to content</a><header><div class="bar"><a class="brand" href="index.html">VOXEL <span>ONE</span></a><nav aria-label="Main navigation"><a href="index.html">The game</a><a href="docs.html">Documentation</a><a href="networking.html" aria-current="page">Architecture</a><a href="progress.html">Development</a></nav></div></header>
+<main id="main" class="network">
+  <div class="byline"><span class="eyebrow">Engine architecture</span><a href="https://github.com/jaymsDooku/voxel-one/tree/c55a7bc77cd411db10b90a1fdb5388e08fef37c8">Protocol 30 · c55a7bc</a></div>
+  <h1>Networking &amp; multiplayer</h1>
+  <p class="lede">The desktop client draws a block as soon as you place it. The server decides whether it stays. Follow a request through the game to see what each player sees.</p>
+  <section aria-label="Interactive message sequences" id="explorer" hidden>
+    <div class="choices" role="group" aria-label="Choose a multiplayer scenario"></div>
+    <div class="board">
+      <div class="trace">
+        <div id="actors"></div>
+        <div id="sequence" role="group" aria-label="Select a step"></div>
+      </div>
+      <div class="detail">
+        <div class="stepper"><span id="counter"></span><div><button id="prev" aria-label="Previous step">‹</button><button id="next" aria-label="Next step">›</button></div></div>
+        <div aria-live="polite" aria-atomic="true" id="explanation"></div>
+        <div id="references"></div>
+      </div>
+    </div>
+    <div class="caption"><span>Choose a message to inspect it. Loops show work within one component.</span><a href="#packets">Packet reference</a></div>
+  </section>
+  <section class="chapter" id="ownership">
+    <p class="eyebrow">System boundaries</p>
+    <h2>Who owns the world?</h2>
+    <div class="parts">
+      <article><h3>Desktop client</h3><p>The game renders local input immediately. A writer sends queued actions over a pinned TLS socket. A reader decodes replies into events, and the game loop calls <code>poll()</code> to apply them.</p><p>Each client can queue 128 writes and 4,096 incoming events. If either queue fills, the connection closes.</p><a data-code="MultiplayerClient:37-48">Client queues</a> · <a data-code="Main:1108-1113">Game loop</a></article>
+      <article><h3>Multiplayer server</h3><p>Each connection has a reader. The server serializes shared changes under a lock, then places events in each recipient’s queue. A separate writer drains each queue.</p><p>Up to 32 sessions can share a server. A full 512-event queue disconnects that peer so a slow reader cannot stall every player.</p><a data-code="MultiplayerServer:314-334">Sessions</a> · <a data-code="MultiplayerServer:901-969">Peer writer</a></article>
+      <article><h3>World and city</h3><p>The seed and generator version reproduce the terrain. The server stores edits on top of it, along with models, drops, inventories and health. City simulation state has its own <code>.city</code> file.</p><p>Offline play uses <code>LocalGame</code> and a local save. It skips the network session.</p><a data-code="MultiplayerServer:99-165">World load</a> · <a data-code="LocalGame:7-55">Offline path</a></article>
+    </div>
+  </section>
+  <section class="chapter" id="packets">
+    <p class="eyebrow">Wire format</p>
+    <h2>Packet reference</h2>
+    <p>Login and registration happen during the handshake. After the snapshot, a one-byte tag identifies each message. The same tag can carry different data in each direction. <a data-code="Protocol:7-15">See Protocol.java</a></p>
+    <div class="tools" hidden>
+      <label>Find a packet <input id="query" type="search" placeholder="Name, ID or purpose"></label>
+      <label>Direction <select id="direction"><option value="">All directions</option><option value="To server">To server</option><option value="To client">To client</option><option value="Both">Both</option></select></label>
+      <output id="count" for="query direction" aria-live="polite"></output>
+    </div>
+    <div id="catalog"></div>
+    <noscript>Enable JavaScript for the guided sequences and searchable packet list. <a href="https://github.com/jaymsDooku/voxel-one/blob/c55a7bc77cd411db10b90a1fdb5388e08fef37c8/voxel-core/src/main/java/dev/jayms/net/Protocol.java#L7-L15">Read the protocol definitions</a>.</noscript>
+  </section>
+</main>
+<footer><span>Voxel One · A voxel engine in active development</span><span><a href="https://github.com/jaymsDooku/voxel-one">Source</a><a href="https://github.com/jaymsDooku/voxel-one/releases/latest">Desktop releases</a></span></footer></body></html>
