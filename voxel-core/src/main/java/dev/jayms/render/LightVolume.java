@@ -96,48 +96,49 @@ public final class LightVolume {
     }
 
     private int[] sampleMaterials(Sampler source) {
-
-        int n = roots.length;
         int[] skyStep = new int[width * length];
         Arrays.fill(skyStep, UNIT);
-        for (int c = 0; c < n; c++) {
-            if ((c & 8191) == 0 && Thread.currentThread().isInterrupted())
+        for (int index = 0; index < roots.length; index++) {
+            if ((index & 8191) == 0 && Thread.currentThread().isInterrupted())
                 throw new java.util.concurrent.CancellationException();
-            int dx = c % width, dy = c / width % height, dz = c / (width * height);
+
+            int dx = index % width, dy = index / width % height, dz = index / (width * height);
             int value = source.value(x + dx, y + dy, z + dz);
-            cell[c] = c;
-            geometry[c] = UNIT << 18;
-            material[c] = value;
-            if (value == -1) {
-                var tree =
-                        Objects.requireNonNull(
-                                source.detail(x + dx, y + dy, z + dz),
-                                "Mixed lighting cell needs voxel geometry");
-                int r = tree.size();
-                if (r != 8 && r != 16 && r != 32)
-                    throw new IllegalArgumentException("Lighting detail resolution");
-                // Even opaque mixed cells retain the fine incoming sky reduction
-                // for other cells in this column, including roofs above the volume.
-                skyStep[dx + width * dz] = Math.min(skyStep[dx + width * dz], UNIT / 2);
-                // In dynamic sky mode a fully opaque stack has no colour bounce.
-                // Keep air gaps, transmitting leaves and emissive materials exact.
-                if (separateSky && opaqueStack(tree, 0, 0, 0, r)) {
-                    material[c] = tree.get(0, r - 1, 0);
-                    continue;
-                }
-                var d = new Detail(r, new SparseVoxelOctree(r));
-                details.put(c, d);
-                if (coarseDetails == null) coarseDetails = new Detail[n];
-                coarseDetails[c] = d;
-                int first = count;
-                expand(tree, d, c, 0, 0, 0, r);
-                int column = dx + width * dz;
-                for (int i = first; i < count; i++)
-                    skyStep[column] = Math.min(skyStep[column], side(i));
-            }
+            cell[index] = index;
+            geometry[index] = UNIT << 18;
+            material[index] = value;
+            if (value != -1) continue;
+
+            int column = dx + width * dz;
+            int step = sampleMixedCell(index, source.detail(x + dx, y + dy, z + dz));
+            skyStep[column] = Math.min(skyStep[column], step);
+        }
+        return skyStep;
+    }
+
+    /** Return the finest step needed to sample incoming sky for this cell's column. */
+    private int sampleMixedCell(int index, SparseVoxelOctree tree) {
+        Objects.requireNonNull(tree, "Mixed lighting cell needs voxel geometry");
+        int resolution = tree.size();
+        if (resolution != 8 && resolution != 16 && resolution != 32)
+            throw new IllegalArgumentException("Lighting detail resolution");
+
+        // Even a collapsed cell needs fine sky sampling for roofs above this column.
+        int step = UNIT / 2;
+        if (separateSky && opaqueStack(tree, 0, 0, 0, resolution)) {
+            material[index] = tree.get(0, resolution - 1, 0);
+            return step;
         }
 
-        return skyStep;
+        var detail = new Detail(resolution, new SparseVoxelOctree(resolution));
+        details.put(index, detail);
+        if (coarseDetails == null) coarseDetails = new Detail[roots.length];
+        coarseDetails[index] = detail;
+
+        int firstLeaf = count;
+        expand(tree, detail, index, 0, 0, 0, resolution);
+        for (int leaf = firstLeaf; leaf < count; leaf++) step = Math.min(step, side(leaf));
+        return step;
     }
 
     private void allocateChannels() {
@@ -277,13 +278,18 @@ public final class LightVolume {
         return Math.round(FULL*max);
     }
 
-    private static boolean opaqueStack(SparseVoxelOctree tree, int x, int y, int z, int s) {
-        int value = tree.uniform(x,y,z,s);
+    // Dynamic sky has no color bounce. Only non-emissive opaque stacks can collapse.
+    private static boolean opaqueStack(SparseVoxelOctree tree, int x, int y, int z, int size) {
+        int value = tree.uniform(x, y, z, size);
         if (value != -1) return opacity(value) == 255 && WorldVoxels.decode(value) != Blocks.LED;
-        int half = s/2;
-        for (int i = 0; i < 8; i++)
-            if (!opaqueStack(tree,x+((i&1)!=0?half:0),y+((i&2)!=0?half:0),
-                    z+((i&4)!=0?half:0),half)) return false;
+
+        int half = size / 2;
+        for (int octant = 0; octant < 8; octant++) {
+            int childX = x + ((octant & 1) != 0 ? half : 0);
+            int childY = y + ((octant & 2) != 0 ? half : 0);
+            int childZ = z + ((octant & 4) != 0 ? half : 0);
+            if (!opaqueStack(tree, childX, childY, childZ, half)) return false;
+        }
         return true;
     }
 
