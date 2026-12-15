@@ -459,3 +459,9 @@ For a fixed 100-frame district run with three actions, add `-Dbacklog=true` to b
 `report.properties` records the peak scheduler waiting and queued counts while replacements were pending, the number replaced and the zero-based warm frame of the last replacement. The replay requires all 18 meshes to remain resident and receive fresh detail before the route ends. This is a controlled mesh backlog alongside normal streaming. It does not simulate a slow network or disk.
 
 A fractional chunk now reuses its immutable views of loaded neighbours. Only unloaded legacy faces need incremental border capture. Block edits invalidate neighbouring meshes only across a touched face, including at negative coordinates. Attaching and unloading a chunk still invalidate every face. Revision checks, queue priorities, worker count and upload budgets are unchanged.
+
+### Active point-light shadow traversal
+
+For each contributing light the voxel shader compares all three axis crossing times to the same minimum plus the existing tie tolerance. It advances every tied axis together. This preserves edge and corner contacts, the emitter exemption, bounds checks and the 64-step safety limit. Use `-Dvoxel.vectorShadow=false` to compile the scalar axis loop independently of `voxel.skipZeroLight`.
+
+Run `java -cp "$JAR" deploy/RenderingLedShadowSmoke.java /tmp/led-check.txt` from the project root. The helper test renders a row of 64 pixels for each ray. Each pixel records one iteration's cell and the final visibility. It compares the scalar and vector traces for fixed and moving lights, blockers, grazing angles, ties and volume exits. `deploy/LightingParitySmoke.java` compares the full shading paths on the same HDR target. Repeat both on capped GL 3.3 and modern GL. These checks include synchronous readbacks, so use separate district runs for frame timings.

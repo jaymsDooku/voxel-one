@@ -98,7 +98,13 @@ float pointShadow(vec3 p,vec3 target){
         float t=min(next.x,min(next.y,next.z));
         if(t>=limit)return 1.;
         // Advance all tied axes; cells touched only at an edge are not blockers.
+#ifdef VECTOR_SHADOW
+        bvec3 hit=lessThanEqual(next,vec3(t+.00001));
+        cell+=step*ivec3(hit);
+        next=mix(next,next+stride,hit);
+#else
         for(int axis=0;axis<3;axis++)if(next[axis]<=t+.00001){cell[axis]+=step[axis];next[axis]+=stride[axis];}
+#endif
     }
     return 0.; // Conservative bound; radius-12 clustered lights need fewer than 64 cells.
 }
