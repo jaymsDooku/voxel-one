@@ -1,6 +1,8 @@
 package dev.jayms;
 
+import dev.jayms.render.ScreenError;
 import java.util.*;
+import java.util.function.ToDoubleFunction;
 
 /** Globally aligned quadtree tiles; coarse parents remain available while children build. */
 public final class DistantTerrainPlan {
@@ -32,12 +34,21 @@ public final class DistantTerrainPlan {
     private final List<Node> roots = new ArrayList<>();
     private final List<Tile> tiles = new ArrayList<>();
     private final WorldBounds bounds, coverageBounds;
+    private final int px, pz;
+    private int coarsened, refined;
     private float errorPixels=12;
     private float projectionY; private int viewportHeight; private boolean orthographic; private float elevation;
 
     public DistantTerrainPlan(int px, int pz) { this(px,pz,0,0,false,0); }
     public DistantTerrainPlan(int px,int pz,float projectionY,int viewportHeight,boolean orthographic,float elevation){this(px,pz,projectionY,viewportHeight,orthographic,elevation,RADIUS,12);}
     public DistantTerrainPlan(int px,int pz,float projectionY,int viewportHeight,boolean orthographic,float elevation,int radius,float errorPixels) {
+        this(px,pz,projectionY,viewportHeight,orthographic,elevation,radius,errorPixels,t -> Double.NaN);
+    }
+
+    DistantTerrainPlan(int px, int pz, float projectionY, int viewportHeight, boolean orthographic,
+                       float elevation, int radius, float errorPixels, ToDoubleFunction<Tile> errors) {
+        this.px = px;
+        this.pz = pz;
         if(radius<512||radius>RADIUS||!Float.isFinite(errorPixels)||errorPixels<6||errorPixels>24)throw new IllegalArgumentException("Invalid visual LOD settings");
         this.errorPixels=errorPixels;
         this.projectionY=projectionY;this.viewportHeight=viewportHeight;this.orthographic=orthographic;this.elevation=elevation;
@@ -48,7 +59,7 @@ public final class DistantTerrainPlan {
         bounds = new WorldBounds(px - radius, pz - radius, px + radius, pz + radius);
         coverageBounds = new WorldBounds(minX, minZ, maxX, maxZ);
         for (int x = minX; x < maxX; x += ROOT_SIZE)
-            for (int z = minZ; z < maxZ; z += ROOT_SIZE) roots.add(build(x, z, ROOT_SIZE, px, pz));
+            for (int z = minZ; z < maxZ; z += ROOT_SIZE) roots.add(build(x, z, ROOT_SIZE, errors));
         // Build inexpensive coverage first, refining the nearest regions next.
         tiles.sort(
                 Comparator.<Tile>comparingInt(Tile::size)
@@ -56,24 +67,60 @@ public final class DistantTerrainPlan {
                         .thenComparingDouble(t -> distance(t, px, pz)));
     }
 
-    private Node build(int x, int z, int size, int px, int pz) {
+    int coarsened() { return coarsened; }
+    int refined() { return refined; }
+
+    private boolean offscreen(int distance) {
+        return orthographic && distance > Math.max(256, 4 / Math.max(.00001f, Math.abs(projectionY)));
+    }
+
+    private float range(int distance) {
+        return (float) Math.hypot(Math.max(0, distance), elevation);
+    }
+
+    private int baseline(int distance) {
+        if (distance < 96) return 16; // Exact detailed-chunk replacement mask.
+        if (viewportHeight == 0) return distance < 128 ? 16 : distance < 512 ? 64 : distance < 1536 ? 256 : 1024;
+        int size = ScreenError.tileSize(range(distance), projectionY, viewportHeight, orthographic, errorPixels);
+        if (offscreen(distance)) return Math.max(size, distance < 512 ? 64 : distance < 1536 ? 256 : 1024);
+        return size;
+    }
+
+    // Only reconsider the last split or the first leaf. A margin around the
+    // pixel target prevents marginal estimates from changing the baseline.
+    private int adjustment(Tile tile, int distance, int desired, float error) {
+        if (viewportHeight == 0 || distance < 96 || offscreen(distance) || tile.step() == 1
+                || !Float.isFinite(error) || error < 0) return 0;
+        float pixels = ScreenError.pixels(error, range(distance), projectionY, viewportHeight, orthographic);
+        if (tile.size() == desired * 2 && pixels < .8f * errorPixels) return 1;
+        if (tile.size() == desired && pixels > 1.2f * errorPixels) return -1;
+        return 0;
+    }
+
+    boolean changesSplit(Tile tile, float error) {
+        int distance = distance(tile, px, pz);
+        return adjustment(tile, distance, baseline(distance), error) != 0;
+    }
+
+    private Node build(int x, int z, int size, ToDoubleFunction<Tile> errors) {
         Tile tile = new Tile(x, z, size);
         tiles.add(tile);
         int distance = distance(tile, px, pz);
-        int desired = viewportHeight==0 ? (distance < 128 ? 16 : distance < 512 ? 64 : distance < 1536 ? 256 : 1024)
-                : dev.jayms.render.ScreenError.tileSize((float)Math.hypot(Math.max(0,distance),elevation),projectionY,viewportHeight,orthographic,errorPixels);
-        // Orthographic zoom cannot justify refining the entire offscreen horizon.
-        // Keep visual parent coverage outside a conservative two-viewport neighborhood.
-        if(orthographic&&viewportHeight>0&&distance>Math.max(256,4/Math.max(.00001f,Math.abs(projectionY))))
-            desired=Math.max(desired,distance<512?64:distance<1536?256:1024);
-        // Keep complete nearby geometry available for the detailed-chunk replacement mask.
-        if(distance<96)desired=16;
+        int desired = baseline(distance);
+        int change = adjustment(tile, distance, desired, (float) errors.applyAsDouble(tile));
+        if (change > 0) {
+            coarsened++;
+            desired *= 2;
+        } else if (change < 0) {
+            refined++;
+            desired /= 2;
+        }
         List<Node> children = new ArrayList<>();
         if (size > desired) {
             int half = size / 2;
             for (int a = 0; a < 2; a++)
                 for (int b = 0; b < 2; b++)
-                    children.add(build(x + a * half, z + b * half, half, px, pz));
+                    children.add(build(x + a * half, z + b * half, half, errors));
         }
         return new Node(tile, List.copyOf(children));
     }

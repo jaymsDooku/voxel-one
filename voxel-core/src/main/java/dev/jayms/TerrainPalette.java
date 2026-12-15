@@ -63,7 +63,7 @@ final class TerrainPalette {
     }
 
     /** Coarse coverage uses shared world coordinates, even in the outer tile halo. */
-    record Coverage(float top, int material, float r, float g, float b) {
+    record Coverage(float top, int material, float r, float g, float b, float error) {
         void blend(float[] vertices, int base) {
             for (int j = 0; j < 4; j++) {
                 int i = base+j*9+6;
@@ -77,7 +77,8 @@ final class TerrainPalette {
     static Coverage coverage(Terrain terrain, int x, int z, int step) {
         int count = step == 1 ? 1 : step == 2 ? 4 : 5;
         int[] materials = new int[count];
-        float r = 0, g = 0, b = 0, total = 0, highest = Terrain.MIN_Y;
+        float r = 0, g = 0, b = 0, total = 0, highest = Terrain.MIN_Y, lowest = Float.POSITIVE_INFINITY;
+        boolean wet = false, dry = false;
         for (int i = 0; i < count; i++) {
             float[] corners = Face.TOP.vertices();
             int u = x + (i == 4 ? step/2 : step/4 + (int)corners[i*3]*(step/2));
@@ -85,12 +86,15 @@ final class TerrainPalette {
             int y = terrain.surfaceHeight(u,v);
             var cell = terrain.cell(u,y,v);
             materials[i] = cell.topMaterial();
+            if (materials[i] == Blocks.WATER) wet = true;
+            else dry = true;
             int stride = cell.flat() ? 16 : 4;
             float weight = stride*stride/(256f*count);
             for (int a = 0; a < 16; a += stride) for (int d = 0; d < 16; d += stride) {
                 int height = cell.height(a,d);
                 float top = y+height/16f;
                 highest = Math.max(highest,top);
+                lowest = Math.min(lowest,top);
                 total += weight*top;
                 if (height == 0) continue;
                 float[] c = COLORS[cell.material(a,height-1,d)];
@@ -101,7 +105,9 @@ final class TerrainPalette {
         }
         // Retain narrow ridgelines without lifting the whole footprint to its highest point.
         float top = Math.round((total*.75f + highest*.25f)*16)/16f;
-        return new Coverage(top,majority(materials),r,g,b);
+        float error = Math.max(top - lowest, highest - top);
+        if (wet && dry) error = Math.max(error, step);
+        return new Coverage(top,majority(materials),r,g,b,error);
     }
 
     private TerrainPalette() {}

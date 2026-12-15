@@ -1686,6 +1686,7 @@ public class Main {
                         t.lastBuildNanos() / 1e6, t.uploadNanos() / 1e6, t.uploadBytes() / 1024),
                 "Selected " + t.selected() + "  |  Submitted " + t.submitted()
                         + "  |  Fade parents +" + t.parentDraws(),
+                "Adaptive splits  |  Coarsened " + t.coarsened() + "  |  Refined " + t.refined(),
                 "SUBMITTED BY STEP  /  Near chunks use normal shading"
             };
         }

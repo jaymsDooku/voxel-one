@@ -61,7 +61,7 @@ public final class DistantTerrainMesher {
     }
 
     record Ranges(int base, int border, int all) {}
-    record Prepared(MeshData data, Ranges ranges) {}
+    record Prepared(MeshData data, Ranges ranges, float error) {}
 
     public MeshData build(DistantTerrainPlan.Tile tile) {
         return prepare(tile).data();
@@ -77,6 +77,8 @@ public final class DistantTerrainMesher {
         float[][] heights = new float[18][18];
         int[][] materials = new int[18][18];
         var coverage = detailed ? new TerrainPalette.Coverage[16][16] : null;
+        float error = 0;
+        boolean wet = false, dry = false;
         int[][][] samples = new int[16][16][];
         for (int a = -1; a <= 16; a++) {
             if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
@@ -109,6 +111,21 @@ public final class DistantTerrainMesher {
                 int x = tile.x() + a * step, z = tile.z() + b * step;
                 float h = heights[a + 1][b + 1];
                 int type = materials[a+1][b+1];
+                if (!fine) {
+                    if (type == Blocks.WATER) wet = true;
+                    else dry = true;
+                    if (detailed) {
+                        error = Math.max(error, coverage[a][b].error());
+                    } else {
+                        // Half the centre-to-centre rise estimates error at the cell edge.
+                        // Probe one corner in 16 cells to catch features between centres.
+                        float dx = Math.max(Math.abs(h - heights[a][b+1]), Math.abs(h - heights[a+2][b+1]));
+                        float dz = Math.max(Math.abs(h - heights[a+1][b]), Math.abs(h - heights[a+1][b+2]));
+                        error = Math.max(error, .5f * Math.max(dx, dz));
+                        if ((a & 3) == 1 && (b & 3) == 1)
+                            error = Math.max(error, Math.abs(h - (terrain.surfaceHeight(x,z) + 1)));
+                    }
+                }
                 if (h > Terrain.MIN_Y) {
                     int base = mesh.v;
                     mesh.face(Face.TOP, a * step, h, b * step, step, 0, step, type);
@@ -167,7 +184,9 @@ public final class DistantTerrainMesher {
         if (detailed) skirts(mesh,heights,materials,step,true);
         int border = mesh.i;
         if (detailed && step > 1 && step <= 16) skirts(mesh,heights,materials,step,false);
-        return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i));
+        // Preserve the step proxy where a single tile straddles the water line.
+        if (wet && dry) error = Math.max(error, step);
+        return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i),error);
     }
 
     // Keep ordinary height differences in the main mesh. Two trailing index ranges
