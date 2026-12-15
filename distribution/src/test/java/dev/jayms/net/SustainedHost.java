@@ -60,6 +60,7 @@ public final class SustainedHost {
         oldest = 0;
         result.put("queuedBytes",s.backlog().outstandingBytes());
         result.put("peakPeerBytes",s.backlog().peakPeerBytes());
+        result.put("flushes",s.backlog().writerFlushes()-first.backlog().writerFlushes());
         result.put("coalesced",s.backlog().coalesced()-first.backlog().coalesced());
         result.put("gc",s.gcCollections()-first.gcCollections());
         result.put("gcMs",s.gcMillis()-first.gcMillis());
@@ -80,6 +81,8 @@ public final class SustainedHost {
             var b = s.activity().get(op).work();
             if (a.failures() != b.failures()) throw new AssertionError(op);
             result.put(op.name(),b.completed()-a.completed());
+            result.put(op+"WaitMs",(s.activity().get(op).lockWait().totalNanos()
+                    -first.activity().get(op).lockWait().totalNanos())/1e6);
             result.put(op+"ms",(b.totalNanos()-a.totalNanos())/1e6);
         }
         var rejects = new TreeMap<String,Long>();

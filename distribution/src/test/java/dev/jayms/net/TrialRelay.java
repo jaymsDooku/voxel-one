@@ -17,6 +17,7 @@ final class TrialRelay implements AutoCloseable {
     volatile boolean prepareFault, stall, done;
     volatile Throwable failure;
     volatile long maxLag, forwarded;
+    volatile TrialStats.Histogram delay=new TrialStats.Histogram();
     private final PriorityQueue<Chunk> queue = new PriorityQueue<>(Comparator.comparingLong(Chunk::due));
     private final Deque<ByteBuffer> pool = new ArrayDeque<>();
     private record Chunk(End from, ByteBuffer data, long due) {}
@@ -94,7 +95,10 @@ final class TrialRelay implements AutoCloseable {
             var end = chunk.from;
             end.pending--;
             if (end.key.isValid()) {
-                maxLag = Math.max(maxLag, nanoTime() - chunk.due);
+                long lag = nanoTime() - chunk.due;
+                maxLag = Math.max(maxLag, lag);
+                var current = delay;
+                synchronized (current) { current.add(lag); }
                 try {
                     end.other.socket().write(chunk.data);
                     if (chunk.data.hasRemaining()) throw new IllegalStateException("Relay backpressure");

@@ -274,6 +274,20 @@ public final class SustainedTrial {
             var fields=line.split(" ");
             result.put(fields[0],Long.parseLong(fields[1]));
         }
+        var kernel=Path.of("/proc/stat");
+        if (Files.exists(kernel)) for (var line:Files.readAllLines(kernel)) {
+            if (line.startsWith("ctxt ")) result.put("contextSwitches",Long.parseLong(line.substring(5)));
+            if (!line.startsWith("cpu")) continue;
+            var fields=line.trim().split("\\s+");
+            if (fields.length<9) continue;
+            // CPU times in USER_HZ. Guest time is already included in user and nice.
+            long total=0;
+            for (int i=1;i<=8;i++) total+=Long.parseLong(fields[i]);
+            result.put(fields[0]+"Ticks",total);
+            result.put(fields[0]+"Steal",Long.parseLong(fields[8]));
+            result.put(fields[0]+"Busy",total-Long.parseLong(fields[4])-Long.parseLong(fields[5])
+                    -Long.parseLong(fields[8]));
+        }
         return result;
     }
 
@@ -284,6 +298,8 @@ public final class SustainedTrial {
         data.put("generator",w.stats.process());
         data.put("cpuStat",cpu());
         data.put("relayMaxLagMs",relay.maxLag/1e6);
+        var delay=relay.delay;
+        synchronized (delay) { data.put("relayLagMs",delay.report()); }
         data.put("relayChunks",relay.forwarded);
         data.put("minMoves",Arrays.stream(w.moves,0,n).min().orElseThrow());
         data.put("lagMs",w.lag.report());
@@ -325,6 +341,7 @@ public final class SustainedTrial {
         log(phase+"Start",cpu());
         if (fault) relay.stall=true;
         relay.maxLag=0;
+        relay.delay=new Histogram();
         try {
             schedule(phase,seconds,fault,w,n);
         } catch (Exception | AssertionError e) {
