@@ -2,8 +2,6 @@ import dev.jayms.*;
 import dev.jayms.net.Blocks;
 import dev.jayms.render.*;
 import java.util.Arrays;
-import java.util.Set;
-import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.opengl.GL;
@@ -37,19 +35,36 @@ public final class AxisMaterialSmoke {
         }
     }
 
-    private static ShaderProgram program(boolean axis,boolean opaque) {
-        System.setProperty("voxel.axisMaterial",Boolean.toString(axis));
-        return opaque?ShaderProgram.opaqueDetail():new ShaderProgram("shaders/voxel.vert","shaders/voxel.frag");
-    }
-
-    // Instrument a separate test program only. Red marks the single-read arm, green the blend.
-    private static ShaderProgram coverage() throws Exception {
+    // Test-only variant of 904b00c2. Each test quad has a constant normal, so
+    // implicit texture derivatives are valid on both sides of the branch.
+    private static ShaderProgram trial(boolean opaque,boolean coverage) throws Exception {
         var read=ShaderProgram.class.getDeclaredMethod("readFile",String.class);
         read.setAccessible(true);
         String vertex=(String)read.invoke(null,"shaders/voxel.vert");
-        String fragment=((String)read.invoke(null,"shaders/voxel.frag"))
-                .replace("tex=texture(uMaterials,vec3(uv,", "fragColor=vec4(1,0,0,1);return;tex=texture(uMaterials,vec3(uv,")
-                .replace("vec3 tx=texture(", "fragColor=vec4(0,1,0,1);return;vec3 tx=texture(");
+        String fragment=(String)read.invoke(null,"shaders/voxel.frag");
+        int start=fragment.indexOf("vec3 tx=texture(uMaterials");
+        int end=fragment.indexOf("albedo*=tex;",start);
+        check(start>=0 && end>start,"Material block changed");
+        String blend=fragment.substring(start,end);
+        check(blend.contains("vec3 tex="),"Missing projection blend");
+        String single=coverage?"fragColor=vec4(1,0,0,1);return;":"""
+                vec2 uv=axes.x?vWorldPosition.zy:axes.y?vWorldPosition.xz:vWorldPosition.xy;
+                tex=texture(uMaterials,vec3(uv,vSurface.z)).rgb*(axes.x?weight.x:axes.y?weight.y:weight.z);
+                """;
+        if (coverage) blend="fragColor=vec4(0,1,0,1);return;";
+        fragment=fragment.substring(0,start)+"""
+                vec3 tex;
+                bvec3 axes=notEqual(vNormal,vec3(0));
+                if(int(axes.x)+int(axes.y)+int(axes.z)==1){
+                    %s
+                }else{
+                    %s
+                }
+                """.formatted(single,blend.replace("vec3 tex=","tex="))+fragment.substring(end);
+        if (opaque) {
+            int version=fragment.indexOf('\n')+1;
+            fragment=fragment.substring(0,version)+"#define OPAQUE_DETAIL 1\n"+fragment.substring(version);
+        }
         var ctor=ShaderProgram.class.getDeclaredConstructor(String.class,String.class,String[].class);
         ctor.setAccessible(true);
         return ctor.newInstance(vertex,fragment,null);
@@ -57,8 +72,9 @@ public final class AxisMaterialSmoke {
 
     private static void exercise() throws Exception {
         var profile=GraphicsProfile.preset(GraphicsProfile.Preset.LOW).with(GraphicsProfile.Key.AA,"OFF");
-        try (var renderer=new RenderPipeline(profile); var reference=program(false,false);
-             var candidate=program(true,false); var opaque=program(true,true); var marker=coverage()) {
+        try (var renderer=new RenderPipeline(profile);
+             var reference=new ShaderProgram("shaders/voxel.vert","shaders/voxel.frag");
+             var candidate=trial(false,false); var opaque=trial(true,false); var marker=trial(false,true)) {
             var eye=new Vector3f(0,0,5);
             var projection=new Matrix4f().perspective(1,(float)W/H,.1f,128);
             var view=new Matrix4f().translation(0,0,-5);
@@ -121,48 +137,9 @@ public final class AxisMaterialSmoke {
                     GL.getCapabilities().GL_EXT_texture_filter_anisotropic);
             glDeleteVertexArrays(vao);
             glDeleteBuffers(buffer);
-            checkBatch(renderer,marker,projection);
             candidate.bind();
             renderer.completeSky(candidate);
             renderer.finish();
-        }
-    }
-
-    private static void checkBatch(RenderPipeline renderer,ShaderProgram marker,Matrix4f projection) throws Exception {
-        var view=new Matrix4f().translation(-8,-8,-5);
-        var frustum=new FrustumIntersection(new Matrix4f(projection).mul(view));
-        var pos=new ChunkPos(0,0,0);
-        try (var world=new World()) {
-            var chunk=new Chunk();
-            world.addChunk(pos,chunk);
-            for (int x=7;x<=8;x++) for (int y=7;y<=8;y++) chunk.setBlock(x,y,0,Blocks.STONE);
-            chunk.checkMesh();
-            marker.bind();
-            marker.setInt("uFlatMaterials",0);
-            marker.setMatrix4("uView",view);
-            int program=glGetInteger(GL_CURRENT_PROGRAM);
-            int flat=glGetUniformLocation(program,"uFlatMaterials");
-            for (int pass=0;pass<2;pass++) {
-                if (pass==1) {
-                    // A custom surface with one flat and one varying-normal triangle.
-                    // Even the flat triangle must stay on the general path.
-                    var data=new MeshData(new float[36],new int[]{0,1,2,2,1,3},new float[12]);
-                    for (int i=0;i<4;i++) {
-                        data.vertices()[9*i]=(i%2==0?7:9);
-                        data.vertices()[9*i+1]=(i<2?7:9);
-                        data.vertices()[9*i+3]=i==3?.5f:0;
-                        data.vertices()[9*i+5]=1;
-                        data.surface()[3*i+1]=.85f;
-                    }
-                    check(chunk.installMesh(new Mesh(data),data,chunk.meshRevision()),"Custom mesh");
-                }
-                glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
-                renderer.detail(world,Set.of(pos),frustum,marker,c->{});
-                float[] pixel=new float[4];
-                glReadPixels(W/2-4,H/2-4,1,1,GL_RGBA,GL_FLOAT,pixel);
-                check(pixel[pass]==1,"Chunk branch "+pass);
-                check(glGetUniformi(program,flat)==0,"Flat uniform leaked");
-            }
         }
     }
 
@@ -173,7 +150,6 @@ public final class AxisMaterialSmoke {
         shader.setMatrix4("uView",view);
         shader.setVector3("uCameraPosition",eye.x,eye.y,eye.z);
         shader.setInt("uFog",0);
-        shader.setInt("uFlatMaterials",1);
         shader.setInt("uPlanetLighting",0);
         shader.setFloat("uDaylight",1);
         shader.setFloat("uAmbient",1);

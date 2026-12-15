@@ -508,10 +508,20 @@ Both changes apply to the surface and all eight aerial samples. Positions, extin
 
 Run `java -cp "$JAR" deploy/LightingParitySmoke.java` for same-frame HDR and depth checks. For a direct comparison of both lookups with CPU lighting across the atlas, buffer prefix and uniform paths, compile `javac -cp "$JAR" -d target/ft-tests deploy/StreamingUploadSmoke.java` and run `java -cp "target/ft-tests:$JAR" dev.jayms.render.StreamingUploadSmoke /tmp/lighting-check`. Repeat on modern GL and capped GL 3.3. Time the district replay separately from these synchronous checks.
 
-### Axis-aligned chunk materials
+### FT-013 · Single-projection material trial
 
-Use `-Dvoxel.axisMaterial=true` to sample the single contributing projection on textured chunk faces. Set it to `false` for the original three-projection shader. At an exact axis normal, either sign gives one unit weight and two zero weights. X uses ZY, Y uses XZ and Z uses XY. Layer selection, wrapping, filtering and the height-derived lighting normal stay unchanged.
+The renderer keeps the original three-projection material shader. Trial `904b00c2` sampled just one projection for generated faces whose normals have exactly one nonzero component. Both signs of X selected ZY, Y selected XZ and Z selected XY. Constant normals across each quad kept implicit derivatives valid. Explicit texture gradients had changed mipmapped pixels in an earlier test.
 
-This optimization relies on each generated quad having identical normals at every vertex, including fractional pieces. The whole primitive therefore selects the same coordinates for implicit texture derivatives. Explicit gradients produced different mipmapped pixels on Mesa and were rejected. Mixed normals, custom chunk meshes, scenery and brick traversal keep the original sampling path. Keep the generated-mesh guarantee in mind when changing either mesher.
+The single-projection trial increased median p95 on Mesa 25.0.7 llvmpipe, OpenGL 4.5, Linux, four reported CPUs. Values below are medians of per-run p95s in milliseconds. Each run included 100 warm frames and three edits, so each run's edit p95 was its slowest edit.
 
-Run `java -cp "$JAR" deploy/AxisMaterialSmoke.java` on modern GL and repeat with `-Dvoxel.gl33=true` on a capped GL 3.3 context. This synchronous test compares pre-postprocessing HDR and depth across six signed axes, rotated and near-axis controls, negative coordinates, two layers, varying scale, both filters, mipmaps and anisotropy. A separate instrumented shader checks which branch ran for generated and custom geometry. Use the district replay separately for timing.
+| Measure | Pairs | Original `aa3a30c3` | Trial `904b00c2` |
+| --- | ---: | ---: | ---: |
+| Frame time at 1920×1080 | 3 | 684.8 | 697.5 |
+| Frame time at 640×360 | 6 | 142.9 | 154.3 |
+| Edit to visible result at 640×360 | 6 | 243.1 | 302.5 |
+
+Build the two revisions separately and use the frame-indexed district commands above with `-Dframes=100 -Dactions=3`. Set `-Dwidth=1920 -Dheight=1080` or `-Dwidth=640 -Dheight=360` on both clients. Alternate run order and use fresh output directories. The trial enabled its shader by default. The production code after the trial matches `aa3a30c3` and has no runtime switch.
+
+Separate same-state replay checks found identical raw HDR and depth. One pixel on frame 93 had invalid RGB values with either shader. Those three channels also appeared with the trial disabled.
+
+Run `java -cp "$JAR" deploy/AxisMaterialSmoke.java` on modern GL and repeat with `-Dvoxel.gl33=true` on a capped GL 3.3 context. This standalone test injects the trial into an in-memory copy of the shader and checks the selected branch. It compares HDR and depth before post-processing across six signed axes, rotated and near-axis controls, negative coordinates, two layers, varying scale, both filters, mipmaps and anisotropy. Keep its synchronous readbacks separate from timings.

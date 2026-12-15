@@ -100,7 +100,6 @@ public class Chunk implements AutoCloseable {
     private DetailMesh detail = DetailMesh.EMPTY;
     public float waterHeight() { return detail.waterHeight(); }
     public List<Mesh> meshPages() { return detail.pages(); }
-    public boolean generatedDetail() { return detail.generated(); }
     public boolean opaqueDetail() {
         return !dirty && !detail.coarse() && detail.opaque() && detail.quads() > 0 && getMesh() != null;
     }
@@ -283,7 +282,6 @@ public class Chunk implements AutoCloseable {
 
     public boolean installMesh(Mesh replacement, MeshData data, long revision) {
         try (var stage = new DetailMesh.Stage()) {
-            stage.generated = false;
             stage.add(replacement, data);
             return installDetail(stage.take(false), revision);
         }

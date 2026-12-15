@@ -695,10 +695,8 @@ public final class RenderPipeline implements AutoCloseable {
             brickPass.camera(projection,view,jitterX,jitterY);
             bindVoxels(brickPass.shader, projection, view, camera, jitterX, jitterY);
         }
-        if (opaqueDetail != null) {
+        if (opaqueDetail != null)
             bindVoxels(opaqueDetail, projection, view, camera, jitterX, jitterY);
-            opaqueDetail.setInt("uFlatMaterials", 1);
-        }
         bindVoxels(voxel, projection, view, camera, jitterX, jitterY);
     }
 
@@ -1058,9 +1056,6 @@ public final class RenderPipeline implements AutoCloseable {
                        ShaderProgram voxel, java.util.function.Consumer<Chunk> scenery) {
         var visible = visibility.available() ? new java.util.ArrayList<Chunk>() : null;
         ShaderProgram bound = voxel;
-        // MeshDataGenerator and ModelMesher emit a single normal per chunk quad.
-        // The shared program also draws arbitrary meshes outside this batch.
-        boolean flat = false;
         try {
             for (var entry : world.getLoadedChunks().entrySet()) {
                 ChunkPos p = entry.getKey();
@@ -1074,10 +1069,6 @@ public final class RenderPipeline implements AutoCloseable {
                         next.bind();
                         bound = next;
                     }
-                    if (bound == voxel && !flat) {
-                        voxel.setInt("uFlatMaterials", 1);
-                        flat = true;
-                    }
                     drawDetail(bound,c,p);
                 }
                 if (!c.scenery().isEmpty()) {
@@ -1085,27 +1076,17 @@ public final class RenderPipeline implements AutoCloseable {
                         voxel.bind();
                         bound = voxel;
                     }
-                    if (flat) {
-                        voxel.setInt("uFlatMaterials", 0);
-                        flat = false;
-                    }
                     scenery.accept(c);
                 }
             }
         } finally {
             if (bound != voxel) voxel.bind();
-            if (flat) voxel.setInt("uFlatMaterials", 0);
         }
         if (visible == null) return;
         try {
             visibility.prepare(visible,voxel,actualWidth(),actualHeight(),samples,
                     projectionForDepth,viewForDepth,jitterXForDepth,jitterYForDepth,eyeForDepth);
-            voxel.setInt("uFlatMaterials", 1);
-            try {
-                for (var c : visible) drawDetail(voxel,c,c.position());
-            } finally {
-                voxel.setInt("uFlatMaterials", 0);
-            }
+            for (var c : visible) drawDetail(voxel,c,c.position());
             assistedChunks=visibility.tested();
         } finally {
             visibility.end();
@@ -1114,17 +1095,7 @@ public final class RenderPipeline implements AutoCloseable {
 
     private void drawDetail(ShaderProgram voxel, Chunk chunk, ChunkPos p) {
         voxel.setMatrix4("uModel",new Matrix4f().translation(p.chunkX()*16,p.chunkY()*16,p.chunkZ()*16));
-        // Custom Chunk.installMesh data can interpolate normals within a triangle.
-        if (chunk.generatedDetail() || chunk.getMesh() == null) {
-            chunk(chunk,p,voxel == opaqueDetail);
-            return;
-        }
-        voxel.setInt("uFlatMaterials", 0);
-        try {
-            chunk(chunk,p,voxel == opaqueDetail);
-        } finally {
-            voxel.setInt("uFlatMaterials", 1);
-        }
+        chunk(chunk,p,voxel == opaqueDetail);
     }
 
     public void chunk(Chunk chunk, ChunkPos p) {
