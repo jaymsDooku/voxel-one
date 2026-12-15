@@ -36,7 +36,9 @@ final class IslandSchedule {
 
     private final Map<RigidBody, Node> nodes = new IdentityHashMap<>();
     private final Map<Constraints.Joint, Node> owners = new IdentityHashMap<>();
-    private final Set<Constraints.Joint> known = Collections.newSetFromMap(new IdentityHashMap<>());
+    // Previous strength belongs to the last solve, even if the owner edits a limit
+    // before taking the next snapshot.
+    private final Map<Constraints.Joint, Float> strengths = new IdentityHashMap<>();
     private final Vector3f gravity = new Vector3f();
     private int limit, wakes;
     private boolean unknown, initialized;
@@ -45,6 +47,18 @@ final class IslandSchedule {
         float near = previous == Band.NEAR ? 14 : 12;
         float far = previous == Band.FAR ? 30 : 32;
         return distance <= near ? Band.NEAR : distance > far ? Band.FAR : Band.MIDDLE;
+    }
+
+    // The ordinary solver has no joint history. Release sleepers that would
+    // otherwise lose their wake path if the owner removes a joint after opt-out.
+    void disable(PhysicsWorld world) {
+        var wake = new HashSet<RigidBody>();
+        for (var b : world.bodies) {
+            var n = nodes.get(b);
+            if (n != null && n.previousLinks > 0 && n.dynamic() && b.sleeping) wake.add(b);
+        }
+        world.contacts.includeConnected(wake);
+        for (var b : world.bodies) if (wake.contains(b)) b.wake();
     }
 
     void begin(PhysicsWorld world, float h, SpatialGrid<RigidBody> grid) {
@@ -84,8 +98,7 @@ final class IslandSchedule {
             else if (joint instanceof TravelJoint t) joint(joint, t.a, t.b);
             else promoteAll();
         }
-        known.clear();
-        known.addAll(owners.keySet());
+        strengths.keySet().retainAll(owners.keySet());
         grid.rebuild(world.bodies, b -> nodes.get(b).sweep);
         for (var body : world.bodies) {
             var n = nodes.get(body);
@@ -147,12 +160,23 @@ final class IslandSchedule {
         }
         x.links++;
         y.links++;
-        if (joint instanceof TravelJoint || joint instanceof Constraints.Spring || !known.contains(joint)) {
+        if (requiresFullSolve(joint)) {
             if (x.dynamic()) x.urgent = true;
             if (y.dynamic()) y.urgent = true;
         }
         link(x, y);
         owners.put(joint, x.dynamic() ? x : y);
+    }
+
+    private boolean requiresFullSolve(Constraints.Joint joint) {
+        float limit;
+        if (joint instanceof Constraints.Distance d) limit = d.breakForce;
+        else if (joint instanceof Constraints.Hinge h) limit = h.breakForce;
+        else return true; // Springs and travel joints always get full work.
+        Float previous = strengths.get(joint);
+        if (previous != null && Float.compare(previous, limit) == 0) return false;
+        strengths.put(joint, limit);
+        return true;
     }
 
     private static Node link(Node x, Node y) {
@@ -199,7 +223,7 @@ final class IslandSchedule {
 
     void finish(PhysicsDiagnostics diagnostics) {
         for (var entry : owners.entrySet()) if (entry.getKey().broken()) {
-            known.remove(entry.getKey());
+            strengths.remove(entry.getKey());
             entry.getValue().find().keepAwake = true;
         }
         // Preserve the ordinary sleep threshold, including bodies joined only by constraints.
@@ -234,7 +258,11 @@ final class IslandSchedule {
             out.writeInt(n.previousLinks);
             out.writeInt(n.band == null ? -1 : n.band.ordinal());
         }
-        for (var joint : world.joints) out.writeBoolean(known.contains(joint));
+        for (var joint : world.joints) {
+            Float strength = strengths.get(joint);
+            out.writeBoolean(strength != null);
+            if (strength != null) out.writeFloat(strength);
+        }
     }
 
     void read(DataInput in, PhysicsWorld world) throws IOException {
@@ -252,6 +280,6 @@ final class IslandSchedule {
             if (band >= 0) n.band = Band.values()[band];
             nodes.put(b, n);
         }
-        for (var joint : world.joints) if (in.readBoolean()) known.add(joint);
+        for (var joint : world.joints) if (in.readBoolean()) strengths.put(joint, in.readFloat());
     }
 }

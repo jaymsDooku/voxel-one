@@ -130,6 +130,54 @@ class IslandSchedulingTest {
         assertEquals(w.entered(), w.exited());
     }
 
+    private static PhysicsWorld suspended(boolean hinge) {
+        var w = new PhysicsWorld();
+        var anchor = box(0, 10, 0);
+        var load = box(0, 8, 1);
+        w.bodies.addAll(List.of(anchor, load));
+        w.joints.add(hinge ? new Constraints.Hinge(anchor, load,
+                new Vector3f(0, -1, 0), new Vector3f(0, 1, 0), new Vector3f(0, 0, 1))
+                : new Constraints.Distance(anchor, load, 2, 0, true));
+        w.focus(new Vector3f(60, 0, 0));
+        for (int i = 0; i < 240; i++) w.step(DT);
+        assertTrue(load.sleeping);
+        assertEquals(1, tick(w).skipped());
+        return w;
+    }
+
+    @Test void changingSleepingJointStrengthWakesAndBreaksEvenAcrossSnapshot() {
+        for (boolean hinge : new boolean[]{false, true}) {
+            var w = suspended(hinge);
+            var joint = w.joints.get(0);
+            if (joint instanceof Constraints.Hinge h) h.breakForce = 1;
+            else ((Constraints.Distance) joint).breakForce = 1;
+            var replay = new PhysicsReplay(w, 5);
+            var restored = replay.snapshot().restore();
+            var work = tick(w);
+            assertEquals(1, work.wakes());
+            assertEquals(w.iterations, work.passes());
+            assertTrue(joint.broken());
+            assertTrue(w.bodies.get(1).velocity.y < 0);
+            var first = replay.step();
+            assertEquals(List.of(new PhysicsReplay.Break(0)), first.events());
+            assertEquals(first, restored.step());
+            for (int i = 0; i < 36; i++) assertEquals(replay.step(), restored.step());
+        }
+    }
+
+    @Test void disablingSchedulingPreservesWakeOnAnchorEdits() {
+        for (boolean remove : new boolean[]{false, true}) {
+            var w = suspended(false);
+            w.focus(null);
+            if (remove) w.joints.clear();
+            else w.bodies.get(0).position.y += 2;
+            w.step(DT);
+            var load = w.bodies.get(1);
+            assertFalse(load.sleeping);
+            assertTrue(remove ? load.position.y < 8 : load.position.y > 8);
+        }
+    }
+
     @Test void changedMotorAndUnknownJointsGetFullWork() {
         var w = new PhysicsWorld();
         w.gravity.zero();

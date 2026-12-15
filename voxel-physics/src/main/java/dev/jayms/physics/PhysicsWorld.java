@@ -18,6 +18,7 @@ public final class PhysicsWorld {
     /** Opt in to distance-based iterative work. Pass null to restore full-rate solving. */
     public void focus(Vector3f point) {
         if (point == null) {
+            if (schedule != null) schedule.disable(this);
             focus = null;
             schedule = null;
         } else {
