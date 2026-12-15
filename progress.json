@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:39:05+00:00",
+  "updatedAt": "2026-12-15T03:49:39+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6274,11 +6274,16 @@
           "kind": "link",
           "label": "Story 193",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/193"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/284"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #281 merged.",
-      "updatedAt": "2026-12-15T03:29:01+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #284 merged at f645e2a. 459 tests passed. Independent 3000-edit probe matched 300 full scans. Sandbox transport test passed on unchanged rerun.",
+      "updatedAt": "2026-12-15T03:49:39+00:00"
     },
     {
       "id": "net-06",
