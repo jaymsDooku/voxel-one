@@ -263,9 +263,13 @@ public final class Mesh implements AutoCloseable {
         glBindVertexArray(vao);
     }
 
-    public void render() {
+    public void render() { renderPrefix(indexCount); }
+
+    void renderPrefix(int count) {
+        if (count < 0 || count > indexCount) throw new IllegalArgumentException("Invalid mesh range");
         bindWithSurface(1);
-        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L);
+        triangles -= (indexCount-count)/3;
+        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, 0L);
         glBindVertexArray(0);
     }
 
@@ -286,9 +290,13 @@ public final class Mesh implements AutoCloseable {
     }
 
     public void renderInstanced(float[] positions) {
-        if (positions.length == 0) return;
-        bindWithSurface(positions.length / 3);
-        long positionBytes = (long) positions.length * Float.BYTES;
+        renderInstanced(positions,positions.length/3);
+    }
+
+    void renderInstanced(float[] positions, int count) {
+        if (count == 0) return;
+        bindWithSurface(count);
+        long positionBytes = (long) count*3 * Float.BYTES;
         residentBytes += positionBytes - instanceBytes;
         instanceBytes = positionBytes;
 
@@ -302,11 +310,11 @@ public final class Mesh implements AutoCloseable {
             if (instanceData != null) MemoryUtil.memFree(instanceData);
             instanceData = MemoryUtil.memAllocFloat(Math.max(64, positions.length));
         }
-        instanceData.clear().put(positions).flip();
+        instanceData.clear().put(positions,0,count*3).flip();
         glBindBuffer(GL_ARRAY_BUFFER, instances);
         glBufferData(GL_ARRAY_BUFFER, instanceData, GL_STREAM_DRAW);
         glDrawElementsInstanced(
-                GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, positions.length / 3);
+                GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L, count);
         glBindVertexArray(0);
     }
 

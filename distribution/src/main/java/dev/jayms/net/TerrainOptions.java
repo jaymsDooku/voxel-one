@@ -15,8 +15,8 @@ public final class TerrainOptions {
         switch (args[index]) {
             case "--terrain-version" -> {
                 version = Integer.parseInt(value);
-                if (version < 1 || version > Terrain.EVOLUTION_VERSION)
-                    throw new IllegalArgumentException("Expected terrain version 1–5");
+                if (version < 1 || version > Terrain.DETAIL_VERSION)
+                    throw new IllegalArgumentException("Expected terrain version 1–6");
             }
             case "--alpine-year" -> year = Integer.parseInt(value);
             case "--alpine-season" -> season = AlpineSettings.Season.valueOf(value.toUpperCase(Locale.ROOT));
@@ -26,9 +26,12 @@ public final class TerrainOptions {
 
     public int generator(long seed) {
         if (year == null && season == null) return version;
-        if (version != Terrain.EVOLUTION_VERSION)
-            throw new IllegalArgumentException("Alpine year and season require --terrain-version 5");
-        return Terrain.snapshotVersion(year == null ? Terrain.MATURE_YEARS : year,
-                season == null ? AlpineSettings.forSeed(seed).season() : season);
+        if (!Terrain.evolvedVersion(version))
+            throw new IllegalArgumentException("Alpine year and season require --terrain-version 5 or 6");
+        int years = year == null ? Terrain.MATURE_YEARS : year;
+        var climate = season == null ? AlpineSettings.forSeed(seed).season() : season;
+        return version == Terrain.DETAIL_VERSION
+                ? Terrain.detailVersion(years, climate)
+                : Terrain.snapshotVersion(years, climate);
     }
 }

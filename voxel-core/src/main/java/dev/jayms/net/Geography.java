@@ -133,6 +133,10 @@ public final class Geography {
         return 12 + curve((continent - .22) / .58) * 15 + mountains * 38;
     }
 
+    synchronized double relief(int x, int z) {
+        return alpine.relief(x,z);
+    }
+
     public synchronized void clearCache() {
         cache.clear();
         if (alpine != null) alpine.clear();

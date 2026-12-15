@@ -17,7 +17,7 @@ public final class Terrain {
     public record Column(int height, Biome biome) {}
 
     public static final int LEGACY_VERSION = 1, GEOGRAPHY_VERSION = 2, CURRENT_VERSION = 3, ALPINE_VERSION = 4,
-            EVOLUTION_VERSION = 5, MATURE_YEARS = 8;
+            EVOLUTION_VERSION = 5, DETAIL_VERSION = 6, MATURE_YEARS = 8;
     public final int version;
     public final long seed;
     public final AlpineSettings settings;
@@ -42,15 +42,27 @@ public final class Terrain {
 
     public Terrain(long seed, int version) {
         this(seed, version, settings(seed,version),
-                version == EVOLUTION_VERSION ? MATURE_YEARS : tagged(version) ? (version - 500)/4 : 0);
+                tagged(version) ? (version % 100)/4 : evolvedVersion(version) ? MATURE_YEARS : 0);
     }
 
     private static boolean tagged(int version) {
-        return version >= 500 && version < 568;
+        return version >= 500 && version < 568 || version >= 600 && version < 668;
+    }
+
+    public static boolean detailedVersion(int version) {
+        return version == DETAIL_VERSION || version >= 600 && version < 668;
+    }
+
+    public static int detailVersion(int years, AlpineSettings.Season season) {
+        return 100 + snapshotVersion(years, season);
+    }
+
+    public static Terrain detailed(long seed, int years, AlpineSettings.Season season) {
+        return new Terrain(seed, detailVersion(years, season));
     }
 
     public static boolean evolvedVersion(int version) {
-        return version == EVOLUTION_VERSION || tagged(version);
+        return version == EVOLUTION_VERSION || version == DETAIL_VERSION || tagged(version);
     }
 
     public static int snapshotVersion(int years, AlpineSettings.Season season) {
@@ -81,13 +93,13 @@ public final class Terrain {
     }
 
     public static int maxY(int version) {
-        if (version < LEGACY_VERSION || version > EVOLUTION_VERSION && !tagged(version))
+        if (version < LEGACY_VERSION || version > DETAIL_VERSION && !tagged(version))
             throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
         return version >= ALPINE_VERSION ? MAX_Y : LEGACY_MAX_Y;
     }
 
     private Terrain(long seed, int version, AlpineSettings settings, int years) {
-        if (version < LEGACY_VERSION || version > EVOLUTION_VERSION && !tagged(version))
+        if (version < LEGACY_VERSION || version > DETAIL_VERSION && !tagged(version))
             throw new IllegalArgumentException("Unsupported terrain generator version: " + version);
         this.seed = seed;
         this.settings = settings;
@@ -95,11 +107,14 @@ public final class Terrain {
         this.years = years;
         geography = version >= GEOGRAPHY_VERSION ? new Geography(seed, version >= 3,
                 version >= ALPINE_VERSION ? settings : null, years, evolvedVersion(version)) : null;
-        evolution = evolvedVersion(version) ? new AlpineEvolution(geography, years, settings.season()) : null;
+        evolution = evolvedVersion(version) ? new AlpineEvolution(geography, years, settings.season(), detailedVersion(version)) : null;
     }
 
     private long hash(int x, int z, long salt) {
-        long n = seed ^ (x * 341873128712L) ^ (z * 132897987541L) ^ salt;
+        return mix(seed ^ (x * 341873128712L) ^ (z * 132897987541L) ^ salt);
+    }
+
+    static long mix(long n) {
         n = (n ^ (n >>> 30)) * 0xbf58476d1ce4e5b9L;
         n = (n ^ (n >>> 27)) * 0x94d049bb133111ebL;
         return n ^ (n >>> 31);
@@ -109,7 +124,7 @@ public final class Terrain {
         return (hash(x, z, salt) >>> 11) * 0x1.0p-53;
     }
 
-    private double noise(double x, double z, long salt) {
+    double noise(double x, double z, long salt) {
         int ix = (int) Math.floor(x), iz = (int) Math.floor(z);
         double a = x - ix, b = z - iz;
         a = a * a * (3 - 2 * a);
@@ -184,15 +199,53 @@ public final class Terrain {
                     return new Column((int) Math.floor(h), biome);
     }
 
+    /** Top of ground or water, excluding vegetation. surfaceHeight is the occupied block Y. */
+    public int surfaceUnits(int x, int z) {
+        int y = surfaceHeight(x,z);
+        return y * 16 + cell(x,y,z).height();
+    }
+
+    public int surfaceUnits(int x, int z, int sx, int sz) {
+        int y = surfaceHeight(x,z);
+        return y * 16 + cell(x,y,z).height(sx,sz);
+    }
+
+    public TerrainCell cell(int x, int y, int z) {
+        if (detailedVersion(version) && y >= MIN_Y && y <= MAX_Y
+                && (stressGrid == null || !stressGrid.contains(x,z))) {
+            var f = fields(x,z);
+            if (y > f.snow().ground() && y <= f.height()) return f.snow().cap(y);
+            int type = uniformBlock(x,y,z,f);
+            if (type == Blocks.PINE_NEEDLES && value(x,z,3101+y) < .24)
+                return AlpineSurface.crown(hash(x,z,3102+y));
+            int depth = f.snow().ground()-y;
+            if (depth == 0 || f.shape().cliff() && depth > 0 && depth <= 2) {
+                if (f.stand().density() > 0 && forestBlock(x,y+1,z) == Blocks.WOOD)
+                    return TerrainCell.full(type);
+                return AlpineSurface.shape(geography,x,y,z,f,type);
+            }
+            return TerrainCell.full(type);
+        }
+        return TerrainCell.full(uniformBlock(x,y,z));
+    }
+
     public int block(int x, int y, int z) {
+        return detailedVersion(version) ? cell(x,y,z).type() : uniformBlock(x,y,z);
+    }
+
+    private int uniformBlock(int x, int y, int z) {
+        return uniformBlock(x,y,z,null);
+    }
+
+    private int uniformBlock(int x, int y, int z, Geography.Fields detail) {
         if (y < MIN_Y || y > maxY()) return 0;
         if (stressGrid != null && stressGrid.contains(x,z)) {
             if (y > stressGrid.grade()) return Blocks.AIR;
             return y == stressGrid.grade() ? stressGrid.surface(x,z) : y > stressGrid.grade()-5 ? Blocks.DIRT : Blocks.STONE;
         }
-        Column c = column(x, z);
-        int h = c.height;
-        if (evolution != null) {
+        Column c = detail == null ? column(x,z) : null;
+        int h = detail == null ? c.height : detail.snow().ground();
+        if (detail == null && evolution != null) {
             var pack = fields(x,z).snow();
             if (y <= h && y > pack.ground()) return pack.block(y);
             h = pack.ground();
@@ -202,19 +255,19 @@ public final class Terrain {
                     && y > MIN_Y + 2
                     && noise(x / 18.0 + y * .19, z / 18.0 - y * .17, 401) > .82
                     && noise(x / 30.0, z / 30.0 + y * .11, 509) > .60) return 0;
-            if (evolution != null && y >= h - 4) return alpineMaterial(x,y,z,fields(x,z));
+            if (evolution != null && y >= h - 4) return alpineMaterial(x,y,z,detail == null ? fields(x,z) : detail);
             if (version == ALPINE_VERSION && y == h && fields(x,z).water().flow() > 0)
                 return fields(x,z).water().deposit() >= .5 ? Blocks.SAND : Blocks.STONE;
             if (version == ALPINE_VERSION && y >= h - 2 && fields(x, z).shape().scree())
                 return y == h && value(x, z, 932) < .35 ? Blocks.SAND : Blocks.STONE;
-            if (geography != null && fields(x, z).rockExposure() && y >= h - 3) return Blocks.STONE;
+            if (geography != null && y >= h - 3 && fields(x, z).rockExposure()) return Blocks.STONE;
             if (geography != null
                     && y < h - 4
                     && y > MIN_Y + 2
-                    && fields(x, z).geology() > .58
+                    && (detail == null ? fields(x,z) : detail).geology() > .58
                     && value(Math.floorDiv(x, 5), Math.floorDiv(z, 5), 719 + Math.floorDiv(y, 4))
                             > .78) return Blocks.MINERAL;
-            if (evolution != null) return stratum(x,y,z,fields(x,z).geology());
+            if (evolution != null) return stratum(x,y,z,(detail == null ? fields(x,z) : detail).geology());
             if (y == h)
                 return c.biome == Biome.DESERT
                         ? Blocks.SAND
@@ -222,8 +275,8 @@ public final class Terrain {
             if (y >= h - 3) return c.biome == Biome.DESERT ? Blocks.SAND : Blocks.DIRT;
             return Blocks.STONE;
         }
-        if (geography != null && y <= fields(x, z).waterLevel()) return Blocks.WATER;
-        if (y > c.height + (evolution == null ? 9 : 14)) return 0;
+        if (geography != null && y <= (detail == null ? fields(x,z) : detail).waterLevel()) return Blocks.WATER;
+        if (y > (detail == null ? c.height : detail.height()) + (evolution == null ? 9 : 14)) return 0;
         if (evolution != null) return forestBlock(x,y,z);
         int gx = Math.floorDiv(x, 12), gz = Math.floorDiv(z, 12);
         for (int a = gx - 1; a <= gx + 1; a++)
@@ -289,7 +342,8 @@ public final class Terrain {
                     continue;
                 var f = fields(u,v);
                 var stand = f.stand();
-                if (value(a,b,307) >= stand.density()) continue;
+                double density = stand.density() * (detailedVersion(version) ? 1.18 : 1);
+                if (value(a,b,307) >= density) continue;
                 int type = stand.voxel(x-u,y-f.height(),z-v);
                 if (type == Blocks.WOOD) return type;
                 if (type != Blocks.AIR) result = type;

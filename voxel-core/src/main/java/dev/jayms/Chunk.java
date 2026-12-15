@@ -1,5 +1,10 @@
 package dev.jayms;
 
+import dev.jayms.net.TerrainCell;
+import dev.jayms.net.AlpineScenery;
+import java.util.List;
+import java.util.Map;
+
 public class Chunk implements AutoCloseable {
 
     public static final int WIDTH = 16;
@@ -12,10 +17,40 @@ public class Chunk implements AutoCloseable {
         return java.util.Collections.unmodifiableMap(models);
     }
 
-    private final dev.jayms.net.model.SparseVoxelOctree blocks =
+    private dev.jayms.net.model.SparseVoxelOctree blocks =
             new dev.jayms.net.model.SparseVoxelOctree(256);
     private boolean dirty = true;
     private int fractionalCells;
+    List<AlpineScenery.Instance> scenery = List.of();
+    public List<AlpineScenery.Instance> scenery() { return scenery; }
+
+    private void clearScenery(int x, int y, int z) {
+        if (scenery.isEmpty()) return;
+        scenery = scenery.stream().filter(s -> Math.floorMod(s.x(),16) != x
+                || Math.floorMod(s.z(),16) != z || Math.floorMod(s.y(),16) != y).toList();
+    }
+    // Only untouched generated partial blocks get the compact meshing path.
+    Map<Integer,TerrainCell> generated = Map.of();
+
+    TerrainCell generatedAt(int x, int y, int z) {
+        return inside(x,y,z) && !generated.isEmpty() ? generated.get(index(x,y,z)) : null;
+    }
+
+    void generate(TerrainCell[] cells) {
+        blocks = dev.jayms.net.model.SparseVoxelOctree.generated(cells);
+        for (int i = 0; i < cells.length; i++) {
+            var cell = cells[i];
+            if (cell == null || cell.type() == 0) continue;
+            if (cell.type() == dev.jayms.net.Blocks.PARTIAL) {
+                if (generated.isEmpty()) generated = new java.util.HashMap<>();
+                generated.put(i,cell);
+                fractionalCells++;
+            } else if (dev.jayms.net.Blocks.isModel(cell.type())) models.put(i,cell.type());
+            geometryVersion++;
+        }
+        markDirty();
+    }
+
     public boolean hasFractional(){return fractionalCells!=0;}
     private long geometryVersion, meshRevision;
     // Only deterministic generation plus authoritative replay may retain this flag.
@@ -91,12 +126,16 @@ public class Chunk implements AutoCloseable {
             throw new IndexOutOfBoundsException("Block outside chunk: " + x + ", " + y + ", " + z);
         }
 
+        clearScenery(x,y,z);
         int value = dev.jayms.net.WorldVoxels.encode(color);
         int current = blocks.uniform(x * 16, y * 16, z * 16, 16);
         // -1 denotes mixed geometry, never a uniform cell (even for an encoded -1).
         if (current != -1 && current == value) return;
 
-        if(current==-1)fractionalCells--;
+        if(current==-1) {
+            fractionalCells--;
+            if (!generated.isEmpty()) generated.remove(index(x,y,z));
+        }
         int i = index(x, y, z);
         terrainEquivalent=false;geometryVersion++;
         blocks.fill(
@@ -149,6 +188,8 @@ public class Chunk implements AutoCloseable {
             setBlock(x, y, z, edit.type());
             return;
         }
+        if (!generated.isEmpty()) generated.remove(index(x,y,z));
+        clearScenery(x,y,z);
         boolean wasFractional=getBlock(x,y,z)==dev.jayms.net.Blocks.PARTIAL;
         int side = 16 >> edit.depth();
         int fx = x * 16 + edit.ix() * side,

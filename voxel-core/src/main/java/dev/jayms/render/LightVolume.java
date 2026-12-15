@@ -75,6 +75,8 @@ public final class LightVolume {
         LightVolume v = new LightVolume(x, y, z, w, h, l);
         v.separateSky=separateSky;
         int n = w * h * l;
+        int[] skyStep = new int[w*l];
+        Arrays.fill(skyStep,UNIT);
         for (int c = 0; c < n; c++) {
             if((c&8191)==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
             int dx = c % w, dy = c / w % h, dz = c / (w * h);
@@ -90,11 +92,24 @@ public final class LightVolume {
                 int r = tree.size();
                 if (r != 8 && r != 16 && r != 32)
                     throw new IllegalArgumentException("Lighting detail resolution");
+                // Even opaque mixed cells retain the fine incoming sky reduction
+                // for other cells in this column, including roofs above the volume.
+                skyStep[dx+w*dz] = Math.min(skyStep[dx+w*dz],UNIT/2);
+                // In dynamic sky mode a fully opaque stack has no colour bounce.
+                // Keep air gaps, transmitting leaves and emissive materials exact.
+                if (separateSky && opaqueStack(tree,0,0,0,r)) {
+                    v.material[c] = tree.get(0,r-1,0);
+                    continue;
+                }
                 var d = new Detail(r, new SparseVoxelOctree(r));
                 v.details.put(c, d);
                 if(v.coarseDetails==null)v.coarseDetails=new Detail[n];
                 v.coarseDetails[c]=d;
+                int first = v.count;
                 v.expand(tree, d, c, 0, 0, 0, r);
+                int column = dx+w*dz;
+                for (int i = first; i < v.count; i++)
+                    skyStep[column] = Math.min(skyStep[column],v.side(i));
             }
         }
         v.sky = new short[v.count];
@@ -107,17 +122,14 @@ public final class LightVolume {
         for (int dz = 0; dz < l; dz++)
             for (int dx = 0; dx < w; dx++) {
                 if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-                boolean detailed = false;
-                for (int dy = 0; dy < h; dy++)
-                    if (v.details.containsKey(v.index(dx, dy, dz))) {
-                        detailed = true;
-                        break;
-                    }
-                int r = detailed ? UNIT : 1;
-                for (int az = 0; az < r; az++)
-                    for (int ax = 0; ax < r; ax++) {
-                        int light = Math.round(FULL*Math.max(0,Math.min(1,source.skyVisibility(x+dx+(ax+.5f)/r,y+h,z+dz+(az+.5f)/r))));
-                        for (int micro = h * UNIT - 1; micro >= 0; ) {
+                // Within a footprint all leaf intersections and attenuation agree.
+                // The old max-per-leaf reduction commutes with monotone attenuation,
+                // including a finer roof above the volume. Stop at the first blocker.
+                int step = skyStep[dx+w*dz];
+                for (int az = 0; az < UNIT; az += step)
+                    for (int ax = 0; ax < UNIT; ax += step) {
+                        int light = incoming(source,x+dx,y+h,z+dz,ax,az,step);
+                        for (int micro = h * UNIT - 1; micro >= 0 && light > 0; ) {
                             int id = v.at(dx * UNIT + ax, micro, dz * UNIT + az);
                             int side = v.side(id), op = opacity(v.material[id]);
                             if (op == 255) light = 0;
@@ -227,6 +239,28 @@ public final class LightVolume {
         v.uniformRoots=v.details.isEmpty();
         v.details.clear();v.coarseDetails=null;
         return v;
+    }
+
+    private static int incoming(Sampler source, int x, int y, int z, int ax, int az, int step) {
+        if (step == UNIT)
+            return Math.round(FULL*Math.max(0,Math.min(1,source.skyVisibility(x+.5f,y,z+.5f))));
+        float max = 0;
+        for (int u = ax; u < ax+step; u++)
+            for (int v = az; v < az+step; v++) {
+                max = Math.max(max,source.skyVisibility(x+(u+.5f)/UNIT,y,z+(v+.5f)/UNIT));
+                if (max >= 1) return FULL;
+            }
+        return Math.round(FULL*max);
+    }
+
+    private static boolean opaqueStack(SparseVoxelOctree tree, int x, int y, int z, int s) {
+        int value = tree.uniform(x,y,z,s);
+        if (value != -1) return opacity(value) == 255 && WorldVoxels.decode(value) != Blocks.LED;
+        int half = s/2;
+        for (int i = 0; i < 8; i++)
+            if (!opaqueStack(tree,x+((i&1)!=0?half:0),y+((i&2)!=0?half:0),
+                    z+((i&4)!=0?half:0),half)) return false;
+        return true;
     }
 
     private static int opacity(int value) {

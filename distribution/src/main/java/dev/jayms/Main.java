@@ -104,6 +104,7 @@ public class Main {
 
     private VoxelModelRenderer modelRenderer;
     private DistantTerrainRenderer distant;
+    private final SceneryRenderer scenery = new SceneryRenderer();
     private final DetailedMeshScheduler detailedMeshes=new DetailedMeshScheduler();
     private ModelEditor editor;
     private final EngineEditor engineEditor = new EngineEditor();
@@ -1319,9 +1320,10 @@ public class Main {
                 (isometric ? overview.camera() : camera).position(),
                 isometric,
                 shader);
-        var detailed=world.renderedColumns(location.x,location.z,graphics.transaction.effective().integer(GraphicsProfile.Key.DETAIL));
+        var detailed=distant.detailMask(world,location.x,location.z,detailBlocks);
         distant.debug(debugVisible() ? renderDebug : RenderDebug.OFF);
         rendering.distant(distant, frustum, detailed, shader);
+        var density = AlpineScenery.Density.valueOf(graphics.transaction.effective().get(GraphicsProfile.Key.SCENERY));
         for (var entry : world.getLoadedChunks().entrySet()) {
             ChunkPos p = entry.getKey();
             if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) continue;
@@ -1337,7 +1339,9 @@ public class Main {
                     new Matrix4f().translation(p.chunkX() * 16, p.chunkY() * 16, p.chunkZ() * 16));
             Chunk c = entry.getValue();
             rendering.chunk(c, p);
+            if (!c.scenery().isEmpty()) scenery.submit(c,location.x,location.z,density);
         }
+        scenery.render(shader);
         modelRenderer.render(world, frustum, shader);
         if (jeep != null) jeepModel.render(jeep, shader);
         for (var parked : cheatParked) jeepModel.render(parked, shader);
@@ -1687,7 +1691,7 @@ public class Main {
         float scale = Math.min(1.45f, Math.min(framebufferWidth / 500f, framebufferHeight / 340f));
         float width = 310 * scale;
         for (String line : debugLines) width = Math.max(width, overlay.textWidth(line, scale));
-        float x = framebufferWidth - width - 24, y = 60;
+        float x = framebufferWidth - width - 24, y = 76;
         overlay.rectangle(x - 10, y - 10, width + 20, (debugLines.length + 4) * 13 * scale + 16,
                 .015f, .035f, .065f, .91f);
         for (String line : debugLines) {
@@ -1860,6 +1864,7 @@ public class Main {
         int x = edit.x(), y = edit.y(), z = edit.z();
         if (!edit.validFor(world.terrain().version)
                 || !world.isLoaded(x, y, z)
+                || !place && world.region(edit) == Blocks.PARTIAL
                 || place && world.region(edit) != 0
                 || place && player.overlaps(world, edit)
                 || place && CityOccupancy.overlaps(city(), edit)) return;
@@ -1889,6 +1894,7 @@ public class Main {
         cleanup.run(() -> { if (local != null) local.save(); });
         cleanup.run(() -> { if (jeep != null) jeep.save(jeepSave()); });
         cleanup.run(() -> { if (network != null) network.close(); });
+        cleanup.run(scenery::close);
         cleanup.run(() -> { detailedMeshes.close(); });
         cleanup.run(() -> { if (distant != null) distant.close(); });
         cleanup.run(() -> { if (world != null) world.close(); });
@@ -2003,7 +2009,7 @@ public class Main {
                 default ->
                         throw new IllegalArgumentException(
                                 "Usage: --server HOST --port PORT --fingerprint SHA256 --offline"
-                                        + " --editor --game city|sandbox|music --world FILE --seed NUMBER --terrain-version 1|2|3|4|5 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
+                                        + " --editor --game city|sandbox|music --world FILE --seed NUMBER --terrain-version 1|2|3|4|5|6 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
         }
         if (musicGame) {

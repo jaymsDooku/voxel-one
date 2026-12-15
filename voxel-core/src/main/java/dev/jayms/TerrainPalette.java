@@ -37,7 +37,7 @@ final class TerrainPalette {
             float[] corners = Face.TOP.vertices();
             int a = x + (i == 4 ? step / 2 : step / 4 + (int)corners[i*3] * (step / 2));
             int b = z + (i == 4 ? step / 2 : step / 4 + (int)corners[i*3+2] * (step / 2));
-            result[i] = terrain.block(a, terrain.surfaceHeight(a, b), b);
+            result[i] = terrain.cell(a, terrain.surfaceHeight(a, b), b).topMaterial();
         }
         return result;
     }
@@ -60,6 +60,48 @@ final class TerrainPalette {
             // Place the inclusion in its sampled quadrant. Central outcrops use one corner.
             System.arraycopy(COLORS[samples[i]], 0, vertices, base + (i % 4) * 9 + 6, 3);
         }
+    }
+
+    /** Coarse coverage uses shared world coordinates, even in the outer tile halo. */
+    record Coverage(float top, int material, float r, float g, float b) {
+        void blend(float[] vertices, int base) {
+            for (int j = 0; j < 4; j++) {
+                int i = base+j*9+6;
+                vertices[i] = .45f*vertices[i] + .55f*r;
+                vertices[i+1] = .45f*vertices[i+1] + .55f*g;
+                vertices[i+2] = .45f*vertices[i+2] + .55f*b;
+            }
+        }
+    }
+
+    static Coverage coverage(Terrain terrain, int x, int z, int step) {
+        int count = step == 1 ? 1 : step == 2 ? 4 : 5;
+        int[] materials = new int[count];
+        float r = 0, g = 0, b = 0, total = 0, highest = Terrain.MIN_Y;
+        for (int i = 0; i < count; i++) {
+            float[] corners = Face.TOP.vertices();
+            int u = x + (i == 4 ? step/2 : step/4 + (int)corners[i*3]*(step/2));
+            int v = z + (i == 4 ? step/2 : step/4 + (int)corners[i*3+2]*(step/2));
+            int y = terrain.surfaceHeight(u,v);
+            var cell = terrain.cell(u,y,v);
+            materials[i] = cell.topMaterial();
+            int stride = cell.flat() ? 16 : 4;
+            float weight = stride*stride/(256f*count);
+            for (int a = 0; a < 16; a += stride) for (int d = 0; d < 16; d += stride) {
+                int height = cell.height(a,d);
+                float top = y+height/16f;
+                highest = Math.max(highest,top);
+                total += weight*top;
+                if (height == 0) continue;
+                float[] c = COLORS[cell.material(a,height-1,d)];
+                r += weight*c[0];
+                g += weight*c[1];
+                b += weight*c[2];
+            }
+        }
+        // Retain narrow ridgelines without lifting the whole footprint to its highest point.
+        float top = Math.round((total*.75f + highest*.25f)*16)/16f;
+        return new Coverage(top,majority(materials),r,g,b);
     }
 
     private TerrainPalette() {}

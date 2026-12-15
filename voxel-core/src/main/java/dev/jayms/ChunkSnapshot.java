@@ -21,12 +21,13 @@ public final class ChunkSnapshot extends Chunk {
     }
     private ChunkSnapshot(World world,ChunkPos pos,Chunk chunk,boolean sealed,boolean deferred) {
         terrainVersion = chunk.terrainVersion;
+        generated = Map.copyOf(chunk.generated);
         this.sealed=sealed;root=chunk.snapshot();empty=chunk.isEmpty();fractional=chunk.hasFractional();
         for(Face face:FACES) {
             Chunk adjacent=world.getLoadedChunks().get(new ChunkPos(pos.chunkX()+face.dx(),pos.chunkY()+face.dy(),pos.chunkZ()+face.dz()));
             if(adjacent!=null)neighbors.put(new ChunkPos(face.dx(),face.dy(),face.dz()),adjacent.snapshot());
         }
-        if(!fractional)captured=1536;
+        if(!fractional || dev.jayms.net.Terrain.detailedVersion(terrainVersion))captured=1536;
         if(!deferred)pump(world,pos,Long.MAX_VALUE,1536);
     }
     static ChunkSnapshot begin(World world,ChunkPos pos,Chunk chunk,boolean sealed){return new ChunkSnapshot(world,pos,chunk,sealed,true);}
@@ -54,7 +55,11 @@ public final class ChunkSnapshot extends Chunk {
         if(x>=0&&y>=0&&z>=0&&x<16&&y<16&&z<16)return getBlock(x,y,z);
         int neighbor = paletteNeighbor(x,y,z);
         int own=getBlock(clamp(x,15),clamp(y,15),clamp(z,15));
-        return sealed&&opaque(own)&&opaque(neighbor)?0:neighbor;
+        if (!sealed || !opaque(neighbor)) return neighbor;
+        // Generated partials are opaque where occupied. Match value()'s per-leaf
+        // rule so a disappearing adjacent detailed column cannot open a hole.
+        if (opaque(own) || generatedAt(clamp(x,15),clamp(y,15),clamp(z,15)) != null) return 0;
+        return neighbor;
     }
     @Override int paletteNeighbor(int x,int y,int z) {
         if(x>=0&&y>=0&&z>=0&&x<16&&y<16&&z<16)return getBlock(x,y,z);
@@ -63,6 +68,15 @@ public final class ChunkSnapshot extends Chunk {
     }
     @Override public int value(int x,int y,int z) {
         if(x>=0&&y>=0&&z>=0&&x<256&&y<256&&z<256)return root.get(x,y,z);
+        // V6 clips both sides of full/partial joins. Read the captured root directly.
+        // Leave unloaded edges open until World.dirtyNeighbors schedules the remesh.
+        if (dev.jayms.net.Terrain.detailedVersion(terrainVersion)) {
+            var tree = neighbors.get(new ChunkPos(Math.floorDiv(x,256),Math.floorDiv(y,256),Math.floorDiv(z,256)));
+            if (tree == null) return 0;
+            int value = tree.get(Math.floorMod(x,256),Math.floorMod(y,256),Math.floorMod(z,256));
+            int own = root.get(clamp(x,255),clamp(y,255),clamp(z,255));
+            return sealed && opaque(WorldVoxels.decode(own)) && opaque(WorldVoxels.decode(value)) ? 0 : value;
+        }
         var cell=borders.get(new Cell(Math.floorDiv(x,16),Math.floorDiv(y,16),Math.floorDiv(z,16)));
         int raw=cell==null?0:cell.get(Math.floorMod(x,16),Math.floorMod(y,16),Math.floorMod(z,16));
         int own=root.get(clamp(x,255),clamp(y,255),clamp(z,255));

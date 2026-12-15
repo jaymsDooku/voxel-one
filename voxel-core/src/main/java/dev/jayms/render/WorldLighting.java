@@ -202,7 +202,7 @@ public final class WorldLighting implements AutoCloseable {
                                                 int slot=(x-cx+48)/16+6*((y-baseY)/16+8*((z-cz+48)/16));
                                                 var root=chunks[slot];var cells=overrides[slot];var override=cells==null?null:cells[Math.floorMod(x,16)+16*(Math.floorMod(y,16)+16*Math.floorMod(z,16))];
                                                 int value=root!=null?root.uniform(Math.floorMod(x,16)*16,Math.floorMod(y,16)*16,Math.floorMod(z,16)*16,16):override!=null?override.uniform(0,0,0,16):WorldVoxels.encode(terrain.block(x,y,z));
-                                                return Blocks.isModel(WorldVoxels.decode(value))
+                                                return WorldVoxels.decode(value) == Blocks.PARTIAL || Blocks.isModel(WorldVoxels.decode(value))
                                                         ? -1
                                                         : value;
                                             }

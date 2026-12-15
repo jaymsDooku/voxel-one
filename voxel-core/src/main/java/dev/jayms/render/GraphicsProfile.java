@@ -20,6 +20,7 @@ public final class GraphicsProfile {
         MIN_SCALE(Tab.DISPLAY,"Minimum scale","0.5","0.5","0.65","0.75","0.85","1"),
         MAX_SCALE(Tab.DISPLAY,"Maximum scale","1","0.5","0.65","0.75","0.85","1"),
         DETAIL(Tab.WORLD,"Detailed distance (blocks)","112","16","32","64","80","112"),
+        SCENERY(Tab.WORLD,"Scenery density (V6)","NORMAL","SPARSE","NORMAL","DENSE"),
         HORIZON(Tab.WORLD,"Distant horizon (blocks)","2048","512","1024","1536","2048"),
         LOD(Tab.WORLD,"LOD screen error (pixels)","12","6","8","12","18","24"),
         SHADOW_DISTANCE(Tab.WORLD,"Shadow distance (blocks)","256","32","64","128","256"),
@@ -43,6 +44,7 @@ public final class GraphicsProfile {
         public final Tab tab;public final String label,initial;public final List<String> values;
         Key(Tab tab,String label,String initial,String...values){this.tab=tab;this.label=label;this.initial=initial;this.values=List.of(values);}
         public String help(){return switch(this){
+            case SCENERY->"Adjust grass, twigs, shrubs and loose stones without changing collisions.";
             case DETAIL,HORIZON,LOD->"Visual terrain only. Loading, simulation, collisions and multiplayer do not change.";
             case SHADOWS,SHADOW_DISTANCE->"Changes shadow texture size and rendered shadow range; Low uses fewer cascades.";
             case AA->"TAA uses one sample. MSAA falls back to TAA with dynamic or fractional render scale.";
