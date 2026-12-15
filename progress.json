@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T22:42:25+00:00",
+  "updatedAt": "2026-12-15T23:01:25+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8724,11 +8724,16 @@
           "kind": "link",
           "label": "Roadmap and acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/398"
+        },
+        {
+          "kind": "link",
+          "label": "Reviewed PR #404",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/404"
         }
       ],
       "status": "in_progress",
-      "note": "Tracing terrain relief, forest silhouettes, material filtering and visible handoffs from fixed camera positions.",
-      "updatedAt": "2026-12-15T22:42:25+00:00"
+      "note": "Cross-cell relief selection merged. Independent review ran 50 tests. Linux, Windows, browser and code health passed. On the seeded slope, mean absolute height error fell from 1.098 to 0.616 blocks for four leaves versus one. Forest silhouettes are next.",
+      "updatedAt": "2026-12-15T23:01:25+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
