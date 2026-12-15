@@ -13,7 +13,11 @@ final class DistantStructures {
     private static final int MAX_COLUMNS = 8192, MAX_EDITS = 32768, MAX_RUNS = 8;
     private record Bucket(int x, int z) {}
     private record Run(int bottom, int top, int material) {}
-    record Box(float x, float y, float z, float width, float height, float depth, int material) {}
+    record Box(float x, float y, float z, float width, float height, float depth, int material, int color) {
+        Box(float x,float y,float z,float width,float height,float depth,int material) {
+            this(x,y,z,width,height,depth,material,0xffffff);
+        }
+    }
 
     private final Map<Bucket, Map<Integer,List<Edit>>> buckets = new HashMap<>();
 
@@ -26,6 +30,26 @@ final class DistantStructures {
 
     /** Local block coordinates. Keep separate runs above gaps, even on the coarsest tiles. */
     List<Box> build(Terrain terrain, Tile tile, float[][] heights) {
+        return build(terrain,tile,heights,null);
+    }
+
+    void candidates(Tile tile, DistantVolume volume) {
+        int remaining = MAX_EDITS;
+        for (int bz = Math.floorDiv(tile.z(),32); bz*32 < tile.z()+tile.size(); bz++)
+            for (int bx = Math.floorDiv(tile.x(),32); bx*32 < tile.x()+tile.size(); bx++) {
+                var bucket = buckets.get(new Bucket(bx,bz));
+                if (bucket == null) continue;
+                for (var edits : bucket.values()) {
+                    if ((remaining -= edits.size()) < 0) {
+                        volume.overflow();
+                        return;
+                    }
+                    volume.seed(edits);
+                }
+            }
+    }
+
+    List<Box> build(Terrain terrain, Tile tile, float[][] heights, DistantVolume volume) {
         if (buckets.isEmpty()) return List.of();
         var footprints = new LinkedHashMap<Run,TreeSet<Integer>>();
         var boxes = new ArrayList<Box>();
@@ -46,6 +70,7 @@ final class DistantStructures {
                     int z = bz*32 + entry.getKey()/32 - tile.z();
                     if (x < -halo || z < -halo || x >= tile.size()+halo || z >= tile.size()+halo) continue;
                     boolean inside = x >= 0 && z >= 0 && x < tile.size() && z < tile.size();
+                    if (inside && volume != null && volume.owns(x,z)) continue;
                     int budget = inside ? 0 : 1;
                     if (++columns[budget] > MAX_COLUMNS || entry.getValue().size() > MAX_EDITS-count[budget]) continue;
                     count[budget] += entry.getValue().size();
@@ -145,7 +170,7 @@ final class DistantStructures {
 
     // Replay fractional overrides, including later air cuts. Emit only occupied
     // octants so a half slab cannot become a solid cell at distance.
-    private static void pieces(SparseVoxelOctree tree, List<Box> boxes, int x, int y, int z,
+    static void pieces(SparseVoxelOctree tree, List<Box> boxes, int x, int y, int z,
                                int a, int b, int c, int side) {
         if (boxes.size() >= MAX_BOXES) return;
         int value = tree.uniform(a,b,c,side);
@@ -158,7 +183,7 @@ final class DistantStructures {
         } else {
             int type = WorldVoxels.decode(value);
             if (type != Blocks.AIR && !Blocks.isModel(type))
-                boxes.add(new Box(x+a/16f,y+b/16f,z+c/16f,side/16f,side/16f,side/16f,type));
+                boxes.add(new Box(x+a/16f,y+b/16f,z+c/16f,side/16f,side/16f,side/16f,type,WorldVoxels.lightColor(value)));
         }
     }
 }

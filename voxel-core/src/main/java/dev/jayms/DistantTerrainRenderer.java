@@ -26,16 +26,32 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                         int maxTiles, long maxBytes, boolean pressure,
                         int selected, int submitted, int parentDraws, List<Integer> lodDraws,
                         int coarsened, int refined,
-                        long lastBuildNanos, long uploadNanos, long uploadBytes) {}
+                        long lastBuildNanos, long uploadNanos, long uploadBytes,
+                        int bricks, List<Integer> voxelNodes, int descended, int fallback) {}
 
     /** Snapshot on the render thread. Submitted and step counts exclude transition parents. */
     public Stats stats() {
+        int bricks=0, descended=0, fallback=0;
+        int[] nodes = new int[4];
+        for (var tile : selectedCache) {
+            var range = ranges.get(tile);
+            if (range == null) continue;
+            var volume = range.volume();
+            bricks += volume.bricks();
+            nodes[0] += volume.ones();
+            nodes[1] += volume.twos();
+            nodes[2] += volume.fours();
+            nodes[3] += volume.eights();
+            descended += volume.descended();
+            fallback += volume.fallback();
+        }
         return new Stats(cache.wanted(), meshes.size(), meshBytes, pending.size(), cache.deferred(),
                 cache.maxTiles(), cache.maxBytes(), cache.deferred() > 0,
                 selectedCache.size(), rendered - parentDraws, parentDraws,
                 Arrays.stream(lodDraws).boxed().toList(),
                 plan == null ? 0 : plan.coarsened(), plan == null ? 0 : plan.refined(),
-                lastBuildNanos, uploadNanos, uploadBytes);
+                lastBuildNanos, uploadNanos, uploadBytes, bricks, Arrays.stream(nodes).boxed().toList(),
+                descended, fallback);
     }
 
     private final ThreadPoolExecutor worker =

@@ -6,7 +6,7 @@ import dev.jayms.render.MaterialTextures;
 import java.util.*;
 
 /**
- * Surface-only voxel terrain. Finest tiles include trees and known edits; far tiles use broad
+ * Heightfield with sparse volumetric replacements. Finest tiles include trees and known edits; far tiles use broad
  * cells.
  */
 public final class DistantTerrainMesher {
@@ -40,6 +40,9 @@ public final class DistantTerrainMesher {
         }
     }
 
+    Protocol.Edit edit(int x,int y,int z) { return edits.get(new Position(x,y,z)); }
+    List<Protocol.Edit> pieces(int x,int y,int z) { return pieces.get(new Position(x,y,z)); }
+
     private int block(int x, int y, int z) {
         Protocol.Edit edited = edits.get(new Position(x, y, z));
         return edited == null ? terrain.cell(x, y, z).topMaterial() : edited.type();
@@ -62,7 +65,7 @@ public final class DistantTerrainMesher {
         return h + 1;
     }
 
-    record Ranges(int base, int border, int all, int casters) {}
+    record Ranges(int base, int border, int all, int casters, DistantVolume.Stats volume) {}
     record Prepared(MeshData data, Ranges ranges, float error) {}
 
     public MeshData build(DistantTerrainPlan.Tile tile) {
@@ -109,7 +112,9 @@ public final class DistantTerrainMesher {
                 }
             }
         }
-        List<DistantStructures.Box> buildings = fine ? List.of() : structures.build(terrain,tile,heights);
+        var volume = new DistantVolume(this,terrain,tile);
+        volume.prepare(structures,heights);
+        List<DistantStructures.Box> buildings = fine ? List.of() : structures.build(terrain,tile,heights,volume);
         for (int a = 0; a < 16; a++)
             for (int b = 0; b < 16; b++) {
                 int x = tile.x() + a * step, z = tile.z() + b * step;
@@ -171,7 +176,7 @@ public final class DistantTerrainMesher {
                 if (fine) {
                     var c = terrain.column(x,z);
                     int base = c.height();
-                    if (detailed && columns.containsKey(new Column(x,z))) {
+                    if (!volume.owns(a,b) && detailed && columns.containsKey(new Column(x,z))) {
                         for (int y=(int)Math.ceil(h); y<=terrain.surfaceHeight(x,z); y++) {
                             var p = new Position(x,y,z);
                             if (pieces.containsKey(p)) continue;
@@ -184,7 +189,9 @@ public final class DistantTerrainMesher {
                             || columns.containsKey(new Column(x, z))) {
                         int top = detailed ? terrain.surfaceHeight(x,z) : base;
                         for (int y = Math.max((int)Math.ceil(h), top + 1); y <= base + canopy; y++)
-                            addVoxel(mesh, tile, x, y, z);
+                            if (!volume.owns(a,b) || edit(x,y,z)==null)
+                                addVoxel(mesh, tile, x, y, z);
+                        if (volume.owns(a,b)) continue;
                         for (var edit : columns.getOrDefault(new Column(x, z), List.of())) {
                             var pos = new Position(x,edit.y(),z);
                             var group = pieces.get(pos);
@@ -195,11 +202,12 @@ public final class DistantTerrainMesher {
                 }
             }
         if (!fine) {
-            forest(mesh, tile, heights, materials, groundFaces, buildings);
+            forest(mesh, tile, heights, materials, groundFaces, buildings, volume);
             for (var box : buildings)
                 for (Face side : Face.values())
-                    mesh.face(side,box.x(),box.y(),box.z(),box.width(),box.height(),box.depth(),box.material());
+                    mesh.face(side,box.x(),box.y(),box.z(),box.width(),box.height(),box.depth(),box.material(),box.color());
         }
+        var volumeStats = volume.emit(mesh);
         int base = mesh.i;
         mesh.partition = false; // Subsequent skirts must stay outside the caster prefix.
         if (detailed) skirts(mesh,heights,materials,step,true);
@@ -207,7 +215,7 @@ public final class DistantTerrainMesher {
         if (detailed && step > 1 && step <= 16) skirts(mesh,heights,materials,step,false);
         // Preserve the step proxy where a single tile straddles the water line.
         if (wet && dry) error = Math.max(error, step);
-        return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i,mesh.casters),error);
+        return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i,mesh.casters,volumeStats),error);
     }
 
     // The four columns sharing a world corner include the one-cell halo at tile edges.
@@ -255,7 +263,8 @@ public final class DistantTerrainMesher {
 
     static boolean affected(Terrain terrain, DistantTerrainPlan.Tile tile, Protocol.Edit edit) {
         int x = edit.x(), z = edit.z();
-        if (tile.step() == 1) return tile.touches(x,z);
+        if (tile.step()<=8 && tile.touches(x,z)) return true;
+        if (tile.step()==1) return false;
         if (owns(tile,x,z)) return true;
         if (x < tile.x()-3 || x >= tile.x()+tile.size()+3 || z < tile.z()-3 || z >= tile.z()+tile.size()+3)
             return false;
@@ -298,7 +307,7 @@ public final class DistantTerrainMesher {
     }
 
     private void forest(Builder mesh, DistantTerrainPlan.Tile tile, float[][] heights,
-                        int[][] materials, int[] groundFaces, List<DistantStructures.Box> buildings) {
+                        int[][] materials, int[] groundFaces, List<DistantStructures.Box> buildings, DistantVolume volume) {
         int step = tile.step(), spacing = terrain.treeSpacing(), stride = treeStride(tile.size(),spacing);
         int firstX = Math.floorDiv(tile.x(),spacing*stride)*stride;
         int firstZ = Math.floorDiv(tile.z(),spacing*stride)*stride;
@@ -311,7 +320,7 @@ public final class DistantTerrainMesher {
                 if (tree == null || !owns(tile,tree.x(),tree.z())) continue;
                 int x = tree.x() - tile.x(), z = tree.z() - tile.z();
                 int u = x/step, v = z/step;
-                float h = heights[u+1][v+1];
+                float h = volume.replaces(x,z) ? tree.ground()+1 : heights[u+1][v+1];
                 if (h <= Terrain.MIN_Y || materials[u+1][v+1] == Blocks.WATER || edited(tree)) continue;
                 float radius = step <= 4 ? 2 : step*.4f;
                 if (intersects(buildings,x+.5f,z+.5f,h,h+tree.height(),radius)) continue;
@@ -396,7 +405,7 @@ public final class DistantTerrainMesher {
         }
     }
 
-    private static final class Builder {
+    static final class Builder {
         private float[] vertices = new float[16384];
         private int[] indices = new int[4096];
         private int v, i, casters;
@@ -430,6 +439,10 @@ public final class DistantTerrainMesher {
         }
 
         void face(Face face, float x, float y, float z, float w, float h, float d, int type) {
+            face(face,x,y,z,w,h,d,type,0xffffff);
+        }
+
+        void face(Face face,float x,float y,float z,float w,float h,float d,int type,int tint) {
             if (v + 36 > vertices.length) vertices = Arrays.copyOf(vertices, vertices.length * 2);
             if (i + 6 > indices.length) indices = Arrays.copyOf(indices, indices.length * 2);
             int first = v / 9;
@@ -440,6 +453,8 @@ public final class DistantTerrainMesher {
             float shade = surface == null && layer >= 0 && (road || face != Face.TOP && TerrainPalette.ground(type))
                     ? MaterialTextures.mean(layer) : 1;
             float[] color = Blocks.color(type), corners = face.vertices();
+            if (type==Blocks.LED && tint!=0xffffff)
+                color = new float[]{(tint>>16&255)/255f,(tint>>8&255)/255f,(tint&255)/255f};
             for (int a = 0; a < 4; a++) {
                 vertices[v++] = x + corners[a * 3] * w;
                 vertices[v++] = y + corners[a * 3 + 1] * h;
