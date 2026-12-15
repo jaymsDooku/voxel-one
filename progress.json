@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T13:14:52+00:00",
+  "updatedAt": "2026-12-15T13:19:24+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7584,11 +7584,16 @@
           "kind": "report",
           "label": "ft8 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-results.md"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 integrated.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-integrated.txt"
         }
       ],
-      "status": "in_progress",
-      "note": "FT-008. All 36 timed sign edits and undos across ordinary and backlogged candidate runs first appeared on the next frame. Backlogged edit p95 fell from 525.9 to 267.0 ms while frame p95 changed from 154.6 to 155.0 ms. Software rendering only.",
-      "updatedAt": "2026-12-15T13:14:52+00:00"
+      "status": "complete",
+      "note": "Merged #332, #336 and #339 after separate planning, implementation, review and six successful checks each. Three paired 640\u00d7360 runs lowered warm p95 from 376 to 165 ms. Full 1080p software p95 fell from 2063 to 635 ms on GL 4.5 and from 1818 to 655 ms on capped GL 3.3. Backlog median frame time rose 5.8% in the edit step. Master 14966da4 passed 43 tests and both GL parity checks. Hardware qualification remains open in #265.",
+      "updatedAt": "2026-12-15T13:19:24+00:00"
     },
     {
       "id": "net-07",
