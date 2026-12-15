@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T13:55:49+00:00",
+  "updatedAt": "2026-12-15T13:55:59+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7739,11 +7739,91 @@
           "kind": "report",
           "label": "ft9 screen summary.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-screen-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 default summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-default-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 activity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-activity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 checks.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-checks.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 sign screen summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-sign-screen-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "FT-009 first experiment at bffd94fa. Vector stepping matched all 117 frames but raised median p95 10.8% at 360p and 5.2% at 1080p over three pairs each. Removing the variant. Testing a narrower existing texture for the same blockers.",
-      "updatedAt": "2026-12-15T13:42:27+00:00"
+      "note": "FT-009. Opt-in single-channel shadow reads lowered 1080p median p95 from 647.7 to 624.2 ms but raised 640\u00d7360 p95 from 155.4 to 165.3 ms and p99 from 184.0 to 199.6 ms. The default shader retains the original radiance alpha lookup.",
+      "updatedAt": "2026-12-15T13:55:59+00:00"
     },
     {
       "id": "perf-02",
