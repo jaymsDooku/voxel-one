@@ -92,7 +92,7 @@ public final class AssetCatalog {
 
     private static void validate(ModelDefinition model) throws IOException {
         if (model.voxels().occupied() == 0) throw new IOException("Model must contain at least one voxel");
-        ModelMesher.mesh(model.voxels());
+        ModelMesher.preflight(model.voxels());
     }
 
     private static String metadata(String value, String field, int max) throws IOException {

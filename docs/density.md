@@ -70,3 +70,18 @@ java -Drecord=true -cp target/voxel-one-1.0-SNAPSHOT-client.jar deploy/DensityRe
 ```
 
 Both V3 scenes use seed 748291 and production streaming. The synthetic 96-block bridge is about 200 blocks from the initial eye along negative Z. The fragmented scene inserts a nearby 14-block brick checkerboard to exercise paging. Add `-Ddensity.blocks=20` before `-cp` to test eight pages or `-Ddensity.blocks=28` for a cold coarse fallback. With `-Ddensity.settle=true` the fragment replay waits up to 1,200 extra stationary frames for a complete column and submitted detail counts at least as large as the fragment. It logs the extra frames and preserves measured frame indices. After 178 standard warm-up frames and any extra wait, the camera moves along X by 1/16 block per frame for 32 frames. F3 advances at offsets 0, 14 and 28. The replay saves the latest panel text at offsets 12 and 26 as `STATS.txt` and `LOD.txt`. With recording enabled, the game receives F10 at offsets 0 and 30 and writes under `home/.voxel-one/recordings/` within each run. Camera positions are indexed by frame. Streaming completion, timings, panel refresh and video frame counts vary with the machine.
+
+## Artist model pages
+
+A model uses up to 32³ voxels. Every scanline in a 32³ grid has at most 32 occupied-to-air or air-to-occupied transitions, including the two boundaries. Three axes give at most 98,304 quads before any merging. Each page holds at most 8,192 quads. At 36 vertex floats and six indices per quad, the maximum is 12 pages and 15.75 MiB of geometry per model. Validation counts faces without building these buffers. The original single-mesh limits for terrain and scenery still apply.
+
+The renderer caches up to 64 MiB of model geometry by type, evicting the least recently used types. The editor preview, a replacement being uploaded, driver overhead and per-page instance buffers are separate. Placed instances render in groups of up to 4,096. Many distinct high-detail types in one view can trigger repeated uploads. Picking and collision use the model octree.
+
+Run the CPU tests and the opt-in GL draw and allocation checks from the repository root. The latter need a desktop with OpenGL 3.3 and use the shadow shader to check submissions independently of lighting. On Windows use a semicolon between the classpath entries.
+
+```sh
+mvn -pl voxel-core -Dtest=VoxelModelTest,AssetCatalogTest,ModelSculptorTest test
+mvn -DskipTests package
+javac -cp target/voxel-one-1.0-SNAPSHOT-client.jar -d target/model-smoke deploy/ModelPagesSmoke.java
+java -cp target/model-smoke:target/voxel-one-1.0-SNAPSHOT-client.jar dev.jayms.ModelPagesSmoke
+```

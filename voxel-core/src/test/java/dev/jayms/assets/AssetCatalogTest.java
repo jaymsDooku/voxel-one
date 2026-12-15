@@ -71,4 +71,19 @@ class AssetCatalogTest {
         assertEquals(seeds, catalog.search("").size());
         assertEquals(ModelGenerators.flowerPot().fingerprint(), catalog.get("flower-pot").model().fingerprint());
     }
+
+    @Test void largeValidAssetSurvivesCatalogReloadAndRejectsTrailingData() throws Exception {
+        var tree = new SparseVoxelOctree(32);
+        for (int i = 0; i < 1500; i++)
+            tree.set(2 * (i % 16), 2 * (i / 16 % 16), 2 * (i / 256), 0xff335599);
+        var model = new ModelDefinition("Large", tree);
+        var bytes = new ByteArrayOutputStream();
+        model.write(new DataOutputStream(bytes));
+        var asset = new AssetCatalog(profile).upload("large.vxm", "Fixture", "author", bytes.toByteArray());
+        var saved = new AssetCatalog(profile).get(asset.id());
+        assertEquals(model.fingerprint(), saved.model().fingerprint());
+        assertEquals(9000, ModelMesher.preflight(saved.model().voxels()).quads());
+        bytes.write(0);
+        assertThrows(IOException.class, () -> AssetCatalog.parse(bytes.toByteArray()));
+    }
 }

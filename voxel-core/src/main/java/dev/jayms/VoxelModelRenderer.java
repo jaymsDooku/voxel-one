@@ -8,30 +8,40 @@ import org.joml.*;
 import java.io.IOException;
 import java.util.*;
 
-/** One cached GPU mesh per definition, one instanced draw per visible model type. */
+/** LRU geometry cache. Each page shares the same bounded batches of model positions. */
 public final class VoxelModelRenderer implements AutoCloseable {
     private final ModelLibrary library;
-    private final Map<Integer, Mesh> meshes = new HashMap<>();
+    private static final long CACHE_BYTES = 64L << 20;
+    private static final int INSTANCE_BATCH = 4096;
+    private final Map<Integer, ModelMesh> meshes = new LinkedHashMap<>(16, .75f, true);
+    private long cachedBytes;
 
     public VoxelModelRenderer(ModelLibrary library) {
         this.library = library;
     }
 
-    public static Mesh mesh(ModelDefinition definition) throws IOException {
-        var data = ModelMesher.mesh(definition.voxels());
-        return new Mesh(new MeshData(data.vertices(), data.indices()));
+    public static ModelMesh mesh(ModelDefinition definition) throws IOException {
+        return ModelMesh.stage(sink -> ModelMesher.pages(definition.voxels(), sink));
     }
 
-    private Mesh mesh(int type) {
-        return meshes.computeIfAbsent(
-                type,
-                id -> {
-                    try {
-                        return mesh(library.get(id).definition());
-                    } catch (IOException e) {
-                        throw new IllegalStateException(e);
-                    }
-                });
+    private ModelMesh mesh(int type) {
+        var cached = meshes.get(type);
+        if (cached != null) return cached;
+        try {
+            var next = mesh(library.get(type).definition());
+            var oldest = meshes.values().iterator();
+            while (cachedBytes + next.bytes() > CACHE_BYTES) {
+                var victim = oldest.next();
+                cachedBytes -= victim.bytes();
+                victim.close();
+                oldest.remove();
+            }
+            meshes.put(type, next);
+            cachedBytes += next.bytes();
+            return next;
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot render model " + type + ": " + e.getMessage(), e);
+        }
     }
 
     public void render(World world, FrustumIntersection frustum, ShaderProgram shader) {
@@ -59,9 +69,14 @@ public final class VoxelModelRenderer implements AutoCloseable {
         shader.setInt("uInstanced", 1);
         shader.setMatrix4("uModel", new Matrix4f());
         for (var group : groups.entrySet()) {
-            float[] data = new float[group.getValue().size()];
-            for (int i = 0; i < data.length; i++) data[i] = group.getValue().get(i);
-            mesh(group.getKey()).renderInstanced(data);
+            var positions = group.getValue();
+            var model = mesh(group.getKey());
+            float[] data = new float[java.lang.Math.min(positions.size(), INSTANCE_BATCH * 3)];
+            for (int offset = 0; offset < positions.size(); offset += data.length) {
+                int length = java.lang.Math.min(data.length, positions.size() - offset);
+                for (int i = 0; i < length; i++) data[i] = positions.get(offset + i);
+                model.renderInstanced(data, length / 3);
+            }
         }
         shader.setInt("uInstanced", 0);
     }
@@ -93,7 +108,8 @@ public final class VoxelModelRenderer implements AutoCloseable {
 
     @Override
     public void close() {
-        for (Mesh mesh : meshes.values()) mesh.close();
+        for (ModelMesh mesh : meshes.values()) mesh.close();
+        cachedBytes = 0;
         meshes.clear();
     }
 }

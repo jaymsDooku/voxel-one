@@ -73,7 +73,7 @@ public final class ModelLibrary {
             throw new IOException("Add voxels before creating an item");
         if (entries.values().stream().filter(e -> e.author.equals(author)).count() >= 16)
             throw new IOException("Each player can publish up to 16 unique models per world");
-        ModelMesher.mesh(definition.voxels());
+        ModelMesher.preflight(definition.voxels());
         int id = nextId();
         var entry =
                 new Entry(
@@ -91,7 +91,7 @@ public final class ModelLibrary {
                 || entries.containsKey(entry.id)
                 || entry.definition.voxels().occupied() == 0)
             throw new IOException("Invalid model definition");
-        ModelMesher.mesh(entry.definition.voxels());
+        ModelMesher.preflight(entry.definition.voxels());
         putUnchecked(
                 new Entry(
                         entry.id,
