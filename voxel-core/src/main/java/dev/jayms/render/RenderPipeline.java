@@ -626,14 +626,24 @@ public final class RenderPipeline implements AutoCloseable {
     /** Preserve borrowed program ownership through graphics apply/rollback candidates. */
     RenderPipeline replacement(GraphicsProfile profile){return new RenderPipeline(profile,sharedVoxel);}
 
-    public void begin(
-            int w,
-            int h,
-            Matrix4f projection,
-            Matrix4f view,
-            Vector3f camera,
-            boolean isometric,
-            ShaderProgram voxel) {
+    private final String lateSkyOverride = System.getProperty("voxel.lateSky");
+    private final double[] depthRange = new double[2];
+    private boolean skyPending;
+    public boolean lateSky;
+
+    public void begin(int w, int h, Matrix4f projection, Matrix4f view, Vector3f camera,
+                      boolean isometric, ShaderProgram voxel) {
+        begin(w,h,projection,view,camera,isometric,voxel,false);
+    }
+
+    /** Main view only. Pair with completeSky immediately after opaque terrain and detail. */
+    public void beginWorld(int w, int h, Matrix4f projection, Matrix4f view, Vector3f camera,
+                           boolean isometric, ShaderProgram voxel) {
+        begin(w,h,projection,view,camera,isometric,voxel,true);
+    }
+
+    private void begin(int w, int h, Matrix4f projection, Matrix4f view, Vector3f camera,
+                       boolean isometric, ShaderProgram voxel, boolean mainView) {
         temporal.atmosphereComposed = true;
         frameBudget.begin(settings);
         updateAtmosphere(view, camera, isometric);
@@ -659,7 +669,18 @@ public final class RenderPipeline implements AutoCloseable {
             jitterXForDepth=jitterX;
             jitterYForDepth=jitterY;
         }
-        drawSky(projection, view, camera, isometric, jitterX, jitterY);
+        lateSky = mainView && (lateSkyOverride == null ? settings.clouds : Boolean.parseBoolean(lateSkyOverride))
+                && canDeferSky();
+        skyPending = lateSky;
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        prepareSky(projection, view, camera, isometric, jitterX, jitterY);
+        if (!skyPending) {
+            glDisable(GL_DEPTH_TEST);
+            glDisable(GL_CULL_FACE);
+            drawSky();
+        }
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_CULL_FACE);
         frameBudget.terrainBegin();
         bindDistantTerrain(projection, view, camera, jitterX, jitterY);
         if (brickPass != null) {
@@ -684,17 +705,13 @@ public final class RenderPipeline implements AutoCloseable {
         frameBudget.atmosphereMark(FrameBudget.TABLE_END);
     }
 
-    private void drawSky(
+    private void prepareSky(
             Matrix4f projection,
             Matrix4f view,
             Vector3f camera,
             boolean isometric,
             float jitterX,
             float jitterY) {
-        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-        glDisable(GL_DEPTH_TEST);
-        glDisable(GL_CULL_FACE);
-        frameBudget.atmosphereMark(FrameBudget.SKY_START);
         sky.bind();
         atmosphere.bind(sky);
         Matrix4f jitteredProjection =
@@ -711,10 +728,51 @@ public final class RenderPipeline implements AutoCloseable {
         sky.setInt("uClouds", settings.clouds ? 1 : 0);
         sky.setFloat("uCloudCoverage", settings.cloudCoverage);
         sky.setFloat("uTime", (float) (System.nanoTime() / 1e9 % 10000));
+    }
+
+    private void drawSky() {
+        frameBudget.atmosphereMark(FrameBudget.SKY_START);
         draw();
         frameBudget.atmosphereMark(FrameBudget.SKY_END);
-        glEnable(GL_DEPTH_TEST);
-        glEnable(GL_CULL_FACE);
+    }
+
+    private boolean canDeferSky() {
+        // Strict LESS is essential: geometry quantized to the clear depth must lose.
+        if (samples > 1 || glGetInteger(GL_SAMPLE_BUFFERS) != 0 || brickPass != null
+                || visibility.available() || gpuDraw.enabled()
+                || glGetInteger(GL_DEPTH_FUNC) != GL_LESS || !glGetBoolean(GL_DEPTH_WRITEMASK)
+                || glGetDouble(GL_DEPTH_CLEAR_VALUE) != 1 || glIsEnabled(GL_BLEND)
+                || glIsEnabled(GL_SCISSOR_TEST) || glIsEnabled(GL_STENCIL_TEST)
+                || glIsEnabled(GL_POLYGON_OFFSET_FILL) || glIsEnabled(GL_CLIP_DISTANCE0)) return false;
+        glGetDoublev(GL_DEPTH_RANGE, depthRange);
+        return depthRange[0] == 0 && depthRange[1] == 1;
+    }
+
+    public void completeSky(ShaderProgram voxel) {
+        // Use the same terrain interval on both main-view paths, excluding sky and scenery.
+        frameBudget.terrainEnd();
+        if (!skyPending) return;
+        skyPending = false;
+        int array = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+        int unit = glGetInteger(GL_ACTIVE_TEXTURE);
+        try {
+            // The camera, jitter, atmosphere textures and cloud time were set before terrain.
+            // fullscreen.vert emits z=0. Mapping all depths to 1 selects only untouched samples.
+            sky.bind();
+            glDisable(GL_CULL_FACE);
+            glDepthMask(false);
+            glDepthFunc(GL_EQUAL);
+            glDepthRange(1,1);
+            drawSky();
+        } finally {
+            glDepthRange(0,1);
+            glDepthFunc(GL_LESS);
+            glDepthMask(true);
+            glEnable(GL_CULL_FACE);
+            glBindVertexArray(array);
+            glActiveTexture(unit);
+            voxel.bind();
+        }
     }
 
     private boolean materialMeansBound;

@@ -373,6 +373,16 @@ Compare paired runs on the same driver with the flag off and on. Keep all other 
 
 Run `mvn -pl voxel-core -Dtest=OpaqueDetailTest test` for the page eligibility checks. With the current client jar, run `java -cp "$JAR" deploy/OpaqueDetailSmoke.java` and repeat with `-Dvoxel.gl33=true`. The smoke test enables the experiment internally and compares every HDR colour and depth sample before post-processing. It exercises coplanar surfaces under both LESS and LEQUAL, a nearer vertical water face in a mixed mesh, and dirty geometry retained during replacement. Its synchronous reads are for correctness only.
 
+### Sky after terrain
+
+The main view can draw the sky after distant and detailed terrain, before scenery, models, blending or water. A strict LESS test with depth writes means that only untouched samples still have the clear depth of 1. The sky uses EQUAL at depth 1 without depth writes. The shader, atmosphere tables, camera jitter, cloud animation and resolution stay unchanged. This can save cloud shading behind buildings. Open skies leave little work to skip.
+
+The default uses this order with clouds enabled on compatible single-sample targets. Low with clouds off and callers of the original `begin` keep the sky first. Nonstandard depth state, blending, scissoring, stencil, polygon offset, clipping and experimental brick, visibility or GPU-driven passes also keep the sky first. Use `-Dvoxel.lateSky=false` to disable the optimization or `-Dvoxel.lateSky=true` to try it even with clouds off. Both respect the compatibility checks.
+
+For paired comparisons add `-Dclouds=true` to **both** fixed replay commands and vary only `-Dvoxel.lateSky=false` versus `true` on the same client. Use fresh output paths. Compare `graphics.CLOUDS` and `late_sky_override` in `run.properties`, actual `late_sky` in the frame CSV, and warm wall percentiles. On this client both main-view terrain timers end after detail, excluding scenery, models and sky. Earlier clients measured through the start of water. Avoid comparing those terrain intervals across versions. Atmosphere timing covers the table update and actual sky draw, excluding intervening geometry and sky uniform setup.
+
+Run `java -cp "$JAR" deploy/LateSkySmoke.java` and repeat with `-Dvoxel.gl33=true` on a capped 3.3 context. This compares HDR colour and depth using the same sky uniforms for both orders, including cloud time. It covers perspective and jittered orthographic views, brick silhouettes, vertical water discard, far-depth ties, subsequent blending, restored state and eager fallback. Synchronous readbacks are for correctness only.
+
 ### Counting and checks
 
 The fixed census covers X −48…63, Y −32…127, Z −32…79 in block coordinates. Summing the octree occupancy once per loaded chunk key gives a spatial count in 1/16 units. For each of 608 model placements, substitute the window's 1,482 occupied cells for its 4,096-cell placeholder. Of 8,220,835,840 slots in 490 chunks, **3,007,365,056 are occupied**. Authored non-air overrides account for 117,247,936 and the remaining generated terrain accounts for 2,890,117,120. The authored regions in this fixture are disjoint. The 29,224 overrides include 83 distinct non-air codes. This census is independent of the packed slab benchmark.
