@@ -43,6 +43,8 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private DetailedMeshScheduler detail;
     private DistantTerrainRenderer distant;
     private RenderPipeline pipeline;
+    // The same source can run against a client predating the experimental shader.
+    private java.lang.reflect.Field opaqueChunks,opaqueQuads;
     private WorldVoxels.History.Undo undo;
     private Player player;
     private long minimumLive=Long.MAX_VALUE;
@@ -124,7 +126,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 +"segment,yaw,pitch,render_width,render_height,gpu_samples,gpu_smoothed_ms,"
                 +"shadows_last_ms,probes_last_ms,terrain_last_ms,water_last_ms,post_last_ms,"
                 +"atmosphere_samples,atmosphere_smoothed_ms,table_smoothed_ms,atmosphere_last_ms,table_last_ms,"
-                +"timing_valid");
+                +"timing_valid,opaque_detail_chunks,opaque_detail_quads");
         edits.println("action,operation,elapsed_ns,latency_ns,r,g,b,start_index,visible_index,timing_valid");
         save=dir.resolve("district.dat");
         var state=create(save);
@@ -186,6 +188,14 @@ public final class DenseCityReplay implements Main.FrameObserver {
         detail=(DetailedMeshScheduler)get("detailedMeshes");
         distant=(DistantTerrainRenderer)get("distant");
         pipeline=(RenderPipeline)get("rendering");
+        boolean requested=Boolean.getBoolean("voxel.opaqueDetail");
+        metadata.setProperty("opaque_detail_requested",""+requested);
+        try {
+            opaqueChunks=RenderPipeline.class.getField("opaqueDetailChunks");
+            opaqueQuads=RenderPipeline.class.getField("opaqueDetailQuads");
+        } catch (NoSuchFieldException previousClient) {
+            if (requested) throw previousClient;
+        }
         System.out.printf("renderer=%s vendor=%s gl=%s forced33=%b os=%s arch=%s cpus=%d java=%s max_heap=%d "
                 +"size=%dx%d %s timing_valid=%b LOW horizon=512 detail=64 AA/shadow/autoExposure/vsync=off record=%b%n",
                 glGetString(GL_RENDERER),glGetString(GL_VENDOR),glGetString(GL_VERSION),Boolean.getBoolean("voxel.gl33"),
@@ -363,7 +373,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
         awaitingRender=false;
     }
 
-    private void sample(long now,long elapsed) {
+    private void sample(long now,long elapsed) throws IllegalAccessException {
         var live=count(world,false);
         var loaded=DensityStats.loaded(world,detail);
         var far=distant.stats();
@@ -394,7 +404,8 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 +(pipeline.atmosphereGpuSamples()==0 ? ",NaN,NaN,NaN,NaN" :
                   ","+pipeline.atmosphereGpuMillis()+","+pipeline.atmosphereTableGpuMillis()
                   +","+pipeline.atmosphereGpuLast()+","+pipeline.atmosphereTableGpuLast())
-                +","+timingValid());
+                +","+timingValid()+","+(opaqueChunks==null?0:opaqueChunks.getInt(pipeline))
+                +","+(opaqueQuads==null?0:opaqueQuads.getLong(pipeline)));
         if ((cold+durations.size())%100==0) frames.flush();
     }
 
