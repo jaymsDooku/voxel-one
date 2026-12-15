@@ -1,0 +1,6 @@
+PASS same-frame lighting HDR and depth 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+256 cases, mesh and opaque detail. EXT anisotropy true
+PASS axis material HDR and depth 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+PASS same-frame lighting HDR and depth 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+256 cases, mesh and opaque detail. EXT anisotropy true
+PASS axis material HDR and depth 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
