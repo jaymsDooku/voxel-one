@@ -63,3 +63,9 @@ python3 deploy/sustained_trial.py full target/full.jsonl
 ```
 
 The deterministic fixture uses Sandbox seed 42 and 408 initial stone cells. Synthetic credentials, saves and keys live in a temporary directory. No production service is used. A nonzero exit, missing final marker or partial run fails. From the evidence checkout, run `python3 deploy/sustained/verify.py deploy/sustained/full.jsonl` for an independent count and gate check. This verifier also rejects the pilot and each failure excerpt.
+
+## Integration after the measured revision
+
+The full trial revision passed 59 focused tests. After merging upstream `da09816a`, [71be794](https://github.com/jaymsDooku/voxel-one/tree/71be794c4c52ff46ea12c7af9343fb74e4100997) passed 80 focused tests and a separate [integration pilot](integration-pilot.jsonl). The expanded Maven test selection added `BrickSessionTest,NetworkBridgeTest,BridgeJournalTest,BridgeFallTest` to the command above. The upstream bridge logic touches movement, Sandbox ticks and edits. Standard 30 and staging 31 still use 32 and 64 positions respectively. This fixture still writes the -8 save because it does not select the brick profile or create a bridge journal.
+
+That pilot measured **60 seconds** after a ten-second warm-up. Its 76,800 movements and 960 edits completed with pose p95 160 ms and scheduled edit p95/p99 64/89 ms. Catch-up took 47.1 ms. The impaired scenario reported healthy pose p95 158 ms and scheduled edit p95/p99 62/71 ms. Gateway confirmed edit p95 was 118.5 ms. The default process refused the extra login, reused a slot and verified all 408 saved cells, 66 inventories and zero drops. The two-hour result above remains specific to the earlier measured revision.
