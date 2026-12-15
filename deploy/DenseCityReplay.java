@@ -22,6 +22,11 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private static final boolean RECORD=Boolean.getBoolean("record"), PLAY=Boolean.getBoolean("interactive");
     private static final int ACTIONS=Integer.getInteger("actions",SECONDS>=120 ? 5 : 3);
     private static final double MS=1e6;
+    private final Properties metadata=new Properties();
+    private final Schedule schedule;
+    private View point;
+    private int actionIndex;
+    private ByteBuffer pixels;
     private final Main game=new Main();
     private final PrintWriter frames,edits;
     private final Path save;
@@ -43,34 +48,97 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private long minimumLive=Long.MAX_VALUE;
     private int wrong,missing,failures;
 
+    // Null schedule preserves the elapsed-time route, including interactive and F10 runs.
+    record Schedule(int frames,int actions,boolean reference) {
+        static Schedule parse(Properties options) {
+            String value=options.getProperty("frames");
+            String capture=options.getProperty("reference","false");
+            if (!capture.equals("true") && !capture.equals("false"))
+                throw new IllegalArgumentException("Expected reference=true or false");
+            if (value==null && capture.equals("false")) return null;
+            if (options.containsKey("seconds") || Boolean.parseBoolean(options.getProperty("interactive"))
+                    || Boolean.parseBoolean(options.getProperty("record")))
+                throw new IllegalArgumentException("Fixed replay conflicts with seconds, interactive or record");
+            return new Schedule(positive("frames",value),positive("actions",options.getProperty("actions","5")),
+                    Boolean.parseBoolean(capture));
+        }
+
+        private static int positive(String key,String value) {
+            if (value==null || !value.matches("[1-9][0-9]{0,6}") || Integer.parseInt(value)>1_000_000)
+                throw new IllegalArgumentException("Expected "+key+" in 1..1000000");
+            return Integer.parseInt(value);
+        }
+
+        Schedule {
+            if (actions<3 || actions%2==0 || actions*10>frames*3)
+                throw new IllegalArgumentException("Expected odd actions >=3 fitting the first 30% of frames");
+            int mask=0;
+            for (int i=0;i<frames;i++) mask|=1<<DenseDistrict.camera(i/(float)frames).segment();
+            if (mask!=ROUTE_MASK) throw new IllegalArgumentException("frames must cover every segment");
+        }
+
+        int index(int action) {
+            return (int)(3L*frames*action/(10L*actions));
+        }
+
+        boolean start(int i,int completed,boolean pending) {
+            if (completed==actions) return false;
+            if (i/(float)frames>=.34f || (pending && completed+1<actions && i>=index(completed+1))
+                    || (!pending && i>index(completed)))
+                throw new AssertionError("Missed edit deadline at frame "+i+" for action "+completed);
+            return !pending && i==index(completed);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Locale.setDefault(Locale.ROOT);
+        var schedule=Schedule.parse(System.getProperties());
         if (ACTIONS<3 || ACTIONS%2==0) throw new IllegalArgumentException("Expected an odd action count >=3");
         if (args.length!=1 || SECONDS<8) throw new IllegalArgumentException("Expected NEW_DIRECTORY and seconds >= 8");
         var dir=Files.createDirectory(Path.of(args[0]).toAbsolutePath());
         System.setProperty("user.home",Files.createDirectory(dir.resolve("home")).toString());
         try(var frames=new PrintWriter(Files.newBufferedWriter(dir.resolve("frames.csv")));
             var edits=new PrintWriter(Files.newBufferedWriter(dir.resolve("edits.csv")))) {
-            var r=new DenseCityReplay(dir,frames,edits);
-            r.game.run(r);
+            var r=new DenseCityReplay(dir,frames,edits,schedule);
+            try {
+                r.game.run(r);
+            } finally {
+                try(var out=Files.newOutputStream(dir.resolve("run.properties"))) {
+                    r.metadata.store(out,"DenseCityReplay");
+                }
+            }
             if (PLAY) return;
             if (!r.done || frames.checkError() || edits.checkError()) throw new AssertionError("Incomplete replay");
             r.report();
         }
     }
 
-    private DenseCityReplay(Path dir,PrintWriter frames,PrintWriter edits) throws Exception {
+    private DenseCityReplay(Path dir,PrintWriter frames,PrintWriter edits,Schedule schedule) throws Exception {
+        this.schedule=schedule;
         this.frames=frames;
         this.edits=edits;
         frames.println("phase,frame,elapsed_ns,wall_ns,x,y,z,active_chunks,active_cells,logical_nodes,active_windows,"
                 +"installed_quads,installed_bytes,visible_chunks,submitted_detail_quads,submitted_detail_bytes,"
                 +"draws,triangles,far_submitted,far_deferred,temp_roots,missing_area,mesh_bytes,far_cpu_charged,"
-                +"heap_used,direct_used,pending_pages,detail_upload_bytes,far_upload_bytes");
-        edits.println("action,operation,elapsed_ns,latency_ns,r,g,b");
+                +"heap_used,direct_used,pending_pages,detail_upload_bytes,far_upload_bytes,"
+                +"segment,yaw,pitch,render_width,render_height,gpu_samples,gpu_smoothed_ms,"
+                +"shadows_last_ms,probes_last_ms,terrain_last_ms,water_last_ms,post_last_ms,"
+                +"atmosphere_samples,atmosphere_smoothed_ms,table_smoothed_ms,atmosphere_last_ms,table_last_ms,"
+                +"timing_valid");
+        edits.println("action,operation,elapsed_ns,latency_ns,r,g,b,start_index,visible_index,timing_valid");
         save=dir.resolve("district.dat");
         var state=create(save);
+        metadata.setProperty("input_sha",digest(state));
+        metadata.setProperty("fixture_ns",""+(System.nanoTime()-START));
+        metadata.setProperty("seed",""+SEED);
+        metadata.setProperty("generator",""+VERSION);
+        metadata.setProperty("revision",System.getProperty("revision","unspecified"));
+        metadata.setProperty("mode",schedule==null?"seconds":reference()?"reference":"frames");
+        metadata.setProperty("timing_valid",""+timingValid());
+        metadata.setProperty(schedule==null?"seconds":"frames",""+(schedule==null?SECONDS:schedule.frames()));
+        metadata.setProperty("actions",""+ACTIONS);
         System.out.printf("revision=%s seed=%d V%d input_bytes=%d input_sha=%s fixture_ms=%.2f%n",
-                System.getProperty("revision","unspecified"),SEED,VERSION,Files.size(save),digest(state),
+                System.getProperty("revision","unspecified"),SEED,VERSION,Files.size(save),metadata.getProperty("input_sha"),
                 (System.nanoTime()-START)/MS);
         WorldVoxels.remember(state.edits,BLUE);
         expected=digest(state);
@@ -85,6 +153,14 @@ public final class DenseCityReplay implements Main.FrameObserver {
         set("gameConfig",GameConfig.sandbox());
         set("renderOnlyReplay",!PLAY);
         ((EngineEditor)get("engineEditor")).open=false;
+    }
+
+    private boolean reference() {
+        return schedule!=null && schedule.reference();
+    }
+
+    private boolean timingValid() {
+        return !reference() && !RECORD && !PLAY;
     }
 
     private Object get(String name) throws Exception {
@@ -111,19 +187,39 @@ public final class DenseCityReplay implements Main.FrameObserver {
         distant=(DistantTerrainRenderer)get("distant");
         pipeline=(RenderPipeline)get("rendering");
         System.out.printf("renderer=%s vendor=%s gl=%s forced33=%b os=%s arch=%s cpus=%d java=%s max_heap=%d "
-                +"size=%dx%d seconds=%d LOW horizon=512 detail=64 AA/shadow/autoExposure/vsync=off record=%b%n",
+                +"size=%dx%d %s timing_valid=%b LOW horizon=512 detail=64 AA/shadow/autoExposure/vsync=off record=%b%n",
                 glGetString(GL_RENDERER),glGetString(GL_VENDOR),glGetString(GL_VERSION),Boolean.getBoolean("voxel.gl33"),
                 System.getProperty("os.name"),System.getProperty("os.arch"),Runtime.getRuntime().availableProcessors(),
-                System.getProperty("java.version"),Runtime.getRuntime().maxMemory(),WIDTH,HEIGHT,SECONDS,RECORD);
+                System.getProperty("java.version"),Runtime.getRuntime().maxMemory(),WIDTH,HEIGHT,
+                schedule==null?"seconds="+SECONDS:schedule,timingValid(),RECORD);
+        for (var key:List.of("os.name","os.arch","os.version","java.version","java.vm.name"))
+            metadata.setProperty(key,System.getProperty(key));
+        metadata.setProperty("gl_renderer",glGetString(GL_RENDERER));
+        metadata.setProperty("gl_vendor",glGetString(GL_VENDOR));
+        metadata.setProperty("gl_version",glGetString(GL_VERSION));
+        metadata.setProperty("forced33",""+Boolean.getBoolean("voxel.gl33"));
+        metadata.setProperty("cpus",""+Runtime.getRuntime().availableProcessors());
+        metadata.setProperty("max_heap",""+Runtime.getRuntime().maxMemory());
+        metadata.setProperty("width",""+WIDTH);
+        metadata.setProperty("height",""+HEIGHT);
+        metadata.setProperty("record",""+RECORD);
         var effective=((GraphicsController)get("graphics")).transaction.effective();
-        for(var key:GraphicsProfile.Key.values()) System.out.print(key+"="+effective.get(key)+" ");
+        for(var key:GraphicsProfile.Key.values()) {
+            metadata.setProperty("graphics."+key,effective.get(key));
+            System.out.print(key+"="+effective.get(key)+" ");
+        }
         System.out.println();
-        if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os)
+        if (ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os) {
+            metadata.setProperty("os_visible_memory_bytes",""+os.getTotalMemorySize());
             System.out.println("os_visible_memory_bytes="+os.getTotalMemorySize());
+        }
         if (PLAY) return;
         long preload=System.nanoTime();
         world.stream(8.5f,24.5f,81);
         System.out.println(audit(world,local));
+        long fixed=count(world,true).occupied();
+        if (fixed!=3_007_365_056L) throw new AssertionError("Unexpected fixed occupancy "+fixed);
+        metadata.setProperty("fixed_occupied",""+fixed);
         System.out.println("seam_samples="+DenseDistrict.checkRoad(world)+" collision_samples="+checkRoute(world));
         // Charge explicit initial generation and real worker/GL jobs to cold time.
         var frustum=new FrustumIntersection();
@@ -133,6 +229,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
             glfwPollEvents();
             Thread.sleep(1);
         }
+        metadata.setProperty("preload_ns",""+(System.nanoTime()-preload));
         System.out.printf("preload_ms=%.2f startup_to_preload_ms=%.2f%n",
                 (System.nanoTime()-preload)/MS,(System.nanoTime()-START)/MS);
     }
@@ -152,7 +249,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
     }
 
     private void camera(float time) throws Exception {
-        var point=DenseDistrict.camera(time);
+        point=DenseDistrict.camera(time);
         player=new Player(point.position(),point.yaw(),point.pitch(),(Camera)get("camera"));
         player.toggleFlight();
         set("player",player);
@@ -169,12 +266,15 @@ public final class DenseCityReplay implements Main.FrameObserver {
             sample(now,elapsed);
         }
         if (ready && warm==0) {
+            metadata.setProperty("cold_frames",""+cold);
             warm=System.nanoTime();
+            metadata.setProperty("startup_to_warm_ns",""+(warm-START));
             if (RECORD) record();
             System.out.printf("cold_frames=%d startup_to_warm_ms=%.2f%n",cold,(warm-START)/MS);
         }
         last=warm>now ? warm : now;
-        float time=warm==0 ? 0 : (float)((last-warm)/(SECONDS*1e9));
+        int i=durations.size();
+        float time=warm==0 ? 0 : schedule!=null ? i/(float)schedule.frames() : (float)((last-warm)/(SECONDS*1e9));
         if(time>=1) {
             if(RECORD) record();
             done=true;
@@ -184,7 +284,9 @@ public final class DenseCityReplay implements Main.FrameObserver {
         if(warm==0 && now-START>420_000_000_000L) throw new AssertionError("Cold settle timeout");
         awaitingRender=true;
         camera(time);
-        if (warm!=0 && action<ACTIONS && actionStart==0 && time>=.30*action/ACTIONS && time<.34) {
+        if (warm!=0 && (schedule!=null ? schedule.start(i,action,actionStart!=0)
+                : action<ACTIONS && actionStart==0 && time>=.30*action/ACTIONS && time<.34)) {
+            actionIndex=i;
             actionStart=System.nanoTime();
             if(action%2==0) {
                 undo=local.edits.applyBatch(BrickEdits.Frame.delta(VERSION,local.edits.revision(),List.of(BLUE)),
@@ -198,6 +300,18 @@ public final class DenseCityReplay implements Main.FrameObserver {
             if(hit==null || hit.x()!=6 || hit.y()!=28 || hit.z()!=17 || hit.normalZ()!=1
                     || Math.abs(hit.distance()-3.5f)>.001f) wrong++;
         }
+    }
+
+    // afterFrame sees the completed back buffer before window.swapBuffers().
+    private void capture(int index) throws IOException {
+        if (pixels==null) pixels=ByteBuffer.allocateDirect(Math.multiplyExact(Math.multiplyExact(WIDTH,HEIGHT),4));
+        glReadBuffer(GL_BACK);
+        glReadPixels(0,0,WIDTH,HEIGHT,GL_RGBA,GL_UNSIGNED_BYTE,pixels);
+        var image=new java.awt.image.BufferedImage(WIDTH,HEIGHT,java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int y=0;y<HEIGHT;y++) for (int x=0;x<WIDTH;x++)
+            image.setRGB(x,HEIGHT-1-y,pixels.getInt(4*(y*WIDTH+x))>>>8);
+        var file=save.resolveSibling("reference-"+point.segment()+"-"+index+".png");
+        if (!javax.imageio.ImageIO.write(image,"png",file.toFile())) throw new IOException("Missing PNG writer");
     }
 
     private int red,green,blue;
@@ -222,7 +336,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
                     && red>blue+20 && red>green+20;
             if (cold%30==0) System.out.printf("settle=%d cameraStep=%d rgb=%d,%d,%d near=%b%n",
                     cold,far.cameraStep(),red,green,blue,nearReady());
-        } else if (actionStart!=0 && System.nanoTime()-warm<.34*SECONDS*1e9) {
+        } else if (actionStart!=0 && (schedule!=null ? point.segment()==0 : System.nanoTime()-warm<.34*SECONDS*1e9)) {
             readPanel();
             boolean add=action%2==0;
             if (Boolean.getBoolean("traceRGB")) System.out.printf("edit=%d pixel=%d,%d,%d xyz=%s dirty=%b coarse=%b%n",action,red,green,blue,player.position(),chunk.dirty(),chunk.coarseMesh());
@@ -230,11 +344,17 @@ public final class DenseCityReplay implements Main.FrameObserver {
                     && (add ? blue>red+20 && blue>green+20 : red>blue+20 && red>green+20)) {
                 long now=System.nanoTime();
                 visibility.add(now-actionStart);
-                edits.println(action+","+(add?"blue":"undo")+","+(now-warm)+","+(now-actionStart)+","+red+","+green+","+blue);
+                edits.println(action+","+(add?"blue":"undo")+","+(now-warm)+","+(now-actionStart)+","+red+","+green+","+blue
+                        +","+actionIndex+","+durations.size()+","+timingValid());
                 if (world.regionValue(PANEL)!=WorldVoxels.encode(add ? BLUE : PANEL)) wrong++;
                 action++;
                 actionStart=0;
             }
+        }
+        if (reference() && warm!=0) {
+            int next=durations.size()+1;
+            if (next==schedule.frames() || DenseDistrict.camera(next/(float)schedule.frames()).segment()!=point.segment())
+                capture(next-1);
         }
         draws=Mesh.drawCalls();
         triangles=Mesh.triangles();
@@ -266,7 +386,15 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 +","+live.windows()+","+loaded.quads()+","+loaded.bytes()+","+pipeline.visibleChunks+","
                 +pipeline.submittedDetailQuads+","+pipeline.submittedDetailBytes+","+draws+","+triangles
                 +","+far.submitted()+","+far.deferred()+","+s.provisional()+","+s.missingArea()+","+meshes+","
-                +terrain+","+heap+","+direct+","+detail.pendingPages()+","+detailUpload+","+far.uploadBytes());
+                +terrain+","+heap+","+direct+","+detail.pendingPages()+","+detailUpload+","+far.uploadBytes()
+                +","+point.segment()+","+point.yaw()+","+point.pitch()+","+pipeline.actualWidth()+","+pipeline.actualHeight()
+                +","+pipeline.gpuSamples()+","+(pipeline.gpuSamples()==0?Float.NaN:pipeline.gpuMillis())
+                +","+pipeline.shadowsGpuMillis()+","+pipeline.probesGpuMillis()+","+pipeline.terrainGpuMillis()
+                +","+pipeline.waterGpuMillis()+","+pipeline.postGpuMillis()+","+pipeline.atmosphereGpuSamples()
+                +(pipeline.atmosphereGpuSamples()==0 ? ",NaN,NaN,NaN,NaN" :
+                  ","+pipeline.atmosphereGpuMillis()+","+pipeline.atmosphereTableGpuMillis()
+                  +","+pipeline.atmosphereGpuLast()+","+pipeline.atmosphereTableGpuLast())
+                +","+timingValid());
         if ((cold+durations.size())%100==0) frames.flush();
     }
 
@@ -286,17 +414,18 @@ public final class DenseCityReplay implements Main.FrameObserver {
         Collections.sort(visibility);
         var loaded=new SurvivalWorld(save,0);
         boolean reload=BLUE.equals(loaded.edits.get(PANEL.key())) && expected.equals(digest(local)) && expected.equals(digest(loaded));
-        System.out.printf("warm_frames=%d p50_ms=%.3f p95_ms=%.3f p99_ms=%.3f edits=%d edit_p95_ms=%.3f "
+        System.out.printf("timing_valid=%b warm_frames=%d p50_ms=%.3f p95_ms=%.3f p99_ms=%.3f edits=%d edit_p95_ms=%.3f "
                 +"minimum_active_cells=%d route_mask=%x wrong_hits=%d missing_frames=%d failed_frames=%d reload=%b save_sha=%s%n",
-                durations.size(),p(durations,50),p(durations,95),p(durations,99),action,p(visibility,95),minimumLive,
+                timingValid(),durations.size(),p(durations,50),p(durations,95),p(durations,99),action,p(visibility,95),minimumLive,
                 coveredPhases,wrong,missing,failures,reload,digest(loaded));
         System.out.printf("peak_heap=%d peak_buffer_pools=%d sampled_mesh_bricks=%d peak_charged_far_cpu=%d "
                 +"peak_mesh_buffers=%d sampled_render_targets=%d timing_targets_met=%b "
                 +"memory_scope=partial qualification=UNVERIFIED%n",peakHeap,peakDirect,peakMesh,peakTerrain,
-                Mesh.peakResidentBytes(),peakTargets,action==ACTIONS && p(durations,95)<=16.7
+                Mesh.peakResidentBytes(),peakTargets,timingValid() && action==ACTIONS && p(durations,95)<=16.7
                         && p(durations,99)<33.3 && p(visibility,95)<100);
         printLinuxField("/proc/cpuinfo","model name");
         printLinuxField("/proc/self/status","VmHWM");
+        if (schedule!=null && durations.size()!=schedule.frames()) throw new AssertionError("Wrong frame count");
         if (!reload || action!=ACTIONS || wrong+missing+failures!=0 || minimumLive<=2_000_000_000L
                 || coveredPhases!=ROUTE_MASK) throw new AssertionError("Incomplete functional coverage");
     }
