@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T13:19:24+00:00",
+  "updatedAt": "2026-12-15T13:27:21+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7669,6 +7669,21 @@
       "status": "in_progress",
       "note": "77 tests and the pilot passed on 725daae. Full isolated comparison started. Same 64 desktop observers before and after adding 64 distant players. Each observer must stay below 10% movement byte growth for the two-hour trial.",
       "updatedAt": "2026-12-15T13:14:20+00:00"
+    },
+    {
+      "id": "perf-01",
+      "title": "PERF-01 \u00b7 Publish the timing baseline and a reproducible comparison runner",
+      "description": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story #346",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/346"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
+      "updatedAt": "2026-12-15T13:27:21+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
