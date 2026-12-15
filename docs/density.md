@@ -85,3 +85,38 @@ mvn -DskipTests package
 javac -cp target/voxel-one-1.0-SNAPSHOT-client.jar -d target/model-smoke deploy/ModelPagesSmoke.java
 java -cp target/model-smoke:target/voxel-one-1.0-SNAPSHOT-client.jar dev.jayms.ModelPagesSmoke
 ```
+
+## Engine brick storage
+
+`BrickVolume` stores raw 32-bit values, including zero for air and all LED tint bits. A bulk build visits each source position once. Each leaf chooses uniform, sorted sparse, palette (1, 2, 4 or 8 bits per index) or direct storage by estimated size, counting the local dictionary or sparse offsets. Beyond 256 distinct values, sparse or direct storage retains every bit. An immutable edit copies the directory root, one group of at most 64 references and the changed leaf. Bounds are checked before offsets are calculated.
+
+Run from a clean checkout. The full experiment needs room for the 4 GiB test heap plus Maven and system overhead.
+
+```sh
+mvn -pl voxel-core -Dtest=BrickVolumeTest test
+mvn -pl voxel-core -Dtest=BrickBenchmark#layouts test
+mvn -pl voxel-core -Dtest=BrickBenchmark#full -DargLine=-Xmx4g test
+```
+
+### Layout choice
+
+`voxel-core/target/brick-layouts.csv` compares one 16³ block across the persistent octree (SVO), eight 8³ leaves and one 16³ leaf. Each row reports the median of five runs after three warm-ups. Each run measures 65,536 seeded random reads and a separate sequence of 128 copy-on-write edits. Read and full post-edit hashes must match. Edit allocations are thread-allocated bytes, or -1 when unavailable. The terrain case uses the first partial V6 surface block along positive X from the origin. Input generation and initial packing are outside the measurements.
+
+One Linux OpenJDK 21 development run with seed 748291 gave these results. Each triple follows the order SVO / 8³ / 16³. Timings are workload observations and can vary across JVM runs.
+
+| Input | Estimated bytes | Reads (µs) | Edits (µs) |
+| --- | --- | --- | --- |
+| Uniform stone | 48 / 232 / 96 | 212 / 506 / 492 | 180 / 2269 / 11503 |
+| Sparse stone | 6648 / 824 / 376 | 864 / 1618 / 1978 | 30 / 461 / 4545 |
+| Checker | 91296 / 1128 / 656 | 1087 / 458 / 437 | 22 / 379 / 2990 |
+| 15 materials | 140448 / 3112 / 2248 | 733 / 429 / 437 | 126 / 2409 / 2873 |
+| Random LED tints | 140448 / 16744 / 16496 | 726 / 321 / 338 | 18 / 340 / 2516 |
+| V6 surface | 984 / 680 / 656 | 691 / 1015 / 498 | 28 / 367 / 3963 |
+
+The 16³ layout used less memory than 8³ in every case and read checker and mixed terrain quickly. Sparse reads and edits favored the octree. Checker edits allocated 43,008 / 794,704 / 3,571,504 bytes respectively. The game therefore keeps the authoritative octree for edits, picking, collision and snapshots. Live chunk and mesh snapshot fine-cell reads lazily pack **only edited fractional blocks** into 16³ leaves. An edit invalidates that block. A first read pays the conversion cost and repeated reads reuse it. Snapshots copy cache references and can build missing leaves from captured trees, including loaded neighbors. Untouched generated terrain stays on its existing path.
+
+These standalone size estimates assume compressed references, 16-byte array headers and 8-byte alignment. SVO counts charge 24 bytes per logical node and 48 per child array, ignoring sharing. Brick estimates include directory and leaf objects. A packed game block adds storage alongside its tree, plus cache references and tracking bits. The table does not estimate total game heap or frame time.
+
+### Full fixture verification
+
+`voxel-core/target/brick-full.csv` records the revision, JVM, heap, seed, edge, counts, storage, timings and histogram. The default uses the game's 16³ edge. Add `-Dbrick.edge=8` to compare the alternative. The test keeps all 128 production volumes resident through verification. For every slab it maps the independent packed oracle's index to X + 256Y + 65,536Z. It then visits slabs in reverse order, comparing every engine read to the oracle and checking the historical histogram. Required totals are 2,147,483,648 slots, 2,013,265,920 occupied and 1,073,741,824 bytes of packed index payload. Palette tables, array headers and the directory are reported separately as estimated metadata. This workload exercises engine storage without creating a live world or renderer.

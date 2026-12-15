@@ -77,7 +77,7 @@ class DensityBenchmark {
         Files.writeString(Path.of("voxel-core/target/density-packed.csv"), csv);
     }
 
-    private static String metadata() throws Exception {
+    static String metadata() throws Exception {
         var git = new ProcessBuilder("git", "rev-parse", "HEAD").start();
         String revision = new String(git.getInputStream().readAllBytes()).strip();
         if (git.waitFor() != 0 || !revision.matches("[0-9a-f]{40,64}"))
