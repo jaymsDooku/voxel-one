@@ -121,29 +121,71 @@ public final class TransportField {
         return result;
     }
 
-    static float[][] mipmaps(int width,int height,int length,float[] base) {
-        var levels=new java.util.ArrayList<float[]>();levels.add(base);
-        int w=width,h=height,l=length;float[] previous=base;
-        while(w>1||h>1||l>1){
-            int nw=Math.max(1,w/2),nh=Math.max(1,h/2),nl=Math.max(1,l/2);
-            float[] next=new float[nw*nh*nl*4];
-            // Linear filtering at destination texel centers, including odd dimensions.
-            for(int z=0;z<nl;z++)for(int y=0;y<nh;y++)for(int x=0;x<nw;x++){
-                if((x&31)==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-                float sx=(x+.5f)*w/nw-.5f,sy=(y+.5f)*h/nh-.5f,sz=(z+.5f)*l/nl-.5f;
-                int ix=(int)Math.floor(sx),iy=(int)Math.floor(sy),iz=(int)Math.floor(sz);
-                float fx=sx-ix,fy=sy-iy,fz=sz-iz;
-                for(int dz=0;dz<2;dz++)for(int dy=0;dy<2;dy++)for(int dx=0;dx<2;dx++){
-                    float weight=(dx==0?1-fx:fx)*(dy==0?1-fy:fy)*(dz==0?1-fz:fz);
-                    int source=(Math.min(l-1,iz+dz)*h*w+Math.min(h-1,iy+dy)*w+Math.min(w-1,ix+dx))*4;
-                    int target=(z*nh*nw+y*nw+x)*4;
-                    for(int c=0;c<4;c++)next[target+c]+=previous[source+c]*weight;
-                }
-            }
-            levels.add(next);previous=next;w=nw;h=nh;l=nl;
+    static float[][] mipmaps(int width, int height, int length, float[] base) {
+        var levels = new java.util.ArrayList<float[]>();
+        levels.add(base);
+        float[] source = base;
+        while (width > 1 || height > 1 || length > 1) {
+            int nextWidth = Math.max(1, width / 2);
+            int nextHeight = Math.max(1, height / 2);
+            int nextLength = Math.max(1, length / 2);
+            source = downsample(source, width, height, length, nextWidth, nextHeight, nextLength);
+            levels.add(source);
+            width = nextWidth;
+            height = nextHeight;
+            length = nextLength;
         }
         return levels.toArray(float[][]::new);
     }
+
+    private static float[] downsample(
+            float[] source, int width, int height, int length,
+            int nextWidth, int nextHeight, int nextLength) {
+        float[] target = new float[nextWidth * nextHeight * nextLength * 4];
+        int offset = 0;
+        for (int z = 0; z < nextLength; z++) {
+            float sourceZ = texelCenter(z, length, nextLength);
+            for (int y = 0; y < nextHeight; y++) {
+                float sourceY = texelCenter(y, height, nextHeight);
+                for (int x = 0; x < nextWidth; x++) {
+                    if ((x & 31) == 0 && Thread.currentThread().isInterrupted())
+                        throw new java.util.concurrent.CancellationException();
+                    float sourceX = texelCenter(x, width, nextWidth);
+                    filterTexel(source, width, height, length, sourceX, sourceY, sourceZ, target, offset);
+                    offset += 4;
+                }
+            }
+        }
+        return target;
+    }
+
+    // Map destination centers into source coordinates even when the source size is odd.
+    private static float texelCenter(int index, int sourceSize, int targetSize) {
+        return (index + .5f) * sourceSize / targetSize - .5f;
+    }
+
+    private static void filterTexel(
+            float[] source, int width, int height, int length,
+            float x, float y, float z, float[] target, int offset) {
+        int x0 = (int) Math.floor(x), y0 = (int) Math.floor(y), z0 = (int) Math.floor(z);
+        float fx = x - x0, fy = y - y0, fz = z - z0;
+        for (int dz = 0; dz < 2; dz++) {
+            int slice = Math.min(length - 1, z0 + dz) * height * width;
+            float wz = dz == 0 ? 1 - fz : fz;
+            for (int dy = 0; dy < 2; dy++) {
+                int row = slice + Math.min(height - 1, y0 + dy) * width;
+                float wy = dy == 0 ? 1 - fy : fy;
+                for (int dx = 0; dx < 2; dx++) {
+                    int sample = (row + Math.min(width - 1, x0 + dx)) * 4;
+                    float wx = dx == 0 ? 1 - fx : fx;
+                    float weight = wx * wy * wz;
+                    for (int channel = 0; channel < 4; channel++)
+                        target[offset + channel] += source[sample + channel] * weight;
+                }
+            }
+        }
+    }
+
     private int index(int x,int y,int z){return x+width*(y+height*z);}
     private float[] distances(boolean[] solid,boolean target){
         int n=solid.length;float[] d=new float[n];Arrays.fill(d,Math.max(width,Math.max(height,length)));
