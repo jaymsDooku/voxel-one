@@ -21,9 +21,11 @@ plt.rcParams.update({"font.family": "DejaVu Sans", "text.color": ink,
 fig, charts = plt.subplots(3, 2, figsize=(13, 12))
 fig.subplots_adjust(left=.09, right=.97, top=.832, bottom=.09, wspace=.25, hspace=.8)
 fig.text(.06, .958, "Physics scaling", weight="bold", fontsize=24)
-fig.text(.06, .924, f"Seed {headless['seed']}   /   {headless['samples']} measured ticks per point   /   "
-         f"{headless['processors']} logical CPUs   /   {compute['renderer'].split(' (')[0]} software OpenGL",
-         fontsize=12)
+fig.text(.06, .933, f"Seed {headless['seed']}   /   {headless['samples']} measured ticks per point   /   "
+         f"{headless['processors']} logical CPUs", fontsize=12)
+# The native report appends the OpenGL version after the renderer name.
+renderer = compute["renderer"].partition(" / ")[0]
+fig.text(.06, .911, f"OpenGL renderer  •  {renderer}", fontsize=11)
 fig.text(.06, .025, f"Revision {headless['revision'][:12]}   •   Independent worlds join every tick. "
          "Compute includes upload and blocking readback.", fontsize=10)
 
