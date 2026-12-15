@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T06:00:47+00:00",
+  "updatedAt": "2026-12-15T06:13:34+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6619,11 +6619,16 @@
           "kind": "image",
           "label": "phy014 rig.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy014-rig.png"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/295"
         }
       ],
-      "status": "in_progress",
-      "note": "At 9359ae8 Linux X11 loaded trailer and powered lift passed including release and reset. All 45 F10 frames decoded.",
-      "updatedAt": "2026-12-15T06:00:47+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #295 merged at a933b77. 526 tests and 4000 randomized checks of motor budgets passed.",
+      "updatedAt": "2026-12-15T06:13:34+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
