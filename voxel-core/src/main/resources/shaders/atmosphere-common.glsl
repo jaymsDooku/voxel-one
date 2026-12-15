@@ -22,6 +22,13 @@ vec3 atmosphereExtinction(vec3 density){return uRayleigh*density.x+uMieExtinctio
 vec2 atmospherePath(vec3 p,vec3 d,float distance){if(length(p)<uPlanetRadius-.001)return vec2(1.,0.);vec2 shell=atmosphereSphere(p,d,uPlanetRadius+uAtmosphereHeight);
     float a=max(0.,shell.x),b=min(distance,shell.y);vec2 ground=atmosphereSphere(p,d,uPlanetRadius);
     if(ground.y>0.&&ground.x>=-.001)b=min(b,max(0.,ground.x));return vec2(a,b);}
+// The sky march can skip individual samples, so implicit derivatives are unsafe.
+// Both atmosphere tables are linear filtered and have only level zero.
+#ifdef SKIP_EMPTY_CLOUDS
+#define ATM_TABLE(table,uv) textureLod(table,uv,0.)
+#else
+#define ATM_TABLE(table,uv) texture(table,uv)
+#endif
 vec3 atmosphereSunlight(vec3 p,vec3 sun){if(length(p)<uPlanetRadius-.001)return vec3(0);vec2 ground=atmosphereSphere(p,sun,uPlanetRadius);
     if(ground.y>0.&&ground.x>=-.001)return vec3(0);if(uAtmosphereEnabled==0)return vec3(1);float r=length(p);
     // Blend over the top min(1 km, 2% of shell height) to remove LUT entry seams.
@@ -44,13 +51,13 @@ vec3 atmosphereSunlight(vec3 p,vec3 sun){if(length(p)<uPlanetRadius-.001)return 
     float h=clamp((r-uPlanetRadius)/uAtmosphereHeight,0.,1.);float mu=dot(p/r,sun);
     float mapped=sign(mu)*sqrt(abs(mu));
     vec2 uv=vec2(((mapped*.5+.5)*(uAtmosphereLutSize.x-1.)+.5)/uAtmosphereLutSize.x,(sqrt(h)*(uAtmosphereLutSize.y-1.)+.5)/uAtmosphereLutSize.z);
-    return mix(texture(uTransmittance,uv).rgb,shellT,shellBlend);}
+    return mix(ATM_TABLE(uTransmittance,uv).rgb,shellT,shellBlend);}
 vec3 atmosphereMultiple(vec3 p,vec3 sun){
     if(uMultipleScatteringEnabled==0||uAtmosphereEnabled==0)return vec3(0);
     float r=length(p),size=uAtmosphereLutSize.z-uAtmosphereLutSize.y;
     if(r>=uPlanetRadius+uAtmosphereHeight)return vec3(0);
     float mu=clamp(dot(p/r,sun)*.5+.5,0.,1.),h=sqrt(clamp((r-uPlanetRadius)/uAtmosphereHeight,0.,1.));
-    return texture(uTransmittance,vec2((mu*(size-1.)+.5)/uAtmosphereLutSize.x,(uAtmosphereLutSize.y+h*(size-1.)+.5)/uAtmosphereLutSize.z)).rgb;
+    return ATM_TABLE(uTransmittance,vec2((mu*(size-1.)+.5)/uAtmosphereLutSize.x,(uAtmosphereLutSize.y+h*(size-1.)+.5)/uAtmosphereLutSize.z)).rgb;
 }
 void atmosphereIntegrate(vec3 p,vec3 d,vec3 sun,float distance,int count,out vec3 transmittance,out vec3 light){
     transmittance=vec3(1);light=vec3(0);if(uAtmosphereEnabled==0)return;
