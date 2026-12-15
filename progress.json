@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T06:58:40+00:00",
+  "updatedAt": "2026-12-15T06:58:43+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6749,6 +6749,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #298 merged at 6cc6b9a. 541 tests passed including timber failure and sealed freeze and thaw.",
       "updatedAt": "2026-12-15T06:58:40+00:00"
+    },
+    {
+      "id": "phy-017",
+      "title": "PHY-017 \u00b7 Route rainfall through drainage and erodible soil",
+      "description": "Planning and testing in isolated feature worktree after PR #298 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 202",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/202"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #298 merged.",
+      "updatedAt": "2026-12-15T06:58:43+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
