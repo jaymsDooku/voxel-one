@@ -80,3 +80,5 @@ Scree is loose rock that collects below a rock face. The footslope is a **candid
 The lab only reads terrain. It adds no cliff or scree generation to the game.
 
 **Next lesson.** We will combine elevation and climate to examine where the alpine snowline should begin.
+
+[Continue to Lesson 05 · Climate and the snowline](05-climate-snowline.md)
