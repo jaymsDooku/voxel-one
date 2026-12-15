@@ -126,6 +126,20 @@ public final class Destruction {
         }
         return count;
     }
+    /** Gravity and optional point forces in newtons, applied at cell centres. No world edits. */
+    public StructuralLoads.Report analyzeLoads(Map<VoxelStructures.Cell, Vector3f> forces) {
+        return StructuralLoads.analyze(placed, anchors, index::known, physics.gravity, forces);
+    }
+
+    public record Fracture(StructuralLoads.Report report, int detached) {}
+
+    /** One failure at a time. Recompute the load path before breaking anything else. */
+    public Fracture fracture(Map<VoxelStructures.Cell, Vector3f> forces) {
+        var report = analyzeLoads(forces);
+        int detached = report.failure().map(demand -> destroy(demand.cell())).orElse(0);
+        return new Fracture(report, detached);
+    }
+
     /** Uniform applied load per cell, with a nominal one-square-metre support area. */
     public int stressFracture(float loadPerCellN) {
         var loads = VoxelStructures.stress(structure, anchors::contains, loadPerCellN);

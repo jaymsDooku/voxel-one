@@ -93,6 +93,14 @@ public final class PhysicsLab {
                 if(body==scene.vehicle){r=.2f;g=.7f;b=.3f;}
                 shader.setVector3("uColor",r,g,b);shader.setMatrix4("uModel",new Matrix4f().translation(body.position).rotate(body.rotation).scale(body.halfSize.x*2,body.halfSize.y*2,body.halfSize.z*2).translate(-.5f,-.5f,-.5f));cube.render();
             }
+            if (scene.lastFailure != null) {
+                // Keep the failed location visible while falling debris passes in front.
+                glDisable(GL_DEPTH_TEST);
+                var center = scene.lastFailure.cell().center();
+                for (int axis = 0; axis < 3; axis++)
+                    box(shader, cube, center, new Vector3f(.08f).setComponent(axis, .65f), 1, .06f, .04f);
+                glEnable(GL_DEPTH_TEST);
+            }
             box(shader,cube,new Vector3f(scene.character.position).add(0,.9f,0),new Vector3f(.3f,.9f,.3f),.3f,.65f,1);
             for(int i=0;i<4;i++)box(shader,cube,new Vector3f(scene.vehicle.position).add(i%2==0?-1:1,-.4f,i<2?-1.3f:1.3f),new Vector3f(.18f,.4f,.4f),.08f,.08f,.09f);
             if(scene.scene==2)for(var joint:scene.physics.joints) {
@@ -124,6 +132,15 @@ public final class PhysicsLab {
         ui.text("VOXEL ONE / PHYSICS LAB",18,15,2);
         ui.text("1 Collapse   2 Joints   3 Water / fire   4 Cloth / SPH   5 Vehicle",18,43,1.4f);
         ui.text("D Cut support  X Blast  F Fracture  R Reset  SPACE Pause  F10 Record",18,67,1.2f);
+        if (scene.lastFailure != null) {
+            var failure = scene.lastFailure;
+            var c = failure.cell();
+            ui.rectangle(0, 105, width, 32, .55f, .055f, .04f, .96f);
+            ui.text(String.format(java.util.Locale.ROOT,
+                    "%s at X %d  Y %d  Z %d     %.2f MPa / %.2f MPa     R Reset",
+                    failure.mode(), c.x(), c.y(), c.z(), failure.stressPa() / 1e6, failure.limitPa() / 1e6),
+                    18, 114, 1.3f);
+        }
         ui.rectangle(0,height-67,width,67,.04f,.06f,.09f,.95f);
         ui.text("Arrows: drive / orbit   IJKL: walk   U: jump   B: break joints   W: wind   P: PBD / XPBD   G: GPU",18,height-55,1.1f);
         ui.text("Scene "+scene.scene+"   Debris "+scene.detached+"   "+(scene.paused?"PAUSED":"RUNNING")+"   "+(scene.xpbd?"XPBD":"PBD")+"   "+(gpuActive?"GPU compute":gpuRequested?"CPU fallback":"CPU")+"   Triggers "+scene.character.overlaps().size(),18,height-28,1.2f);ui.end();

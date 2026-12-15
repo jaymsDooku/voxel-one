@@ -46,7 +46,15 @@ public final class PhysicsScene implements AutoCloseable {
     }
     public void destroySupport(){detached+=destruction.destroy(new VoxelStructures.Cell(7,1,7));}
     public void explode(){detached+=destruction.explosion(new Vector3f(7,3,7),1.8f,8);}
-    public void fracture(){detached+=destruction.stressFracture(1,4);}
+    public StructuralLoads.Demand lastFailure;
+
+    public void fracture() {
+        var top = new VoxelStructures.Cell(7, 4, 7);
+        if (!destruction.cells().contains(top)) return;
+        var result = destruction.fracture(Map.of(top, new Vector3f(0, -32_000_000, 0)));
+        lastFailure = result.report().failure().orElse(null);
+        detached += result.detached();
+    }
     public void step(float dt,float drive,Vector3f walking,boolean jump) {
         if(paused)return;dt=Math.min(dt,1f/30);time+=dt;
         platform.velocity.set(0,(float)Math.cos(time)*.8f,0);

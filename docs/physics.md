@@ -2,7 +2,7 @@
 
 Launch the native playground with `java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-lab` after `mvn package`. The lab uses synthetic scenes. It does not open a network connection, load an account, or edit a city or sandbox save. Escape closes it. F10 records the framebuffer through the game's recorder.
 
-Use 1–5 to switch scenes. D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F fractures overloaded cells. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles wind. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
+Use 1–5 to switch scenes. D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles wind. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
 
 The engine package `dev.jayms.physics` exposes the following systems. Units are blocks/metres, seconds, kilograms and newtons. Simulations use bounded steps; the playground advances at 120 Hz.
 
@@ -26,7 +26,7 @@ The engine package `dev.jayms.physics` exposes the following systems. Units are 
 | PBD; XPBD; soft bodies; cloth | `Deformable`: particle distance constraints, compliance/lambda XPBD, tetrahedral soft body and cloth structural/shear/bending links with pinned top row |
 | particle fluids; SPH | `ParticleFluid`: compact density kernel, symmetric pressure and viscosity forces, substeps and floor response |
 | shallow water | `ShallowWater`: conservative Rusanov height/momentum flux, gravity waves, bed gradients and closed basin walls |
-| stress; cracks; collapse | `VoxelStructures.stress` propagates weight along connected shortest paths to anchors, preferring downward bonds; strength failures remove cells, then connectivity drives collapse |
+| stress; cracks; collapse | `Destruction.analyzeLoads` evaluates compression, tension, shear and bending. `fracture` breaks the most overloaded member and checks connectivity |
 | erosion/landslides | `FluidGrid.erode` transports water/sediment, deposits soil and relaxes slopes above a talus angle; scene 3 shows the evolving height field |
 | fire; smoke/gas; heat; pressure | `FluidGrid`: ignition threshold/fuel consumption, heat production/diffusion/cooling, smoke diffusion and upward transport, ideal-gas pressure from gas density/heat |
 | drag/lift | `VehicleForces.dragLift` uses relative air velocity and dynamic pressure, with lift perpendicular to airflow |
@@ -123,7 +123,7 @@ material.stone.density=2450 kg/m3
 material.stone.strength=90000000 Pa
 ```
 
-Existing materials inherit omitted fields. New lowercase names require all six fields. Density accepts 0.001–100000 kg/m3, strength 1–10¹² Pa, and specificHeat 1–100000 J/(kg*K). Include the unit exactly as in the file, separated by whitespace. Friction, restitution and moisture are dimensionless in [0, 1]. All fields must be finite. Duplicate keys within one file, unknown fields, unknown references and invalid base IDs fail loading.
+Existing materials inherit omitted fields. New lowercase names require all six base fields. Density accepts 0.001–100000 kg/m3, strength 1–10¹² Pa, and specificHeat 1–100000 J/(kg*K). Include the unit exactly as in the file, separated by whitespace. Friction, restitution and moisture are dimensionless in [0, 1]. All fields must be finite. Duplicate keys within one file, unknown fields, unknown references and invalid base IDs fail loading.
 
 | Base ID or fallback | Material | kg/m³ | Friction | Restitution | Strength (MPa) | J/(kg·K) | Moisture |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -134,7 +134,7 @@ Existing materials inherit omitted fields. New lowercase names require all six f
 
 Use `fallback=timber` to change the fallback. Bind a registered model with `model.<fingerprint>=timber`, substituting the lowercase 64-digit SHA-256 from `ModelDefinition.fingerprint()`. It includes name and voxel data, so renaming or editing requires a new binding. Missing definitions, air and water cannot be placed. The configuration is external to saves. Supply the same registry on each runtime.
 
-Resolution happens at placement. Static bodies and debris use the assigned contact coefficients. Detached mass is density times occupied cubic metres, independent of collision clearance. A model occupies its octree fill fraction, with one conservative box for collision. A piece inherits `Blocks.material` and occupies 1/8 per subdivision level. Destruction owns one placement per cell and places pieces at the minimum corner. Connectivity stays cell-based. The optional single-argument `stressFracture` tests the existing lattice under a uniform load in newtons per cell with nominal 1 m² support area. The lab retains its explicit two-argument threshold. Heat and moisture are metadata for future consumers.
+Resolution happens at placement. Static bodies and debris use the assigned contact coefficients. Detached mass is density times occupied cubic metres, independent of collision clearance. A model occupies its octree fill fraction, with one conservative box for collision. A piece inherits `Blocks.material` and occupies 1/8 per subdivision level. Destruction owns one placement per cell and places pieces at the minimum corner. Connectivity stays cell-based. The optional single-argument `stressFracture` tests the existing lattice under a uniform load in newtons per cell with nominal 1 m² support area. The legacy two-argument threshold is also available. The lab uses the physical load analysis below. Heat and moisture are metadata for future consumers.
 
 Reproduce the swap and cost comparison with `mvn -pl voxel-physics -am -Dtest=PhysicalMaterialsTest,MaterialBenchmark -Dsurefire.failIfNoSpecifiedTests=false test`. The same 1 m³ plank starts sliding at 6 m/s for 20 ticks at 120 Hz. The 600 kg timber specimen should retain more speed than 2600 kg stone. Under 50 MPa timber should fail and stone should hold. The optional benchmark compares wood, stone and a fingerprint-bound half-filled 8³ model over 21 batches of 1000 lookups after 10 warmup batches. Medians measure resolution only. They exclude world edits, integration and rendering. Model bindings add serialization and hashing at placement.
 
@@ -209,3 +209,28 @@ var report = scene.lastScan();
 - The budget counts cells dequeued by connectivity searches. A complete component can publish while another is still pending. Final label updates, compound creation, edits, checking ready chunks and the separate stress and blast calculations are outside that budget. A change in one large connected structure can still require visiting all of it. This in-memory index does not subscribe to world edits or persist structure state.
 
 Run `mvn -pl voxel-physics -am -Dtest=StructuralIndexTest,PhysicsTest,VoxelCompoundTest -Dsurefire.failIfNoSpecifiedTests=false test`. Seed 193 starts with eight 12-cell spans. Across 240 cuts, repairs and foundation changes the incremental result matched an independent flood from foundations at every edit. Excluding the initial build, the index visited 995 cells versus 14,784 input cells for full scans, with 68 detached cells and zero budget overruns. These are traversal counts, not wall-clock timings. A four-visit budget test used three overruns across an interrupted search, repair and renewed cut. The five-cell span detached only after its final visit.
+
+
+## Structural loads and local failure (PHY-009)
+
+In a fresh lab scene 1, press F. The demonstration applies 32 MN downward at (7, 4, 7) on top of the existing weight. The red cross marks the broken plank at (7, 2, 7). The banner reports compression of 33.12 MPa against a 30 MPa limit. The remaining 27 unsupported cells fall together. The independent stone tower stays standing. Press R to clear the marker and rebuild the scene.
+
+`Destruction.analyzeLoads(Map<Cell, Vector3f>)` adds each registered cell’s mass times world gravity to any supplied force in newtons at its centre. It returns per-mode stresses, support forces and deferred cells without editing the world. The optional material keys `compression`, `tension`, `shear` and `bending` each accept 1–10¹² Pa and inherit the material’s `strength` unless specified. For example, `material.timber.shear=4000000 Pa` changes only timber’s shear limit.
+
+`Destruction.fracture(forces)` runs the analysis and removes at most one non-foundation cell whose stress exceeds its limit. The highest stress-to-limit ratio wins, with ties resolved by X, Y, Z and mode order. The connectivity index then detaches unsupported components under its normal budget. Run a new analysis for any further failures. Missing structural readiness anywhere along a component or its face boundary defers that whole component. Components without foundations are also deferred to connectivity handling.
+
+### Model and limits
+
+- For one or more than two foundations, a deterministic shortest-path tree or forest carries forces and moments toward the supports. Each transfer adds the lever-arm cross force. A cantilever member is checked at its support-side node.
+- With exactly two foundations, a shortest path between them forms a simply supported span. Branch loads feed that path. The solver balances transverse moments, splits axial reaction equally and checks both sides of each interior node. A central point load P over length L gives peak moment PL/4, compared with PL at the root of a tip-loaded cantilever.
+- With occupied volume V, use equivalent square side s = ∛V, area A = s² and section modulus Z = s³/6. Axial stress is signed force divided by A, positive for tension. Peak shear is 1.5 times transverse force divided by A. Bending stress is transverse moment divided by Z.
+- This is a static gameplay approximation. It omits torsion, buckling, combined stress interactions and elastic redistribution across redundant paths. Reinforcement changes material capacity and mass. Analysis visits the full registered scene separately from the connectivity budget.
+
+Run `mvn -pl voxel-physics -am -Dtest=StructuralLoadsTest,StructuralIndexTest,PhysicalMaterialsTest,PhysicsTest -Dsurefire.failIfNoSpecifiedTests=false test`. The 4 m fixtures use zero gravity and deliberately weak bending limits of 120 Pa for timber and 180 Pa for stone. At 4 N both survive. With 1 N increments the first failing loads were as follows.
+
+| Fixture | Timber | One critical cell replaced with stone | Original failure |
+| --- | ---: | ---: | --- |
+| Cantilever, tip load | 6 N | 7 N | First free member breaks, three cells detach |
+| Bridge, central load | 21 N | 31 N | Midspan breaks, both anchored halves remain |
+
+Tests also cover off-centre reactions, gravity, axial reversal, reduced cross-sections, material validation, stable failure selection, unrelated structures and unknown boundaries.
