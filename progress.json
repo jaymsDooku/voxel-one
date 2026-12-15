@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T10:09:28+00:00",
+  "updatedAt": "2026-12-15T10:09:31+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7114,6 +7114,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #322 merged at 2c6a0d6. 571 tests and 6720 replay comparisons passed. Mesa software compute measured.",
       "updatedAt": "2026-12-15T10:09:28+00:00"
+    },
+    {
+      "id": "phy-024",
+      "title": "PHY-024 \u00b7 Validate the bridge-to-flood scenario",
+      "description": "Planning and testing in isolated feature worktree after PR #322 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 209",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/209"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #322 merged.",
+      "updatedAt": "2026-12-15T10:09:31+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
