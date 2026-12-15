@@ -25,9 +25,13 @@ class ChunkStreamTest {
     private static final Edit LAMP = new Edit(-2,80,24,Blocks.LED).withColor(0x113355);
 
     private MultiplayerServer start(MultiplayerServer.Streams streams) throws Exception {
+        return start(3,streams);
+    }
+
+    private MultiplayerServer start(int generator, MultiplayerServer.Streams streams) throws Exception {
         if (tls == null) tls = SecureTransport.server(root.resolve("tls"));
         var server = new MultiplayerServer("127.0.0.1",0,null,new AccountStore(null),tls.context(),
-                Terrain.DEFAULT_SEED,GameConfig.sandbox(),ProductionCatalog.cityGame(),3,streams,SessionProfile.CHUNKS);
+                Terrain.DEFAULT_SEED,GameConfig.sandbox(),ProductionCatalog.cityGame(),generator,streams,SessionProfile.CHUNKS);
         new Thread(new FutureTask<Void>(() -> { server.run(); return null; })).start();
         return server;
     }
@@ -251,6 +255,66 @@ class ChunkStreamTest {
             assertTrue(c.notice().contains("rejected"));
             assertEquals(revision,world.editsVersion());
             assertEquals(1,server.metricsSnapshot().sent().get(CHUNK_PAGE).messages());
+        }
+    }
+
+    @Test void fullHeightTransfersDoNotSpendCommandBudget() throws Exception {
+        try (var server = start(4,new MultiplayerServer.Streams() {})) {
+            var edits = new ArrayList<Edit>();
+            for (int offset : new int[]{0,512})
+                for (int x = -4; x <= 4; x++)
+                    for (int z = -3; z <= 5; z++)
+                        for (int y = -2; y <= 15; y++)
+                            edits.add(new Edit(offset+x*16+13,y*16,z*16+13,Blocks.WOOD));
+            server.applyCityEdits(edits);
+            int area = 9*9*18;
+            try (var c = join(server)) {
+                assertEquals(area,c.initialEdits.size());
+                var far = new Protocol.Pose(c.id,512,85,24,-90,0,0,0,true);
+                for (int trip = 1; trip <= 3; trip++) {
+                    c.move(trip % 2 == 1 ? far : c.spawn);
+                    long target = 2L*area*trip;
+                    var installed = new ArrayList<Edit>();
+                    long end = System.nanoTime() + 10_000_000_000L;
+                    while (server.metricsSnapshot().received().get(CHUNK_ACK).messages() < target) {
+                        installed.addAll(c.poll());
+                        assertTrue(c.connected(),c.status());
+                        assertTrue(System.nanoTime() < end,"Transfer stalled");
+                        Thread.sleep(1);
+                    }
+                    int start = trip % 2 == 1 ? area : 0;
+                    assertEquals(area,installed.size());
+                    assertEquals(new HashSet<>(edits.subList(start,start+area)),new HashSet<>(installed));
+                }
+                assertEquals(0,server.metricsSnapshot().rejected().get(ServerMetrics.Rejection.MESSAGE_RATE));
+                var live = new Edit(512,80,24,Blocks.LED).withColor(0xabcdef);
+                server.applyCityEdits(List.of(live));
+                until(() -> c.poll().contains(live));
+            }
+        }
+    }
+
+    @Test void forgettingTheFinalVerticalSiblingReclaimsColumnMarkers() throws Exception {
+        try (var world = new World(Terrain.DEFAULT_SEED,new ModelLibrary(),3)) {
+            for (int x = -128; x < 128; x++) {
+                var column = new ChunkPos(x,0,1);
+                var lower = new Edit(x*16,64,24,Blocks.WOOD);
+                var upper = new Edit(x*16,80,24,Blocks.WOOD);
+                world.apply(lower);
+                world.apply(upper);
+                long version = world.skyEditRevision(column);
+                world.clearChunk(ChunkStream.key(lower));
+                assertTrue(world.skyEditRevision(column) > version);
+                assertEquals(upper,world.skyEdits(column).next());
+                long stamp = world.skyStamp();
+                world.clearChunk(ChunkStream.key(upper));
+                assertEquals(0,world.skyEditRevision(column));
+                assertFalse(world.skyColumns().contains(column));
+                assertTrue(world.skyStamp() > stamp);
+                assertEquals(column,world.skyChange(world.skyStamp()));
+            }
+            assertEquals(4*256,world.editsVersion());
+            assertTrue(world.skyColumns().isEmpty());
         }
     }
 }

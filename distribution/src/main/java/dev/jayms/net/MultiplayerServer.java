@@ -588,25 +588,28 @@ public final class MultiplayerServer implements AutoCloseable {
                 peer.startWriter();
             }
             long second = System.nanoTime();
-            int messages = 0, receipts = 0;
+            int messages = 0, repairs = 0;
             while (running) {
                 int type = in.readUnsignedByte();
                 input.family = Family.of(type);
                 if (System.nanoTime() - second > 1000000000L) {
                     second = System.nanoTime();
-                    messages = receipts = 0;
+                    messages = repairs = 0;
                 }
-                boolean receipt = chunks != null && (type == Protocol.CHUNK_ACK || type == Protocol.CHUNK_REQUEST);
-                if (receipt ? ++receipts > 2048 : ++messages > 120) {
+                // ACK throughput follows server-issued credits. A full move can retire and
+                // install 2,916 chunks in a second. View.ack rejects unsolicited or reused IDs.
+                boolean ack = chunks != null && type == Protocol.CHUNK_ACK;
+                boolean repair = chunks != null && type == Protocol.CHUNK_REQUEST;
+                if (repair ? ++repairs > 2048 : !ack && ++messages > 120) {
                     input.fail();
                     metrics.reject(Rejection.MESSAGE_RATE);
                     recordTransportFailure(TransportFailure.MESSAGE_RATE);
                     throw new IOException("Message rate exceeded");
                 }
-                if (receipt) {
+                if (ack || repair) {
                     long id = in.readLong();
                     synchronized (this) {
-                        peer.view.ack(id, type == Protocol.CHUNK_REQUEST);
+                        peer.view.ack(id, repair);
                     }
                     input.complete(input.family);
                     continue;
