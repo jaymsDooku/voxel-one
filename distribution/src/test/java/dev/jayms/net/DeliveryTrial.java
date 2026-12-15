@@ -44,6 +44,7 @@ class DeliveryTrial extends ServerMetricsTest {
         final DataOutputStream out;
         final Protocol.Pose pose;
         final BlockingQueue<Long> requests = new LinkedBlockingQueue<>();
+        final List<Integer> leaves = new ArrayList<>();
         final FutureTask<Void> reader;
 
         Reader(ServerMetricsTest fixture, int index, int count, Probe probe) throws Exception {
@@ -79,7 +80,7 @@ class DeliveryTrial extends ServerMetricsTest {
                         case Protocol.CITY_STATE -> CityFrame.read(in);
                         case Protocol.BLOCK -> Protocol.Edit.read(in);
                         case Protocol.DROP -> ItemDrop.read(in);
-                        case Protocol.LEAVE -> in.readInt();
+                        case Protocol.LEAVE -> leaves.add(in.readInt());
                         case Protocol.EDIT_RESULT -> {
                             assertEquals(++receipts, in.readInt());
                             boolean accepted = index == 0 && receipts == 1;

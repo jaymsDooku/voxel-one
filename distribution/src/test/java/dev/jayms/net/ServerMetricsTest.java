@@ -381,19 +381,40 @@ class ServerMetricsTest {
 
     @Test void pausedReaderExpiresWithoutBlockingHealthyReceipts() throws Exception {
         var probe = new DeliveryTrial.Probe() {
-            boolean first = true;
+            int connections;
+            volatile boolean fill, filled;
             @Override public synchronized OutputStream socket(Socket socket) throws IOException {
-                if (first) {
-                    socket.setSendBufferSize(2048);
-                    first = false;
-                }
-                return socket.getOutputStream();
+                if (++connections != 3) return socket.getOutputStream();
+                socket.setSendBufferSize(2048);
+                return new FilterOutputStream(socket.getOutputStream()) {
+                    @Override public void write(byte[] bytes, int off, int len) throws IOException {
+                        out.write(bytes, off, len);
+                    }
+                    @Override public void flush() throws IOException {
+                        out.flush();
+                        // Socket buffer sizes are hints. On platforms with larger windows,
+                        // fill only this reader's stream with valid inventory frames.
+                        if (fill && !filled) {
+                            filled = true;
+                            var bytes = new ByteArrayOutputStream();
+                            var data = new DataOutputStream(bytes);
+                            while (bytes.size() < 16384) {
+                                data.writeByte(Protocol.INVENTORY);
+                                new Inventory().write(data);
+                                data.writeByte(20);
+                            }
+                            var frames = bytes.toByteArray();
+                            for (int i = 0; i < 512; i++) out.write(frames);
+                            out.flush();
+                        }
+                    }
+                };
             }
         };
         start(probe);
-        try (var paused = new DeliveryTrial.Reader(this, 2, 0, probe);
-             var a = new DeliveryTrial.Reader(this, 0, 25, probe);
-             var b = new DeliveryTrial.Reader(this, 1, 25, probe)) {
+        try (var a = new DeliveryTrial.Reader(this, 0, 25, probe);
+             var b = new DeliveryTrial.Reader(this, 1, 25, probe);
+             var paused = new DeliveryTrial.Reader(this, 2, 0, probe)) {
             long oldest = 0;
             for (int i = 0; i < 125; i++) {
                 a.send(0, i);
@@ -401,10 +422,13 @@ class ServerMetricsTest {
                 Thread.sleep(40);
                 var backlog = server.metricsSnapshot().backlog();
                 oldest = Math.max(oldest, backlog.oldestPendingNanos());
+                if (i == 30 && backlog.oldestPendingNanos() < 300_000_000L) probe.fill = true;
                 assertTrue(backlog.peakPeerBytes() <= Outbox.MAX_BYTES);
             }
             a.reader.get(5, TimeUnit.SECONDS);
             b.reader.get(5, TimeUnit.SECONDS);
+            assertEquals(java.util.List.of(paused.pose.id()), a.leaves);
+            assertEquals(java.util.List.of(paused.pose.id()), b.leaves);
             assertTrue(oldest >= Outbox.MAX_AGE - 200_000_000L);
             until(() -> server.metricsSnapshot().reservedSessions() == 2 && server.writerCount() == 2);
             var m = server.metricsSnapshot();
@@ -412,7 +436,7 @@ class ServerMetricsTest {
             assertEquals(MultiplayerServer.TransportFailure.OUTPUT_QUEUE, server.transportFailure());
             assertEquals(50, m.sent().get(EDIT_RESULT).messages());
             assertEquals(2, m.sent().get(LEAVE).messages());
-            System.out.printf("Paused oldest=%dms edit99us=%d %s%n", oldest / 1_000_000, probe.edit.p99us(), m.backlog());
+            System.out.printf("Paused extraFrames=%s oldest=%dms edit99us=%d %s%n", probe.filled, oldest / 1_000_000, probe.edit.p99us(), m.backlog());
             try (var replacement = new MultiplayerClient("127.0.0.1", server.port(), "tester2",
                     "test-password".toCharArray(), false, tls.fingerprint())) {
                 until(() -> server.metricsSnapshot().activeSessions() == 3);
