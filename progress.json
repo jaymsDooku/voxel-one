@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T08:55:17+00:00",
+  "updatedAt": "2026-12-15T08:59:38+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6914,10 +6914,41 @@
       "id": "frame-time",
       "title": "Frame times in dense voxel scenes",
       "description": "Rebaseline the district on current master. Require matched frame timings, unchanged detail and independent review in every story. Physical GPU qualification remains separate.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "FT-001 \u00b7 Compare fixed camera routes and attribute frame costs",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/312"
+        },
+        {
+          "kind": "report",
+          "label": "ft1 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft1-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft1 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft1-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft1 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft1-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft1 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft1-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft1 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft1-results.md"
+        }
+      ],
       "status": "in_progress",
-      "note": "Rebaseline the district on current master. Require matched frame timings, unchanged detail and independent review in every story. Physical GPU qualification remains separate.",
-      "updatedAt": "2026-12-15T08:47:58+00:00"
+      "note": "FT-001 adds a fixed route and separate reference captures. Four 100-frame software trials passed. With unchanged game code, median p95 was 366.0 ms on the base and 371.5 ms on the candidate. This establishes a noise baseline, with no speedup claimed.",
+      "updatedAt": "2026-12-15T08:59:38+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
