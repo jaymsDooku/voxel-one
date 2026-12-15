@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T06:13:34+00:00",
+  "updatedAt": "2026-12-15T06:13:37+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6629,6 +6629,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #295 merged at a933b77. 526 tests and 4000 randomized checks of motor budgets passed.",
       "updatedAt": "2026-12-15T06:13:34+00:00"
+    },
+    {
+      "id": "phy-015",
+      "title": "PHY-015 \u00b7 Exchange water between terrain and voxel volumes",
+      "description": "Planning and testing in isolated feature worktree after PR #295 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 200",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/200"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #295 merged.",
+      "updatedAt": "2026-12-15T06:13:37+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
