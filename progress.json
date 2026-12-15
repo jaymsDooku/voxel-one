@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T23:01:25+00:00",
+  "updatedAt": "2026-12-15T23:18:55+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8729,11 +8729,26 @@
           "kind": "link",
           "label": "Reviewed PR #404",
           "url": "https://github.com/jaymsDooku/voxel-one/pull/404"
+        },
+        {
+          "kind": "link",
+          "label": "Reviewed PR #405",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/405"
+        },
+        {
+          "kind": "image",
+          "label": "vista valley 101f6549.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-valley-101f6549.png"
+        },
+        {
+          "kind": "image",
+          "label": "vista valley 18836e2f.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-valley-18836e2f.png"
         }
       ],
       "status": "in_progress",
-      "note": "Cross-cell relief selection merged. Independent review ran 50 tests. Linux, Windows, browser and code health passed. On the seeded slope, mean absolute height error fell from 1.098 to 0.616 blocks for four leaves versus one. Forest silhouettes are next.",
-      "updatedAt": "2026-12-15T23:01:25+00:00"
+      "note": "Forest silhouettes merged after 53 independent tests and CI. Matched V6 seed 748291 Linux llvmpipe valley views at 960x600, before the roadmap and after the forest change. The 128 MiB cache stayed within budget. Alpine skyline work underway.",
+      "updatedAt": "2026-12-15T23:18:55+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
