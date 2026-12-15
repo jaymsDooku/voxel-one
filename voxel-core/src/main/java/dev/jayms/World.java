@@ -253,7 +253,7 @@ public class World implements AutoCloseable {
                         cell(e.x(), e.y(), e.z())
                                 .uniform(e.ix() * side, e.iy() * side, e.iz() * side, side));
         if (type == 0 || type == Blocks.PARTIAL) return type;
-        return !Blocks.subdividable(type) && e.depth() > 0
+        return !Blocks.subdividable(type, terrain.version) && e.depth() > 0
                 ? Blocks.PARTIAL
                 : Blocks.piece(type, e.depth());
     }

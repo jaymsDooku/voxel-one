@@ -136,6 +136,7 @@ public final class Protocol {
 
         public boolean validFor(int generatorVersion) {
             return valid() && y <= Terrain.maxY(generatorVersion) + 32
+                    && (!Blocks.detailPiece(heldItem) || Terrain.detailedVersion(generatorVersion))
                     && (heldItem <= Items.STONE_AXE || generatorVersion >= Terrain.EVOLUTION_VERSION);
         }
 
@@ -270,6 +271,7 @@ public final class Protocol {
 
         public boolean validFor(int generatorVersion) {
             return valid() && y <= Terrain.maxY(generatorVersion)
+                    && (!Blocks.detailPiece(type) || Terrain.detailedVersion(generatorVersion))
                     && (type < Items.STICKS || generatorVersion >= Terrain.EVOLUTION_VERSION);
         }
 

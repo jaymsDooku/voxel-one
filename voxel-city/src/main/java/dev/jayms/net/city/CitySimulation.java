@@ -2194,9 +2194,16 @@ public final class CitySimulation {
                 ? StructureBlueprint.special(b.type(), b.x(), b.y(), b.z())
                 : StructureBlueprint.generate(b.type(), kind, b.x(), b.y(), b.z()))
             // Excavated mine shafts are terrain, not structure to remove.
-            if (e.y() >= b.y() || b.type() == SpecialBuildings.PORT)
-                edits.add(e.withType(b.type() == SpecialBuildings.PORT && e.y() <= Geography.SEA_LEVEL
-                        ? terrain.block(e.x(),e.y(),e.z()) : 0));
+            if (e.y() >= b.y() || b.type() == SpecialBuildings.PORT) {
+                int type = b.type() == SpecialBuildings.PORT && e.y() <= Geography.SEA_LEVEL
+                        ? terrain.block(e.x(),e.y(),e.z()) : Blocks.AIR;
+                if (type == Blocks.PARTIAL) {
+                    // A pier may have displaced a fractional bank. Replay its material
+                    // leaves, since PARTIAL itself is never a valid saved block.
+                    var tree = new WorldVoxels(terrain).cell(e.x(),e.y(),e.z());
+                    edits.addAll(new Protocol.CellState(e.x(),e.y(),e.z(),tree).edits());
+                } else edits.add(e.withType(type));
+            }
         // Crops and livestock pens may extend beyond the barn blueprint.
         if (b.type() == 3)
             for (int x = 0; x < StructureBlueprint.width(3); x++)

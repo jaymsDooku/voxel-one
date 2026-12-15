@@ -110,4 +110,117 @@ class TerrainLodImageTest {
         changed.draw(new MeshData(v,tile.indices()),0,0);
         assertThrows(AssertionError.class, () -> expected.compare(changed));
     }
+
+    /** Looking down toward -Z. Project one world unit to four pixels and pitch
+     * the camera so the top planes and the exposed vertical spans both register. */
+    private static final class Profile {
+        static final int WIDTH = 128, HEIGHT = (Terrain.MAX_Y+1-Terrain.MIN_Y)*4;
+        final BufferedImage image = new BufferedImage(WIDTH,HEIGHT,BufferedImage.TYPE_INT_ARGB);
+        final int[] skyline = new int[WIDTH];
+
+        private static float y(float[] v,int i,int oz) {
+            return (v[i+1]-Terrain.MIN_Y)*4 - (v[i+2]+oz)*1.5f;
+        }
+
+        void draw(MeshData mesh,int ox,int oz,boolean sides) {
+            int[] indices = mesh.indices();
+            float[] v = mesh.vertices();
+            for (int i=0; i<indices.length; i+=3) {
+                int a=indices[i]*9, b=indices[i+1]*9, c=indices[i+2]*9;
+                if (v[a+4] <= 0 && !(sides && v[a+5] > 0)) continue;
+                float x0=4*(ox+v[a]), y0=y(v,a,oz);
+                float ux=4*(v[b]-v[a]), uy=y(v,b,oz)-y0;
+                float vx=4*(v[c]-v[a]), vy=y(v,c,oz)-y0;
+                float area=ux*vy-uy*vx;
+                if (area==0) continue;
+                int color=0xff000000;
+                for (int k=0;k<3;k++) color |= Math.round(255*v[a+6+k]) << (16-8*k);
+                int x1=(int)(x0+Math.max(0,Math.max(ux,vx)));
+                int y1=(int)Math.ceil(y0+Math.max(0,Math.max(uy,vy)));
+                for (int x=(int)(x0+Math.min(0,Math.min(ux,vx))); x<x1; x++)
+                    for (int y=Math.max(0,(int)(y0+Math.min(0,Math.min(uy,vy)))); y<y1; y++) {
+                        float dx=x+.5f-x0, dy=y+.5f-y0;
+                        float u=(dx*vy-dy*vx)/area, w=(ux*dy-uy*dx)/area;
+                        if (u < -1e-5 || w < -1e-5 || u+w > 1.00001) continue;
+                        image.setRGB(x,HEIGHT-1-y,color);
+                        skyline[x] = Math.max(skyline[x],y+1);
+                    }
+            }
+        }
+
+        void check() {
+            for (int x=0;x<WIDTH;x++) {
+                assertTrue(skyline[x]>0);
+                for (int y=0;y<skyline[x];y++)
+                    if (image.getRGB(x,HEIGHT-1-y)==0) fail("Uncovered profile at "+x+","+y);
+            }
+        }
+
+        BufferedImage transition(Profile child,double fade) {
+            var frame = new BufferedImage(WIDTH,HEIGHT,BufferedImage.TYPE_INT_ARGB);
+            for (int x=0;x<WIDTH;x++) for (int y=0;y<HEIGHT;y++) {
+                double d = Math.sin(x*12.9898+y*78.233)*43758.5453;
+                var source = d-Math.floor(d)<fade ? child : this;
+                int pixel = source.image.getRGB(x,HEIGHT-1-y);
+                if (y<Math.min(skyline[x],child.skyline[x]) && pixel==0)
+                    fail("Transition lost shared coverage");
+                frame.setRGB(x,HEIGHT-1-y,pixel);
+            }
+            return frame;
+        }
+    }
+
+    @Test void v6ObliqueProfilesAndTransitionFrames() throws Exception {
+        var terrain = Terrain.detailed(748291,8,dev.jayms.net.AlpineSettings.Season.WINTER);
+        var mesher = new DistantTerrainMesher(terrain,List.of());
+        var tile = mesher.build(new DistantTerrainPlan.Tile(32,-480,32));
+        var parent = new Profile();
+        parent.draw(tile,0,0,true);
+        parent.check();
+        var children = new Profile();
+        for (int i=0;i<32;i+=16) for (int j=0;j<32;j+=16) {
+            var child = mesher.build(new DistantTerrainPlan.Tile(32+i,-480+j,16));
+            children.draw(child,i,j,true);
+        }
+        children.check();
+        double error=0;
+        for (int x=0;x<Profile.WIDTH;x++)
+            error+=Math.abs(parent.skyline[x]-children.skyline[x])/4.;
+        assertTrue(error/Profile.WIDTH<3);
+        Path output = Files.createDirectories(Path.of("target","terrain-qa"));
+        for (int f=0;f<=4;f++)
+            ImageIO.write(parent.transition(children,f*.25),"png",output.resolve("mixed-join-v6-fade-"+f+".png").toFile());
+        var hole = new Profile();
+        hole.draw(tile,0,0,false);
+        assertThrows(AssertionError.class,hole::check);
+        assertThrows(AssertionError.class,()->children.transition(hole,.5));
+    }
+
+    @Test void v6FractionalSurfacesAndEditsSurviveSimplification() {
+        var terrain = Terrain.detailed(748291,8,dev.jayms.net.AlpineSettings.Season.WINTER);
+        var mesher = new DistantTerrainMesher(terrain,List.of());
+        var cap = TerrainPalette.coverage(terrain,56,-480,1);
+        assertEquals(213.75f,cap.top());
+        assertEquals(dev.jayms.net.Blocks.SNOW,cap.material());
+        for (int step=1;step<=64;step*=2) {
+            int size=16*step;
+            var mesh=mesher.build(new DistantTerrainPlan.Tile(Math.floorDiv(56,size)*size,
+                    Math.floorDiv(-480,size)*size,size));
+            float[] v=mesh.vertices();
+            for (int i=6;i<v.length;i+=9)
+                if (v[i]==.6f && v[i+1]==.4f && v[i+2]==.7f) fail("Unresolved PARTIAL colour");
+        }
+        var cut = new dev.jayms.net.Protocol.Edit(56,213,-480,0,2,0,2,0);
+        var data = new DistantTerrainMesher(terrain,List.of(cut))
+                .build(new DistantTerrainPlan.Tile(48,-480,16));
+        boolean lowered = false;
+        float[] v=data.vertices();
+        for (int i=0;i<v.length;i+=9)
+            if (v[i]==8 && v[i+1]==213.5f && v[i+2]==0 && v[i+4]==1) lowered=true;
+        assertTrue(lowered);
+        assertTrue(DistantTerrainRenderer.fullDetail(false,32));
+        assertTrue(DistantTerrainRenderer.fullDetail(true,39));
+        assertFalse(DistantTerrainRenderer.fullDetail(true,41));
+        assertFalse(DistantTerrainRenderer.fullDetail(false,39));
+    }
 }

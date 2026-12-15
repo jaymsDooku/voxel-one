@@ -1,5 +1,8 @@
 package dev.jayms.net.model;
 
+import dev.jayms.net.Blocks;
+import dev.jayms.net.TerrainCell;
+import dev.jayms.net.WorldVoxels;
 import java.io.*;
 
 /** Null nodes represent air; uniform regions collapse to one colored leaf. */
@@ -30,6 +33,39 @@ public final class SparseVoxelOctree {
             throw new IllegalArgumentException(
                     "Resolution must be a power of two from 1 through 256");
         this.size = size;
+    }
+
+    // New terrain is built once, then shares persistent nodes with all snapshots.
+    // Avoid copying the complete ancestor path on each generated fill.
+    private static final Node[] MATERIALS = new Node[Blocks.PARTIAL];
+    static {
+        for (int i = 1; i < MATERIALS.length; i++) MATERIALS[i] = new Node(WorldVoxels.encode(i));
+    }
+
+    /** 16³ block positions, in X,Z,Y order. Null is air. */
+    public static SparseVoxelOctree generated(TerrainCell[] cells) {
+        if (cells.length != 4096) throw new IllegalArgumentException("Expected 16³ blocks");
+        var result = new SparseVoxelOctree(256);
+        result.root = generated(cells,0,0,0,256);
+        return result;
+    }
+
+    private static Node generated(TerrainCell[] cells, int x, int y, int z, int side) {
+        if (side <= 16) {
+            var cell = cells[(x>>4)+(z&240)+((y&240)<<4)];
+            if (cell == null) return null;
+            if (cell.type() != Blocks.PARTIAL) return MATERIALS[cell.type()];
+            if (side == 4) return MATERIALS[cell.material(x&15,y&15,z&15)];
+        }
+        int half = side/2;
+        Node[] children = new Node[8];
+        boolean uniform = true;
+        for (int i = 0; i < 8; i++) {
+            children[i] = generated(cells, x+((i&1)!=0?half:0), y+((i&2)!=0?half:0),
+                    z+((i&4)!=0?half:0), half);
+            uniform &= children[i] == children[0];
+        }
+        return uniform ? children[0] : new Node(children);
     }
 
     public int size() {

@@ -14,62 +14,101 @@ public final class DistantTerrainMesher {
     private record Column(int x, int z) {}
 
     private final Terrain terrain;
-    private final Map<Position, Integer> edits = new HashMap<>();
+    private final Map<Position, Protocol.Edit> edits = new HashMap<>();
+    private final Map<Position,List<Protocol.Edit>> pieces = new HashMap<>();
     private final Map<Column, List<Protocol.Edit>> columns = new HashMap<>();
 
     public DistantTerrainMesher(Terrain terrain, Collection<Protocol.Edit> snapshot) {
         this.terrain = terrain;
         for (var edit : snapshot) {
-            if (edit.depth() != 0) continue;
-            edits.put(new Position(edit.x(), edit.y(), edit.z()), edit.type());
+            Position p = new Position(edit.x(),edit.y(),edit.z());
+            if (edit.depth() != 0) {
+                if (!Terrain.detailedVersion(terrain.version)) continue;
+                var group = pieces.computeIfAbsent(p,k -> new ArrayList<>());
+                if (group.isEmpty() && edits.containsKey(p)) group.add(edits.get(p));
+                group.add(edit);
+                // The exact cell is emitted independently, above its support.
+                if (edits.put(p,edit.withType(Blocks.AIR)) != null) continue;
+            } else {
+                pieces.remove(p);
+                edits.put(p,edit);
+            }
             columns.computeIfAbsent(new Column(edit.x(), edit.z()), k -> new ArrayList<>())
                     .add(edit);
         }
     }
 
     private int block(int x, int y, int z) {
-        Integer edited = edits.get(new Position(x, y, z));
-        return edited == null ? terrain.block(x, y, z) : edited;
+        Protocol.Edit edited = edits.get(new Position(x, y, z));
+        return edited == null ? terrain.cell(x, y, z).topMaterial() : edited.type();
     }
 
     private int ground(int x, int z, boolean fine) {
         int h = terrain.surfaceHeight(x, z);
-        if (fine && columns.containsKey(new Column(x, z))) {
+        var changes = fine ? columns.get(new Column(x,z)) : null;
+        if (changes != null) {
+            if (Terrain.detailedVersion(terrain.version)) {
+                // A side cut needs an exact wall above it, including any overhang.
+                int low = Math.min(Math.min(terrain.surfaceHeight(x-1,z),terrain.surfaceHeight(x+1,z)),
+                        Math.min(terrain.surfaceHeight(x,z-1),terrain.surfaceHeight(x,z+1)));
+                for (var edit : changes)
+                    if (edit.y() >= low && edit.y() <= h) h = edit.y()-1;
+            }
             while (h >= Terrain.MIN_Y && (block(x, h, z) == 0 || Blocks.isModel(block(x, h, z))))
                 h--;
         }
         return h + 1;
     }
 
+    record Ranges(int base, int border, int all) {}
+    record Prepared(MeshData data, Ranges ranges) {}
+
     public MeshData build(DistantTerrainPlan.Tile tile) {
+        return prepare(tile).data();
+    }
+
+    Prepared prepare(DistantTerrainPlan.Tile tile) {
         Builder mesh = new Builder();
         int step = tile.step();
         boolean fine = step == 1;
         boolean evolved = Terrain.evolvedVersion(terrain.version);
         int canopy = evolved ? 14 : 9;
-        int[][] heights = new int[18][18], materials = new int[18][18];
+        boolean detailed = Terrain.detailedVersion(terrain.version);
+        float[][] heights = new float[18][18];
+        int[][] materials = new int[18][18];
+        var coverage = detailed ? new TerrainPalette.Coverage[16][16] : null;
         int[][][] samples = new int[16][16][];
         for (int a = -1; a <= 16; a++) {
             if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
             for (int b = -1; b <= 16; b++) {
                 int x = tile.x() + a * step, z = tile.z() + b * step;
                 int cx = x + step / 2, cz = z + step / 2;
+                boolean inside = a >= 0 && a < 16 && b >= 0 && b < 16;
+                if (detailed && (!fine || !columns.containsKey(new Column(cx,cz)))) {
+                    var sample = TerrainPalette.coverage(terrain,x,z,step);
+                    heights[a+1][b+1] = sample.top();
+                    materials[a+1][b+1] = sample.material();
+                    if (inside) coverage[a][b] = sample;
+                    continue;
+                }
                 int h = ground(cx, cz, fine);
                 heights[a+1][b+1] = h;
-                boolean inside = a >= 0 && a < 16 && b >= 0 && b < 16;
+                if (detailed && h > Terrain.MIN_Y && !edits.containsKey(new Position(cx,h-1,cz)))
+                    heights[a+1][b+1] = h-1+terrain.cell(cx,h-1,cz).height()/16f;
                 if (evolved && !fine) {
                     int[] footprint = TerrainPalette.samples(terrain, x, z, step);
                     if (inside) samples[a][b] = footprint;
                     materials[a+1][b+1] = TerrainPalette.majority(footprint);
                 } else if (inside || evolved) {
-                    materials[a+1][b+1] = fine ? block(cx,h-1,cz) : terrain.block(cx,h-1,cz);
+                    materials[a+1][b+1] = fine ? block(cx,h-1,cz) : terrain.cell(cx,h-1,cz).topMaterial();
                 }
             }
         }
         for (int a = 0; a < 16; a++)
             for (int b = 0; b < 16; b++) {
                 int x = tile.x() + a * step, z = tile.z() + b * step;
-                int h = heights[a + 1][b + 1], type = materials[a+1][b+1];
+                float h = heights[a + 1][b + 1];
+                int type = materials[a+1][b+1];
                 if (h > Terrain.MIN_Y) {
                     int base = mesh.v;
                     mesh.face(Face.TOP, a * step, h, b * step, step, 0, step, type);
@@ -80,14 +119,14 @@ public final class DistantTerrainMesher {
                             TerrainPalette.blend(mesh.vertices, base+j*9+6, type,
                                     materials[a+dx][b+1], materials[a+1][b+dz]);
                         }
-                        if (!fine) TerrainPalette.accent(mesh.vertices, base, type, samples[a][b]);
+                        if (detailed && coverage[a][b] != null) coverage[a][b].blend(mesh.vertices,base);
+                        else if (!fine) TerrainPalette.accent(mesh.vertices,base,type,samples[a][b]);
                     }
                 }
-                // Border skirts seal joins between different resolutions and unfinished neighbors.
-                int west = a == 0 ? Terrain.MIN_Y : heights[a][b + 1];
-                int east = a == 15 ? Terrain.MIN_Y : heights[a + 2][b + 1];
-                int north = b == 0 ? Terrain.MIN_Y : heights[a + 1][b];
-                int south = b == 15 ? Terrain.MIN_Y : heights[a + 1][b + 2];
+                float west = !detailed && a == 0 ? Terrain.MIN_Y : heights[a][b + 1];
+                float east = !detailed && a == 15 ? Terrain.MIN_Y : heights[a + 2][b + 1];
+                float north = !detailed && b == 0 ? Terrain.MIN_Y : heights[a + 1][b];
+                float south = !detailed && b == 15 ? Terrain.MIN_Y : heights[a + 1][b + 2];
                 int side = type == Blocks.GRASS ? Blocks.DIRT : type;
                 if (h > west)
                     mesh.face(Face.LEFT, a * step, west, b * step, 0, h - west, step, side);
@@ -101,16 +140,70 @@ public final class DistantTerrainMesher {
                 if (fine) {
                     var c = terrain.column(x,z);
                     int base = c.height();
+                    if (detailed && columns.containsKey(new Column(x,z))) {
+                        for (int y=(int)Math.ceil(h); y<=terrain.surfaceHeight(x,z); y++) {
+                            var p = new Position(x,y,z);
+                            if (pieces.containsKey(p)) continue;
+                            if (!edits.containsKey(p) && terrain.block(x,y,z) == Blocks.PARTIAL)
+                                addPieces(mesh,tile,p,List.of());
+                            else addVoxel(mesh,tile,x,y,z);
+                        }
+                    }
                     if (evolved || c.biome() == Terrain.Biome.FOREST
                             || columns.containsKey(new Column(x, z))) {
-                        for (int y = Math.max(h, base + 1); y <= base + canopy; y++)
+                        int top = detailed ? terrain.surfaceHeight(x,z) : base;
+                        for (int y = Math.max((int)Math.ceil(h), top + 1); y <= base + canopy; y++)
                             addVoxel(mesh, tile, x, y, z);
-                        for (var edit : columns.getOrDefault(new Column(x, z), List.of()))
-                            if (edit.y() > base + canopy) addVoxel(mesh, tile, x, edit.y(), z);
+                        for (var edit : columns.getOrDefault(new Column(x, z), List.of())) {
+                            var pos = new Position(x,edit.y(),z);
+                            var group = pieces.get(pos);
+                            if (group != null && edit.y() >= h) addPieces(mesh,tile,pos,group);
+                            else if (edit.y() > base + canopy) addVoxel(mesh,tile,x,edit.y(),z);
+                        }
                     }
                 }
             }
-        return mesh.finish();
+        int base = mesh.i;
+        if (detailed) skirts(mesh,heights,materials,step,true);
+        int border = mesh.i;
+        if (detailed && step > 1 && step <= 16) skirts(mesh,heights,materials,step,false);
+        return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i));
+    }
+
+    // Keep ordinary height differences in the main mesh. Two trailing index ranges
+    // seal tile edges and internal detailed-column cuts only when actually required.
+    private static void skirts(Builder mesh, float[][] heights, int[][] materials, int step,
+                               boolean outer) {
+        for (int a=0;a<16;a++) for (int b=0;b<16;b++) {
+            int x = a*step, z = b*step;
+            float top = heights[a+1][b+1];
+            int type = materials[a+1][b+1];
+            int side = type == Blocks.GRASS ? Blocks.DIRT : type;
+            if (outer ? a == 0 : a != 0 && x%16 == 0)
+                mesh.skirt(Face.LEFT,x,z,step,Math.min(top,heights[a][b+1]),side);
+            if (outer ? a == 15 : a != 15 && (x+step)%16 == 0)
+                mesh.skirt(Face.RIGHT,x+step,z,step,Math.min(top,heights[a+2][b+1]),side);
+            if (outer ? b == 0 : b != 0 && z%16 == 0)
+                mesh.skirt(Face.BACK,x,z,step,Math.min(top,heights[a+1][b]),side);
+            if (outer ? b == 15 : b != 15 && (z+step)%16 == 0)
+                mesh.skirt(Face.FRONT,x,z+step,step,Math.min(top,heights[a+1][b+2]),side);
+        }
+    }
+
+    private void addPieces(Builder mesh, DistantTerrainPlan.Tile tile, Position p, List<Protocol.Edit> edits) {
+        // Only edited cells pay the full-resolution mesh cost. Rebuild on the worker
+        // from the same immutable snapshot and ordered overrides as the simulation.
+        var world = new WorldVoxels(terrain);
+        for (var edit : edits) world.apply(edit);
+        var tree = world.cell(p.x,p.y,p.z);
+        if (tree.isEmpty()) return;
+        try {
+            var data = dev.jayms.net.model.ModelMesher.mesh(16,
+                    (x,y,z) -> WorldVoxels.surfaceColor(tree.get(x,y,z)), 6*4096);
+            mesh.append(data,p.x-tile.x(),p.y,p.z-tile.z());
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("Edited surface exceeded mesh budget",e);
+        }
     }
 
     private void addVoxel(Builder mesh, DistantTerrainPlan.Tile tile, int x, int y, int z) {
@@ -128,6 +221,12 @@ public final class DistantTerrainMesher {
         private int[] indices = new int[4096];
         private int v, i;
 
+        void skirt(Face face, int x, int z, int step, float top, int type) {
+            if (top > Terrain.MIN_Y)
+                face(face,x,Terrain.MIN_Y,z,face.dx()==0 ? step : 0,top-Terrain.MIN_Y,
+                        face.dz()==0 ? step : 0,type);
+        }
+
         void face(Face face, float x, float y, float z, float w, float h, float d, int type) {
             if (v + 36 > vertices.length) vertices = Arrays.copyOf(vertices, vertices.length * 2);
             if (i + 6 > indices.length) indices = Arrays.copyOf(indices, indices.length * 2);
@@ -143,6 +242,21 @@ public final class DistantTerrainMesher {
                 for (float channel : color) vertices[v++] = channel;
             }
             for (int index : new int[] {0, 1, 2, 2, 3, 0}) indices[i++] = first + index;
+        }
+
+        void append(dev.jayms.net.model.ModelMesher.Geometry data, int x, int y, int z) {
+            float[] points = data.vertices();
+            if (v+points.length > vertices.length)
+                vertices = Arrays.copyOf(vertices,Math.max(v+points.length,vertices.length*2));
+            if (i+data.indices().length > indices.length)
+                indices = Arrays.copyOf(indices,Math.max(i+data.indices().length,indices.length*2));
+            for (int index : data.indices()) indices[i++] = v/9+index;
+            for (int j=0; j<points.length; j+=9) {
+                vertices[v++] = points[j]+x;
+                vertices[v++] = points[j+1]+y;
+                vertices[v++] = points[j+2]+z;
+                for (int k=3; k<9; k++) vertices[v++] = points[j+k];
+            }
         }
 
         MeshData finish() {

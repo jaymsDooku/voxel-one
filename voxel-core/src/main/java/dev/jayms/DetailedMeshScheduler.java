@@ -78,6 +78,21 @@ public final class DetailedMeshScheduler implements AutoCloseable {
         }
         return null;
     }
+    // Finish columns at the eye first. A visible surface cannot replace its LOD
+    // tile until the lower chunks in the same column have also finished.
+    private void prioritizeNear(World world, float x, float z, long deadline) {
+        int cx = Math.floorDiv((int)Math.floor(x),16), cz = Math.floorDiv((int)Math.floor(z),16);
+        for (int ring=0; ring<=1; ring++)
+            for (int a=-ring; a<=ring; a++) for (int b=-ring; b<=ring; b++) {
+                if (Math.max(Math.abs(a),Math.abs(b)) != ring) continue;
+                for (var p : world.skyMembers(new ChunkPos(cx+a,0,cz+b))) {
+                    if (queued() >= MAX_JOBS || capture != null || System.nanoTime() >= deadline) return;
+                    Chunk c = world.dirtyMeshes().get(p);
+                    if (c != null && !c.isEmpty() && c.getMesh() == null) request(world,p);
+                }
+            }
+    }
+
     public void update(World world,float x,float z,FrustumIntersection frustum,int detailBlocks,int passBlocks,long nanosBudget,int bytesBudget) {
         int trace=dev.jayms.OwnerTrace.begin("mesh.update");try{
         long updateStart=System.nanoTime();
@@ -93,14 +108,31 @@ public final class DetailedMeshScheduler implements AutoCloseable {
         if(uploading!=null&&(world.getLoadedChunks().get(uploading.position)!=uploading.chunk||uploading.chunk.meshRevision()!=uploading.revision||world.models().revision()!=uploadModels)){upload.close();upload=null;uploading=null;rejected++;}
         capture(world,deadline);
         long start=System.nanoTime();
+        boolean detailed = dev.jayms.net.Terrain.detailedVersion(world.terrain().version);
         try {
-        if(upload==null) {
-            Result next=readyWithoutCapture(world);
-            if(next!=null){if(next.data==null)next.chunk.installMesh(null,null,next.revision);else{uploading=next;uploadModels=world.models().revision();upload=new Mesh.Upload(next.data);}}
-        }
-        if(upload!=null){uploadBytes=upload.pump(bytesBudget,deadline);if(upload.ready()){uploading.chunk.installMesh(upload.take(),uploading.data,uploading.revision);upload.close();upload=null;uploading=null;}}
+            int limit = detailed ? MAX_JOBS : 1;
+            for (int i = 0; i < limit && System.nanoTime() < deadline; i++) {
+                if (upload == null) {
+                    Result next = readyWithoutCapture(world);
+                    if (next == null) break;
+                    if (next.data == null) {
+                        next.chunk.installMesh(null,null,next.revision);
+                        continue;
+                    }
+                    uploading = next;
+                    uploadModels = world.models().revision();
+                    upload = new Mesh.Upload(next.data);
+                }
+                uploadBytes += upload.pump(bytesBudget-(int)uploadBytes,deadline);
+                if (!upload.ready()) break;
+                uploading.chunk.installMesh(upload.take(),uploading.data,uploading.revision);
+                upload = null;
+                uploading = null;
+                if (uploadBytes >= bytesBudget) break;
+            }
         }catch(RuntimeException e){if(upload!=null)upload.close();if(uploading!=null)failed.put(uploading.position,uploading.revision);upload=null;uploading=null;error="A chunk upload failed; retained its previous mesh. Edit it to retry.";}
         uploadNanos=System.nanoTime()-start;
+        if (detailed) prioritizeNear(world,x,z,deadline);
         if(dirtyScan==null||!dirtyScan.hasNext())dirtyScan=world.dirtyMeshes().entrySet().iterator();
         int discovered=0;
         while(dirtyScan.hasNext()&&discovered++<64&&System.nanoTime()<deadline){var e=dirtyScan.next();

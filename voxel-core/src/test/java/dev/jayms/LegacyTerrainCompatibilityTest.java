@@ -21,6 +21,12 @@ final class LegacyTerrainCompatibilityTest {
         assertEquals(-7893156130530269795L, fingerprint(4));
     }
 
+    // Captured at e21ee91 with the entire V5 vertical range before adding detail.
+    @Test
+    void terrainV5RetainsItsGeneratedBlocks() {
+        assertEquals(-4470550600027575814L, fingerprint(5));
+    }
+
     private static long fingerprint(int version) {
         long hash = 17;
         for (long seed : new long[] {748291, -91, 42}) {
@@ -31,7 +37,7 @@ final class LegacyTerrainCompatibilityTest {
                     hash = 31 * hash + column.height();
                     hash = 31 * hash + column.biome().name().hashCode();
                     hash = 31 * hash + terrain.surfaceHeight(x, z);
-                    for (int y = -33; y <= (version == 4 ? 256 : 96); y++) {
+                    for (int y = -33; y <= (version >= 4 ? 256 : 96); y++) {
                         hash = 31 * hash + terrain.block(x, y, z);
                     }
                 }
