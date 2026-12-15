@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T13:55:42+00:00",
+  "updatedAt": "2026-12-15T13:55:49+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7744,6 +7744,21 @@
       "status": "in_progress",
       "note": "FT-009 first experiment at bffd94fa. Vector stepping matched all 117 frames but raised median p95 10.8% at 360p and 5.2% at 1080p over three pairs each. Removing the variant. Testing a narrower existing texture for the same blockers.",
       "updatedAt": "2026-12-15T13:42:27+00:00"
+    },
+    {
+      "id": "perf-02",
+      "title": "PERF-02 \u00b7 Skip unchanged loaded voxel collider replacements",
+      "description": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story #347",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/347"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
+      "updatedAt": "2026-12-15T13:55:49+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
