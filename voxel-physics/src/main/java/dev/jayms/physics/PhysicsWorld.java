@@ -30,6 +30,7 @@ public final class PhysicsWorld {
 
     final ContactCache contacts = new ContactCache();
     private final SpatialGrid<RigidBody> grid=new SpatialGrid<>(2);
+    private final LinkedHashSet<RigidBody> candidates = new LinkedHashSet<>();
     public record Overlap(RigidBody a,RigidBody b) {}
     private Set<Overlap> overlaps=Set.of(),entered=Set.of(),exited=Set.of();
     public Set<Overlap> overlaps(){return overlaps;}public Set<Overlap> entered(){return entered;}public Set<Overlap> exited(){return exited;}
@@ -107,6 +108,7 @@ public final class PhysicsWorld {
                     b.position.fma(-correction * weight(b), hit.normal());
                 }
             }
+            candidates.clear();
             if (d != null) d.phase(JOINTS);
             for (var joint : joints) if (!(joint instanceof Constraints.Spring)
                     && (schedule == null || schedule.solve(joint, iteration))) joint.solve(h);
@@ -140,9 +142,9 @@ public final class PhysicsWorld {
         return velocity;
     }
     private Set<RigidBody> query(Aabb box, PhysicsDiagnostics d, PhysicsDiagnostics.Phase resume) {
-        if (d == null) return grid.query(box);
+        if (d == null) return grid.query(box, candidates);
         d.phase(BROADPHASE);
-        var result = grid.query(box);
+        var result = grid.query(box, candidates);
         d.phase(resume);
         return result;
     }
@@ -217,6 +219,7 @@ public final class PhysicsWorld {
                     }
                 }
             }
+            candidates.clear();
             float elapsed=remaining*fraction;
             if (d != null) d.phase(TRIGGERS);
             recordSweptTriggers(elapsed);
