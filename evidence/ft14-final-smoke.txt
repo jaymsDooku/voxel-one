@@ -1,0 +1,21 @@
+run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.008 s -- in dev.jayms.render.FrameBudgetTest
+run: 14, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.174 s -- in dev.jayms.WorldSkyVisibilityTest
+run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.045 s -- in dev.jayms.RenderingAlgorithmsTest
+run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.027 s -- in dev.jayms.render.TransportMipTest
+run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in dev.jayms.OpaqueDetailTest
+run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in dev.jayms.render.SimplePostTest
+run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.003 s -- in dev.jayms.render.GpuTimestampRingTest
+run: 20, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.408 s -- in dev.jayms.render.SkyVisibilitySchedulerTest
+run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.472 s -- in dev.jayms.net.BrickSessionTest
+run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.808 s -- in dev.jayms.DenseDistrictTest
+PASS same-frame lighting HDR and depth 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+PASS same-frame lighting HDR and depth 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Expected failures from two negative controls
+Exception in thread "main" java.lang.AssertionError: Schlick 1.0000001 channel 1
+Exception in thread "main" java.lang.AssertionError: Schlick 1.0000001 channel 0
+f14finalcheck33.log:Delta frame=93 index=38920 xy=130,15 rgba=0 old=NaN new=0.11853027 depth=0.995804
+f14finalcheck33.log:Delta frame=93 index=38921 xy=130,15 rgba=1 old=NaN new=0.5800781 depth=0.995804
+f14finalcheck33.log:Delta frame=93 index=38922 xy=130,15 rgba=2 old=NaN new=0.115234375 depth=0.995804
+f14finalcheck45.log:Delta frame=93 index=38920 xy=130,15 rgba=0 old=NaN new=0.11853027 depth=0.995804
+f14finalcheck45.log:Delta frame=93 index=38921 xy=130,15 rgba=1 old=NaN new=0.5800781 depth=0.995804
+f14finalcheck45.log:Delta frame=93 index=38922 xy=130,15 rgba=2 old=NaN new=0.115234375 depth=0.995804
