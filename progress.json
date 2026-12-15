@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T07:20:09+00:00",
+  "updatedAt": "2026-12-15T07:28:13+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6794,11 +6794,21 @@
           "kind": "link",
           "label": "Story 203",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/203"
+        },
+        {
+          "kind": "video",
+          "label": "phy018 weather.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy018-weather.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "phy018 weather.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy018-weather.png"
         }
       ],
       "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #299 merged.",
-      "updatedAt": "2026-12-15T07:20:09+00:00"
+      "note": "Linux X11 gust, snow, ice and thaw. Grip returned to 100 percent. All 104 F10 frames decoded.",
+      "updatedAt": "2026-12-15T07:28:13+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
