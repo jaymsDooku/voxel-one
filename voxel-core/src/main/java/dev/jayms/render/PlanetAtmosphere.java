@@ -41,15 +41,40 @@ public final class PlanetAtmosphere implements AutoCloseable {
     }
 
     private static java.util.List<Object> physics(AtmosphereConfig c){return java.util.List.of(c.enabled(),c.radius(),c.height(),c.molecular(),c.aerosolScattering(),c.aerosolExtinction(),c.absorption(),c.molecularScale(),c.aerosolScale(),c.absorptionCentre(),c.absorptionWidth(),c.anisotropy(),c.groundAlbedo(),c.solarIrradiance());}
+
+    private enum Stage {
+        TRANSMITTANCE, MULTIPLE_SCATTERING, SKY_VIEW
+    }
+
     private final class Job {
-        final AtmosphereConfig profile;final Quality q;final Vec p,s;final Matrix3f matrix;final int atlas,image,multiple;final boolean ownsAtlas;int stage,row;
-        Job(AtmosphereConfig c,Quality quality,Vec position,Vec sun,Matrix3f transform){
-            profile=c;q=quality;p=position;s=sun;matrix=new Matrix3f(transform);
-            ownsAtlas=trans==0||q!=PlanetAtmosphere.this.quality||!physics(c).equals(physics(config));
-            atlas=ownsAtlas?texture(q.transWidth,q.transHeight+q.multipleSize):trans;image=texture(q.skyWidth,q.skyHeight);
-            multiple=ownsAtlas?texture(q.multipleSize,q.multipleSize):0;stage=ownsAtlas?0:2;
+        final AtmosphereConfig profile;
+        final Quality quality;
+        final Vec position, sun;
+        final Matrix3f matrix;
+        final int atlas, image, multiple;
+        final boolean ownsAtlas;
+        Stage stage;
+        int row;
+
+        Job(AtmosphereConfig profile, Quality quality, Vec position, Vec sun, Matrix3f transform) {
+            this.profile = profile;
+            this.quality = quality;
+            this.position = position;
+            this.sun = sun;
+            matrix = new Matrix3f(transform);
+            ownsAtlas = trans == 0 || quality != PlanetAtmosphere.this.quality
+                    || !physics(profile).equals(physics(config));
+            atlas = ownsAtlas ? texture(quality.transWidth, quality.transHeight + quality.multipleSize) : trans;
+            image = texture(quality.skyWidth, quality.skyHeight);
+            multiple = ownsAtlas ? texture(quality.multipleSize, quality.multipleSize) : 0;
+            stage = ownsAtlas ? Stage.TRANSMITTANCE : Stage.SKY_VIEW;
         }
-        void discard(){if(ownsAtlas)glDeleteTextures(atlas);glDeleteTextures(image);glDeleteTextures(multiple);}
+
+        void discard() {
+            if (ownsAtlas) glDeleteTextures(atlas);
+            glDeleteTextures(image);
+            glDeleteTextures(multiple);
+        }
     }
 
     private final Vector3f worldCamera = new Vector3f();
@@ -137,11 +162,11 @@ public final class PlanetAtmosphere implements AutoCloseable {
 
     // Allow more drift during a rebuild so ordinary camera movement cannot starve it.
     private boolean obsolete(Job pending, Vec nextPosition, Vec nextSun) {
-        if (!pending.profile.equals(requestedConfig) || pending.q != requestedQuality) return true;
-        double previousHeight = pending.p.length() - pending.profile.radius();
+        if (!pending.profile.equals(requestedConfig) || pending.quality != requestedQuality) return true;
+        double previousHeight = pending.position.length() - pending.profile.radius();
         double nextHeight = nextPosition.length() - requestedConfig.radius();
         return Math.abs(nextHeight - previousHeight) > Math.max(100, Math.abs(previousHeight) * .1)
-                || nextSun.sub(pending.s).length() > .1;
+                || nextSun.sub(pending.sun).length() > .1;
     }
 
     private void scheduleRebuild(Vector3f camera, Vector3f worldSun) {
@@ -174,28 +199,85 @@ public final class PlanetAtmosphere implements AutoCloseable {
         int[] box=new int[4];glGetIntegerv(GL_SCISSOR_BOX,box);
         glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glEnable(GL_SCISSOR_TEST);glBindVertexArray(vao);glBindFramebuffer(GL_FRAMEBUFFER,fbo);
         try {
-            int budget=initialized()?job.q.rows:Integer.MAX_VALUE;
-            while(job!=null&&budget>0){Job j=job;int total=j.stage==0?j.q.transHeight:j.stage==1?j.q.multipleSize:j.q.skyHeight;
-                int rows=Math.min(total-j.row,j.stage==1&&initialized()?1:budget),w=j.stage==0?j.q.transWidth:j.stage==1?j.q.multipleSize:j.q.skyWidth;
-                ShaderProgram pass=j.stage==0?transPass:j.stage==1?multiplePass:skyPass;
-                attach(j.stage==0?j.atlas:j.stage==1?j.multiple:j.image,w,j.stage==0?j.q.transHeight+ j.q.multipleSize:total);
-                glViewport(0,0,w,total);glScissor(0,j.row,w,rows);pass.bind();uniforms(pass,j.profile,j.q,j.p,j.s,j.matrix);
-                pass.setInt("uMultipleScatteringEnabled",j.stage==2?1:0);
-                glActiveTexture(GL_TEXTURE15);glBindTexture(GL_TEXTURE_2D,j.stage==0?0:j.atlas);pass.setInt("uTransmittance",15);
-                glDrawArrays(GL_TRIANGLES,0,3);j.row+=rows;budget-=rows;lastRowsSubmitted+=rows;
-                if(j.stage==1&&initialized())budget=0; // One costly angular row per update.
-                if(j.row==total){
-                    if(j.stage==1){glDisable(GL_SCISSOR_TEST);glActiveTexture(GL_TEXTURE15);glBindTexture(GL_TEXTURE_2D,j.atlas);glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,j.q.transHeight,0,0,j.q.multipleSize,j.q.multipleSize);glEnable(GL_SCISSOR_TEST);}
-                    if(j.stage==2){if(trans!=0&&j.ownsAtlas)glDeleteTextures(trans);if(sky!=0)glDeleteTextures(sky);glDeleteTextures(j.multiple);
-                        trans=j.atlas;sky=j.image;config=j.profile;quality=j.q;updatePlanetView(camera, worldSun);
-                        lastAltitude=j.p.length()-config.radius();lastSunCosine=j.p.unit().dot(j.s);lastDirection=j.s;dirty=false;revision++;if(j.ownsAtlas)staticRevision++;job=null;
-                    }else{j.stage++;j.row=0;}
-                }
-            }
+            renderRows(camera, worldSun);
         }catch(RuntimeException failure){if(job!=null){job.discard();job=null;}throw failure;}
         finally{glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldFbo);glBindFramebuffer(GL_READ_FRAMEBUFFER,oldRead);glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);glBindVertexArray(oldVao);glScissor(box[0],box[1],box[2],box[3]);if(!scissor)glDisable(GL_SCISSOR_TEST);if(depth)glEnable(GL_DEPTH_TEST);if(blend)glEnable(GL_BLEND);if(cull)glEnable(GL_CULL_FACE);glActiveTexture(GL_TEXTURE0);}
         rebuildCpuMillis=(System.nanoTime()-start)/1e6;
     }
+
+    private void renderRows(Vector3f camera, Vector3f worldSun) {
+        // Bootstrap all tables immediately. Later frames share a bounded row budget.
+        int limit = initialized() ? job.quality.rows : Integer.MAX_VALUE;
+        while (job != null && lastRowsSubmitted < limit) {
+            int budget = limit - lastRowsSubmitted;
+            Quality q = job.quality;
+            boolean singleRow = initialized() && job.stage == Stage.MULTIPLE_SCATTERING;
+            boolean finished = switch (job.stage) {
+                case TRANSMITTANCE -> drawRows(job, transPass, job.atlas, q.transWidth, q.transHeight, budget);
+                case MULTIPLE_SCATTERING -> drawRows(job, multiplePass, job.multiple,
+                        q.multipleSize, q.multipleSize, singleRow ? 1 : budget);
+                case SKY_VIEW -> drawRows(job, skyPass, job.image, q.skyWidth, q.skyHeight, budget);
+            };
+            if (finished) finishStage(camera, worldSun);
+            if (singleRow) return;
+        }
+    }
+
+    private boolean drawRows(Job pending, ShaderProgram pass, int target, int width, int height, int budget) {
+        int rows = Math.min(height - pending.row, budget);
+        attach(target, width, height);
+        glScissor(0, pending.row, width, rows);
+        pass.bind();
+        uniforms(pass, pending.profile, pending.quality, pending.position, pending.sun, pending.matrix);
+        pass.setInt("uMultipleScatteringEnabled", pending.stage == Stage.SKY_VIEW ? 1 : 0);
+        glActiveTexture(GL_TEXTURE15);
+        glBindTexture(GL_TEXTURE_2D, pending.stage == Stage.TRANSMITTANCE ? 0 : pending.atlas);
+        pass.setInt("uTransmittance", 15);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+
+        pending.row += rows;
+        lastRowsSubmitted += rows;
+        return pending.row == height;
+    }
+
+    private void finishStage(Vector3f camera, Vector3f worldSun) {
+        job.row = 0;
+        switch (job.stage) {
+            case TRANSMITTANCE -> job.stage = Stage.MULTIPLE_SCATTERING;
+            case MULTIPLE_SCATTERING -> {
+                // The scattering table occupies the rows above transmittance in the atlas.
+                int size = job.quality.multipleSize;
+                glDisable(GL_SCISSOR_TEST);
+                glActiveTexture(GL_TEXTURE15);
+                glBindTexture(GL_TEXTURE_2D, job.atlas);
+                glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, job.quality.transHeight, 0, 0, size, size);
+                glEnable(GL_SCISSOR_TEST);
+                job.stage = Stage.SKY_VIEW;
+            }
+            case SKY_VIEW -> publish(job, camera, worldSun);
+        }
+    }
+
+    private void publish(Job completed, Vector3f camera, Vector3f worldSun) {
+        if (trans != 0 && completed.ownsAtlas) glDeleteTextures(trans);
+        if (sky != 0) glDeleteTextures(sky);
+        glDeleteTextures(completed.multiple);
+        trans = completed.atlas;
+        sky = completed.image;
+        config = completed.profile;
+        quality = completed.quality;
+        updatePlanetView(camera, worldSun);
+
+        // Measure future drift against the baked view, even if the camera has moved since.
+        lastAltitude = completed.position.length() - config.radius();
+        lastSunCosine = completed.position.unit().dot(completed.sun);
+        lastDirection = completed.sun;
+        dirty = false;
+        revision++;
+        if (completed.ownsAtlas) staticRevision++;
+        job = null;
+    }
+
     private static int texture(int w,int h){int t=glGenTextures();glBindTexture(GL_TEXTURE_2D,t);
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA16F,w,h,0,GL_RGBA,GL_FLOAT,(java.nio.ByteBuffer)null);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
