@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:06:55+00:00",
+  "updatedAt": "2026-12-15T03:13:06+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6159,11 +6159,21 @@
           "kind": "link",
           "label": "Story 192",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/192"
+        },
+        {
+          "kind": "video",
+          "label": "phy007 collapse.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy007-collapse.mp4"
+        },
+        {
+          "kind": "report",
+          "label": "phy007 media.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy007-media.json"
         }
       ],
       "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #278 merged.",
-      "updatedAt": "2026-12-15T03:06:55+00:00"
+      "note": "Native PhysicsLab smoke passed on Linux Mesa virtual X11. 37 F10 frames decoded. Independent review pending.",
+      "updatedAt": "2026-12-15T03:13:06+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
