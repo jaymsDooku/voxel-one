@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:00:34+00:00",
+  "updatedAt": "2026-12-15T01:03:59+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5764,10 +5764,16 @@
       "id": "multiplayer-architecture",
       "title": "Networking and multiplayer architecture guide",
       "description": "Tracing desktop and mobile sessions, server decisions and world replication at c55a7bc.",
-      "evidence": [],
-      "status": "in_progress",
-      "note": "Tracing desktop and mobile sessions, server decisions and world replication at c55a7bc.",
-      "updatedAt": "2026-12-15T00:57:15+00:00"
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Guide, regression checks and verification notes",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/175"
+        }
+      ],
+      "status": "complete",
+      "note": "Published the interactive guide. DOM checks covered 48 steps, 22 packet IDs and links into 13 Java files. Site tests passed. Browser preview timed out. Generator sync awaits independent review.",
+      "updatedAt": "2026-12-15T01:03:59+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
