@@ -20,7 +20,73 @@ public record CityFrame(
         CityAddresses.State addresses,
         Agriculture.State agriculture,
         RegionalPopulation.State population, Aviation.State aviation, Railway.State railway, StressGrid stressGrid,
+        RoadWear.State wear, Scene scene) {
+    /** Spatial dashboard indicators must use the entire city, even outside the local scene. */
+    public record Scene(Set<Integer> ids, boolean exchangeAvailable, Map<Integer,Integer> waiting) {
+        public Scene {
+            ids = Set.copyOf(ids);
+            waiting = Map.copyOf(waiting);
+        }
+    }
+
+    public int waitingAt(Building station) {
+        if (scene != null) return scene.waiting.getOrDefault(station.id(),0);
+        return (int) citizens.stream().filter(c -> c.activity().equals("Waiting at rail station")
+                && Math.hypot(c.x()-station.x()-2.5f,c.z()-station.z()-2.5f)<5).count();
+    }
+
+    public boolean exchangeAvailable() {
+        if (scene != null) return scene.exchangeAvailable;
+        if (economy.budget() <= 0 || config.time(elapsed).period() != CityTime.Period.WORKDAY)
+            return false;
+        for (var b : buildings) if (b.type() == SpecialBuildings.EXCHANGE) {
+            int staff = 0, graduates = 0;
+            for (var c : citizens) {
+                if (c.job() != b.id() || !(c.activity().equals("Exchange analyst (graduate)")
+                        || c.activity().equals("Exchange office support"))) continue;
+                if (c.x() > b.x() && c.x() < b.x()+6 && c.z() > b.z() && c.z() < b.z()+7) {
+                    staff++;
+                    if (economy.capital().graduates().contains(c.id())) graduates++;
+                }
+            }
+            if (graduates >= 2 && graduates * 2 > staff) return true;
+        }
+        return false;
+    }
+
+    // Null means a complete simulation frame. Scoped clients keep the registry for
+    // dashboard accounting but only entities with a local pose belong in the scene.
+    public CityFrame(
+        GameConfig config,
+        double elapsed,
+        List<Road> roads,
+        List<Zone> zones,
+        List<Building> buildings,
+        List<Citizen> citizens,
+        List<Horse> horses,
+        CityEconomy.State economy,
+        CityAddresses.State addresses,
+        Agriculture.State agriculture,
+        RegionalPopulation.State population, Aviation.State aviation, Railway.State railway, StressGrid stressGrid,
         RoadWear.State wear) {
+        this(config,elapsed,roads,zones,buildings,citizens,horses,economy,addresses,agriculture,
+                population,aviation,railway,stressGrid,wear,null);
+    }
+
+    /** For an existing registry entry, a scoped view may have no position to inspect. */
+    public boolean hasLocalPose(int id) {
+        return scene == null || scene.ids.contains(id);
+    }
+
+    public List<Horse> visibleHorses() {
+        return scene == null ? horses : horses.stream().filter(h -> scene.ids.contains(h.id())).toList();
+    }
+
+    public List<Agriculture.Cow> visibleCows() {
+        return scene == null ? agriculture.cows()
+                : agriculture.cows().stream().filter(c -> scene.ids.contains(c.id())).toList();
+    }
+
     public CityFrame(GameConfig config, double elapsed, List<Road> roads, List<Zone> zones, List<Building> buildings,
             List<Citizen> citizens, List<Horse> horses, CityEconomy.State economy, CityAddresses.State addresses,
             Agriculture.State agriculture, RegionalPopulation.State population, Aviation.State aviation,
@@ -187,9 +253,10 @@ public record CityFrame(
 
     /** Local residents and the bounded, individually simulated nearby district pool. */
     public List<Citizen> visibleCitizens() {
-        if (population.agents().isEmpty()) return citizens;
+        if (population.agents().isEmpty() && scene == null) return citizens;
         var result=new ArrayList<>(citizens);
         result.addAll(RegionalPopulation.citizens(population));
+        if (scene != null) result.removeIf(c -> !scene.ids.contains(c.id()));
         return List.copyOf(result);
     }
 

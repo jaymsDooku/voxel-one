@@ -23,6 +23,12 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     private BridgeWire.Result bridgeResult;
     private BrickEdits.Cursor bricks;
     private ChunkStream.Receiver chunks;
+    private CityStream.Receiver cityStream;
+    // A decoded overview can be much larger than the patch. Limit outstanding
+    // game-thread installs independently of the queue for small events.
+    private final Semaphore cityInstalls = new Semaphore(8);
+    private UUID cityIdentity;
+    long cityRevision;
     private java.util.function.Consumer<dev.jayms.ChunkPos> reset;
     private java.util.function.Consumer<Protocol.Edit> apply;
     public final String username;
@@ -95,7 +101,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             models = ModelLibrary.read(in);
             inventory = Inventory.read(in,serverProtocol>=29);
             health = in.readUnsignedByte();
-            if (serverProtocol == SessionProfile.CHUNKS.version) {
+            if (serverProtocol == SessionProfile.CHUNKS.version || serverProtocol == SessionProfile.CITY.version) {
                 chunks = new ChunkStream.Receiver(generatorVersion);
                 chunks.spawn(in,models,initialEdits);
             } else if (serverProtocol == SessionProfile.BRICKS.version) {
@@ -127,7 +133,17 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 ItemDrop drop = ItemDrop.read(in,serverProtocol>=29);
                 if (drop.count() > 0) drops.put(drop.id(), drop);
             }
-            acceptCity(CityFrame.read(in, serverProtocol < 16 ? 6 : serverProtocol < 19 ? 8 : serverProtocol < 20 ? 9 : serverProtocol < 21 ? 10 : serverProtocol < 22 ? 11 : serverProtocol < 24 ? 12 : serverProtocol < 25 ? 13 : serverProtocol < 26 ? 14 : serverProtocol < 27 ? 15 : serverProtocol < 28 ? 16 : 17), System.nanoTime());
+            if (serverProtocol == SessionProfile.CITY.version) {
+                cityIdentity = new UUID(in.readLong(),in.readLong());
+                cityStream = new CityStream.Receiver();
+                if (in.readUnsignedByte() != Protocol.CITY_BASELINE) throw new IOException("Missing city baseline");
+                cityStream.read(Protocol.CITY_BASELINE,in);
+                if (in.readUnsignedByte() != Protocol.CITY_LOCAL) throw new IOException("Missing city scene");
+                var frame = cityStream.read(Protocol.CITY_LOCAL,in);
+                if (frame == null) throw new IOException("Incomplete city baseline");
+                cityRevision = cityStream.revision();
+                acceptCity(frame,System.nanoTime());
+            } else acceptCity(CityFrame.read(in, serverProtocol < 16 ? 6 : serverProtocol < 19 ? 8 : serverProtocol < 20 ? 9 : serverProtocol < 21 ? 10 : serverProtocol < 22 ? 11 : serverProtocol < 24 ? 12 : serverProtocol < 25 ? 13 : serverProtocol < 26 ? 14 : serverProtocol < 27 ? 15 : serverProtocol < 28 ? 16 : 17), System.nanoTime());
             out.writeByte(Protocol.READY);
             out.flush();
             socket.setSoTimeout(0);
@@ -186,7 +202,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 if (requested == Protocol.VERSION && version >= Protocol.CITY_BASE_VERSION
                         && (version <= Protocol.SPECIAL_BUILDINGS_VERSION || version == 22 || version == 29
                                 || version == SessionProfile.DETAIL.version || version == SessionProfile.STAGING.version || version == SessionProfile.BRICKS.version
-                                || version == SessionProfile.CHUNKS.version)) {
+                                || version == SessionProfile.CHUNKS.version || version == SessionProfile.CITY.version)) {
                     if (in.readBoolean()) throw new IOException("Unexpected protocol acceptance");
                     Protocol.readText(in, 256);
                     socket.close();
@@ -215,6 +231,11 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     private void acceptCity(CityFrame frame, long time) {
         city = frame;
         cityReceived = time;
+        if (frame.scene() != null) {
+            citizens.keySet().retainAll(frame.scene().ids());
+            horses.keySet().retainAll(frame.scene().ids());
+            cows.keySet().retainAll(frame.scene().ids());
+        }
         for (var c : frame.visibleCitizens())
             citizens.computeIfAbsent(c.id(), id -> new RemotePlayer(c.name()))
                     .accept(
@@ -233,15 +254,15 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                                             : 0,
                                     false),
                             time);
-        cows.keySet()
-                .removeIf(id -> frame.agriculture().cows().stream().noneMatch(c -> c.id() == id));
-        for (var c : frame.agriculture().cows())
+        if (frame.scene() == null) cows.keySet()
+                .removeIf(id -> frame.visibleCows().stream().noneMatch(c -> c.id() == id));
+        for (var c : frame.visibleCows())
             cows.computeIfAbsent(c.id(), id -> new RemotePlayer("Cow"))
                     .accept(
                             new Protocol.Pose(
                                     c.id(), c.x(), c.y(), c.z(), c.yaw(), 0, c.phase(), 1, false),
                             time);
-        for (var h : frame.horses())
+        for (var h : frame.visibleHorses())
             horses.computeIfAbsent(h.id(), id -> new RemotePlayer("Horse"))
                     .accept(
                             new Protocol.Pose(
@@ -387,8 +408,40 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     long request=in.readLong();boolean accepted=in.readBoolean();
                     var reply=accepted?HistoryWire.read(in):null;
                     String failure=accepted?"":Protocol.readText(in,512);
-                    event=()->{if(request==newestHistoryRequest){historyResponseRequest=request;historyReply=reply;historyError=failure;}};
-                } else if (type == Protocol.CITY_STATE) {
+                    event = () -> {
+                        if (request != newestHistoryRequest) return;
+                        if (cityIdentity != null && reply != null &&
+                                (reply.request() != request || !cityIdentity.equals(reply.city()))) return;
+                        historyResponseRequest = request;
+                        historyReply = reply;
+                        historyError = failure;
+                    };
+                } else if (cityStream != null && (type == Protocol.CITY_BASELINE
+                        || type == Protocol.CITY_OVERVIEW || type == Protocol.CITY_LOCAL)) {
+                    boolean waiting = cityStream.waiting();
+                    var state = cityStream.read(type,in);
+                    if (!waiting && cityStream.waiting() && !send(() -> {
+                        out.writeByte(Protocol.CITY_REQUEST);
+                        out.flush();
+                    })) throw new IOException("City repair queue full");
+                    if (state == null) continue;
+                    long time = System.nanoTime(), revision = cityStream.revision();
+                    try {
+                        while (!cityInstalls.tryAcquire(500,TimeUnit.MILLISECONDS))
+                            if (!connected) return;
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("City reader interrupted", interrupted);
+                    }
+                    event = () -> {
+                        try {
+                            acceptCity(state,time);
+                            cityRevision = revision;
+                        } finally {
+                            cityInstalls.release();
+                        }
+                    };
+                } else if (type == Protocol.CITY_STATE && cityStream == null) {
                     var state = CityFrame.read(in, serverProtocol < 16 ? 6 : serverProtocol < 19 ? 8 : serverProtocol < 20 ? 9 : serverProtocol < 21 ? 10 : serverProtocol < 22 ? 11 : serverProtocol < 24 ? 12 : serverProtocol < 25 ? 13 : serverProtocol < 26 ? 14 : serverProtocol < 27 ? 15 : serverProtocol < 28 ? 16 : 17);
                     long time = System.nanoTime();
                     event = () -> acceptCity(state, time);

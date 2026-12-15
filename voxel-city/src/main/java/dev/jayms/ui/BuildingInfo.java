@@ -171,7 +171,7 @@ public final class BuildingInfo {
         if (b != null && type == SpecialBuildings.RAIL_STATION) {
             rows.add("Platform: citizens walk here, board and leave steam trains");
             rows.add("Train seats: 16 | Station dwell: 4 seconds");
-            rows.add("Waiting: " + city.citizens().stream().filter(c->c.activity().equals("Waiting at rail station")&&Math.hypot(c.x()-b.x()-2.5f,c.z()-b.z()-2.5f)<5).count());
+            rows.add("Waiting: " + city.waitingAt(b));
             rows.add("Rear rail dock: " + (b.x()+2) + ", " + (b.z()+8));
         }
         if (b != null && type == SpecialBuildings.EXCHANGE) {

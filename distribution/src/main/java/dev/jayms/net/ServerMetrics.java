@@ -12,6 +12,7 @@ public final class ServerMetrics {
     public enum Family {
         AUTH, SNAPSHOT, MOVE, BLOCK, LEAVE, READY, JOIN, EDIT_RESULT, INVENTORY, DROP,
         SWAP, RESPAWN, MODEL_CREATE, MODEL_DEFINE, MODEL_RESULT, CRAFT, CRAFT_RESULT,
+        CITY_BASELINE, CITY_OVERVIEW, CITY_LOCAL, CITY_REQUEST,
         CITY_STATE, CITY_COMMAND, CITY_WORLD, CITY_RESULT, DROP_ITEM, HISTORY_QUERY,
         HISTORY_REPLY, BRIDGE_COMMAND, BRIDGE_RESULT, BRIDGE_BODY, CHUNK_PAGE, CHUNK_ACK, CHUNK_REQUEST, UNKNOWN;
 
@@ -35,6 +36,10 @@ public final class ServerMetrics {
                 case Protocol.MODEL_RESULT -> MODEL_RESULT;
                 case Protocol.CRAFT -> CRAFT;
                 case Protocol.CRAFT_RESULT -> CRAFT_RESULT;
+                case Protocol.CITY_BASELINE -> CITY_BASELINE;
+                case Protocol.CITY_OVERVIEW -> CITY_OVERVIEW;
+                case Protocol.CITY_LOCAL -> CITY_LOCAL;
+                case Protocol.CITY_REQUEST -> CITY_REQUEST;
                 case Protocol.CITY_STATE -> CITY_STATE;
                 case Protocol.CITY_COMMAND -> CITY_COMMAND;
                 case Protocol.CITY_WORLD -> CITY_WORLD;

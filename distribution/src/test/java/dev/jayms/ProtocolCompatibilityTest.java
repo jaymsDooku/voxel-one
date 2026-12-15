@@ -214,7 +214,10 @@ class ProtocolCompatibilityTest {
                             else out.writeInt(0);
                             out.writeInt(0);
                             out.writeInt(0);
-                            CityFrame.empty(GameConfig.cityGame()).write(out,17);
+                            var city = CityFrame.empty(GameConfig.cityGame());
+                            if (profile == SessionProfile.CITY)
+                                CityStream.writeLogin(out,new java.util.UUID(0,1),city,new Protocol.Pose(1,8,20,24,0,0));
+                            else city.write(out,17);
                             out.flush();
                             assertEquals(Protocol.READY, in.readUnsignedByte());
                             if (supported) {

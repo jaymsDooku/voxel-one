@@ -27,6 +27,7 @@ public final class MultiplayerServer implements AutoCloseable {
     // Package-private stream boundary for deterministic backpressure and filesystem tests.
     interface Streams {
         default void phase(DurableStore.Phase phase) throws IOException {}
+        default boolean deliverCityDelta(int id, long revision, CityFrame reference) { return true; }
         default boolean deliverChunkDelta(BrickEdits.Frame delta) { return true; }
         default void flushed(int id, Frame frame) {}
         default void visibility(int near, int far) {}
@@ -65,6 +66,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private CitySimulation city;
     private long lastTick = System.nanoTime();
     private int cityTicks;
+    private long cityRevision = 1;
     private final BridgeAuthority bridges;
     private long bridgeTime;
     private final Map<String, AttemptWindow> attempts = new HashMap<>();
@@ -238,7 +240,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 if (packed && in.read() != -1) throw new IOException("Trailing server save data");
             }
         }
-        chunks = profile == SessionProfile.CHUNKS
+        chunks = profile == SessionProfile.CHUNKS || profile == SessionProfile.CITY
                 ? new ChunkStream(terrain.version,models,edits.values()) : null;
         voxels = new WorldVoxels(terrain);
         edits.values().forEach(voxels::apply);
@@ -524,7 +526,9 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             out.writeInt(initialDrops.size());
             for (ItemDrop drop : initialDrops.values()) drop.write(out);
-            initialCity.write(out, 17);
+            if (profile == SessionProfile.CITY)
+                CityStream.writeLogin(out,city.history.identity(),initialCity,peer.pose);
+            else initialCity.write(out, 17);
             out.flush();
             peer.box.writing = null;
             input.family = Family.READY;
@@ -567,7 +571,9 @@ public final class MultiplayerServer implements AutoCloseable {
                     if (!readyDrops.containsKey(drop.id())) peer.enqueue(removeFrame(drop));
                 var join = joinFrame(peer);
                 peer.enqueue(join);
-                peer.enqueue(cityState());
+                if (profile == SessionProfile.CITY)
+                    peer.publishCity(new CityStream.Publication(++cityRevision,city.frame()),null);
+                else peer.enqueue(cityState());
                 // Only the deadline or the handoff can claim this transport.
                 if (!running || peer.box.stopped() || !admissions.remove(transport))
                     throw new SocketException("Admission expired");
@@ -602,6 +608,14 @@ public final class MultiplayerServer implements AutoCloseable {
                     metrics.reject(Rejection.MESSAGE_RATE);
                     recordTransportFailure(TransportFailure.MESSAGE_RATE);
                     throw new IOException("Message rate exceeded");
+                }
+                if (profile == SessionProfile.CITY && type == Protocol.CITY_REQUEST) {
+                    synchronized (this) {
+                        // Collapse duplicate requests. Service on a publication tick only.
+                        peer.cityRepair = true;
+                    }
+                    input.complete(Family.CITY_REQUEST);
+                    continue;
                 }
                 if (ack || repair) {
                     long id = in.readLong();
@@ -702,7 +716,7 @@ public final class MultiplayerServer implements AutoCloseable {
                             }
                             peer.enqueue(new Event(Protocol.CITY_RESULT, null, null, result, 0, true));
                             cityCommandStage = CityCommandStage.REPLY_QUEUED;
-                            broadcast(cityState());
+                            if (profile != SessionProfile.CITY) broadcast(cityState());
                         } else if (type == Protocol.MOVE) {
                             checkPose(peer, pose);
                             updateHealth(peer, pose);
@@ -1190,7 +1204,19 @@ public final class MultiplayerServer implements AutoCloseable {
         if (!city.config().city()) advanceBridges();
         city.advance((now - lastTick) / 1e9);
         lastTick = now;
-        if (++cityTicks % 2 == 0) broadcast(cityState());
+        if (++cityTicks % 2 == 0) {
+            if (profile != SessionProfile.CITY) broadcast(cityState());
+            else if (!peers.isEmpty()) {
+                var reference = city.frame();
+                try {
+                    var publication = new CityStream.Publication(++cityRevision,reference);
+                    for (var peer : peers.values()) peer.publishCity(publication,reference);
+                } catch (IOException invalid) {
+                    // A frame outside the transport budget must not stop scheduled simulation.
+                    for (var peer : peers.values()) deadlines.execute(peer::disconnect);
+                }
+            }
+        }
         if (drops.isEmpty()) return;
         var pickups = spatial.new Pickups();
         var iterator = drops.entrySet().iterator();
@@ -1415,6 +1441,26 @@ public final class MultiplayerServer implements AutoCloseable {
         Frame latest, distant;
         final Map<Integer,Frame> sent = new HashMap<>();
         float fallTop;
+        CityStream.Cursor cityCursor;
+        boolean cityRepair;
+        long lastRepair;
+
+        void publishCity(CityStream.Publication publication, CityFrame reference) throws IOException {
+            if (box.stopped()) return;
+            long now = System.nanoTime();
+            boolean repair = cityRepair && (lastRepair == 0 || now-lastRepair >= 1_000_000_000L);
+            var update = publication.update(repair ? null : cityCursor, pose);
+            if (cityCursor == null || repair || streams.deliverCityDelta(pose.id(),update.next().revision(),reference)) {
+                enqueue(update.overview());
+                enqueue(update.local());
+            }
+            if (!box.stopped()) cityCursor = update.next();
+            if (repair) {
+                cityRepair = false;
+                lastRepair = now;
+            }
+        }
+
         long lastModel, lastCity, lastHistory;
         BridgeAuthority.Subscription bridge;
         final java.util.concurrent.atomic.AtomicBoolean historyPending=new java.util.concurrent.atomic.AtomicBoolean();
@@ -1815,7 +1861,7 @@ public final class MultiplayerServer implements AutoCloseable {
         Integer explicitPort = null;
         var terrainOptions = new TerrainOptions();
         long seed = Terrain.DEFAULT_SEED;
-        boolean cityGame = false, cycle = true, bricks = false, streamChunks = false;
+        boolean cityGame = false, cycle = true, bricks = false, streamChunks = false, streamCity = false;
         double daySeconds = 1200, startHour = 8;
         String atmospherePreset="earth";double atmosphereHaze=1,atmosphereThickness=1;
         Path save = Path.of("world.dat"),
@@ -1839,6 +1885,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--atmosphere" -> atmospherePreset=args[++i];
                 case "--atmosphere-haze" -> atmosphereHaze=Double.parseDouble(args[++i]);
                 case "--atmosphere-thickness" -> atmosphereThickness=Double.parseDouble(args[++i]);
+                case "--city-stream" -> streamCity = true;
                 case "--chunk-stream" -> streamChunks = true;
                 case "--brick-edits" -> bricks = true;
                 case "--subscriptions" ->
@@ -1857,10 +1904,15 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--create-account" -> create = args[++i];
                 default ->
                         throw new IllegalArgumentException(
-                                "Usage: --session-limit 32|64|128 [--subscriptions off|shadow|filter] [--brick-edits|--chunk-stream] --bind ADDRESS --port PORT --world FILE --accounts FILE"
+                                "Usage: --session-limit 32|64|128 [--subscriptions off|shadow|filter] [--brick-edits|--chunk-stream|--city-stream] --bind ADDRESS --port PORT --world FILE --accounts FILE"
                                         + " --tls-dir DIRECTORY --seed NUMBER --terrain-version 1|2|3|4|5|6 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --create-account NAME"
                                         + " --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
+        if (streamCity) {
+            if (bricks || streamChunks || profile != SessionProfile.STANDARD || mode != Subscriptions.Mode.OFF)
+                throw new IllegalArgumentException("--city-stream requires 32 sessions and exclusive stream mode");
+            profile = SessionProfile.CITY;
+        }
         if (streamChunks) {
             if (bricks || profile != SessionProfile.STANDARD || mode != Subscriptions.Mode.OFF)
                 throw new IllegalArgumentException("--chunk-stream requires 32 sessions, subscriptions off and no --brick-edits");

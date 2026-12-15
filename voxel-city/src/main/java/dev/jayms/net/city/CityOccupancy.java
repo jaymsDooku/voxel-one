@@ -24,14 +24,14 @@ public final class CityOccupancy {
                     && z < c.z() + .3f
                     && y + height > c.y()
                     && y < c.y() + 1.8f) return true;
-        for (var h : frame.horses())
+        for (var h : frame.visibleHorses())
             if (x + width > h.x() - .7f
                     && x < h.x() + .7f
                     && z + depth > h.z() - 1.2f
                     && z < h.z() + 1.2f
                     && y + height > h.y()
                     && y < h.y() + 2.3f) return true;
-        for (var c : frame.agriculture().cows())
+        for (var c : frame.visibleCows())
             if (x + width > c.x() - .5f
                     && x < c.x() + .5f
                     && z + depth > c.z() - .8f
