@@ -35,6 +35,7 @@ public final class RenderPipeline implements AutoCloseable {
     private World sceneWorld;
     private long sceneRevision=Long.MIN_VALUE;
     public int visibleChunks, occludedChunks;
+    public long submittedDetailQuads, submittedDetailBytes;
     private final MaterialTextures materials = new MaterialTextures();
     private final WorldLighting lighting = new WorldLighting();
     private final SkyVisibilityScheduler skyVisibility=new SkyVisibilityScheduler();
@@ -627,6 +628,7 @@ public final class RenderPipeline implements AutoCloseable {
         updateAtmosphere(view, camera, isometric);
         viewProjection.set(projection).mul(view);
         visibleChunks = occludedChunks = 0;
+        submittedDetailQuads = submittedDetailBytes = 0;
         int width = scaled(w);
         int height = scaled(h);
         if (width != actualWidth() || height != actualHeight()) {
@@ -894,7 +896,10 @@ public final class RenderPipeline implements AutoCloseable {
         if (chunk.getMesh() == null) return;
         float x=p.chunkX()*16,y=p.chunkY()*16,z=p.chunkZ()*16;
         if (!hiZ.visible(viewProjection,x,y,z)) { occludedChunks++; return; }
-        visibleChunks++; gpuDraw.draw(chunk.getMesh(),viewProjection,x,y,z);
+        gpuDraw.draw(chunk.getMesh(),viewProjection,x,y,z);
+        visibleChunks++;
+        submittedDetailQuads += chunk.installedQuads();
+        submittedDetailBytes += chunk.installedBytes();
     }
 
     public void prepareHeld(ShaderProgram shader) {

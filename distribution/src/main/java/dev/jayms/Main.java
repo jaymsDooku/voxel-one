@@ -243,6 +243,7 @@ public class Main {
     private RenderDebug renderDebug = RenderDebug.OFF;
     private long debugRefresh;
     private double frameMillis;
+    private final DensityStats densityStats = new DensityStats();
     private String[] debugLines;
     private DistantTerrainRenderer.Stats terrainStats;
     private int fps = -1, fpsFrames;
@@ -1085,11 +1086,13 @@ public class Main {
     }
 
     private void loop() throws Exception {
+        densityStats.reset();
         double previous = glfwGetTime();
         while (!window.shouldClose()) {
             long frameStart=System.nanoTime();
             graphics.tick();
             Mesh.beginFrame();
+            detailedMeshes.beginFrame();
             if (frameObserver != null) frameObserver.beforeFrame(this);
             double now = glfwGetTime();
             double frameElapsed = now - previous;
@@ -1257,6 +1260,7 @@ public class Main {
             if(cap>0){long wait=1_000_000_000L/cap-(System.nanoTime()-frameStart);if(wait>0)java.util.concurrent.locks.LockSupport.parkNanos(wait);}
             window.pollEvents();
             double millis=(System.nanoTime()-frameStart)/1e6;menu.graphics.frame((float)millis);
+            densityStats.record(millis / 1000, detailedMeshes.uploadBytes);
             if(performance.active())recordPerformance(millis);
         }
     }
@@ -1664,18 +1668,34 @@ public class Main {
             debugRefresh = now;
             terrainStats = distant.stats();
             var t = terrainStats;
+            var loaded = DensityStats.loaded(world, detailedMeshes);
+            var failures = detailedMeshes.failures();
+            var window = densityStats.window();
             debugLines = new String[] {
                 Controls.keyName(controls.code(RENDER_DEBUG)) + "   RENDER  /  "
                         + (renderDebug == RenderDebug.LOD ? "LOD COLOURS" : "STATISTICS"),
                 String.format(Locale.ROOT, "Frame %.2f ms  |  CPU render %.2f ms  |  GPU %s",
                         frameMillis, renderNanos / 1e6, duration(rendering.gpuMillis())),
+                window.samples() == 0 ? "Frame percentiles unavailable" : String.format(Locale.ROOT,
+                        "Last %d frames p50/95/99 ms  %.1f / %.1f / %.1f",
+                        window.samples(), window.p50(), window.p95(), window.p99()),
                 "Draws " + Mesh.drawCalls() + "  |  Triangles " + Mesh.triangles(),
                 "Chunks " + world.getLoadedChunks().size() + "  |  Visible " + rendering.visibleChunks
                         + "  |  Occluded " + rendering.occludedChunks,
+                "Loaded occupied fine cells " + loaded.occupied() + "  |  Logical SVO entries " + loaded.nodes(),
+                String.format(Locale.ROOT, "Installed detail  %d quads / %.3f MiB", loaded.quads(),
+                        loaded.bytes() / 1048576.),
+                String.format(Locale.ROOT, "Submitted detail  %d quads / %.3f MiB", rendering.submittedDetailQuads,
+                        rendering.submittedDetailBytes / 1048576.),
+                "Failed now  |  Retained " + loaded.retained() + "  |  No detail " + loaded.absent(),
+                "Failures total  |  Budget " + failures.budget() + "  Build " + failures.build()
+                        + "  Upload " + failures.upload(),
                 "Mesh jobs " + detailedMeshes.queued() + "  |  Waiting " + detailedMeshes.waiting()
                         + "  |  Oldest " + detailedMeshes.oldestMillis() + " ms",
                 String.format(Locale.ROOT, "Detail upload %.2f ms  /  %d KiB",
-                        detailedMeshes.uploadNanos / 1e6, detailedMeshes.uploadBytes / 1024),
+                        detailedMeshes.uploadNanos / 1e6, detailedMeshes.uploadBytes / 1024)
+                        + (window.samples() == 0 ? "  |  Rate unavailable" :
+                            String.format(Locale.ROOT, "  |  %.2f MiB/s", window.uploadMiBps())),
                 "DISTANT TERRAIN  /  Wanted " + t.wanted(),
                 String.format(Locale.ROOT, "Resident %d / %d  |  %.2f / %d MiB",
                         t.resident(), t.maxTiles(), t.bytes() / 1048576.,
@@ -1693,11 +1713,15 @@ public class Main {
                 "SUBMITTED BY STEP  /  Near chunks use normal shading"
             };
         }
-        float scale = Math.min(1.45f, Math.min(framebufferWidth / 500f, Math.max(.25f,(framebufferHeight - 160f) / 310f)));
-        float width = 310 * scale;
-        for (String line : debugLines) width = Math.max(width, overlay.textWidth(line, scale));
+        float width = 310;
+        for (String line : debugLines) width = Math.max(width, overlay.textWidth(line, 1));
+        float rows = debugLines.length + (RenderDebug.PALETTE.size() + 1) / 2;
+        float scale = Math.min(1.45f, Math.min((framebufferWidth - 40) / width,
+                (framebufferHeight - 92) / (rows * 13)));
+        if (scale <= 0) return;
+        width *= scale;
         float x = framebufferWidth - width - 24, y = 76;
-        overlay.rectangle(x - 10, y - 10, width + 20, (debugLines.length + 4) * 13 * scale + 16,
+        overlay.rectangle(x - 10, y - 10, width + 20, rows * 13 * scale + 16,
                 .015f, .035f, .065f, .91f);
         for (String line : debugLines) {
             overlay.text(line, x, y, scale);
