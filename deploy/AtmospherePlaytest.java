@@ -216,6 +216,15 @@ public class AtmospherePlaytest {
         atmosphere.update(camera,new Vector3f(1,1,0).normalize());
         require(atmosphere.rebuilding(),"Sun change starts view rebuild");
         require((int)field(atmosphere,"trans")==initial&&atmosphere.staticRevision==revision,"Sun reuses static tables");
+        // Returning to the published sun cancels the pending view before scheduling a retry.
+        long published = atmosphere.revision;
+        atmosphere.update(camera, sun);
+        require(!atmosphere.rebuilding() && atmosphere.lastRowsSubmitted == 0,
+                "Returning to the published sun discards stale work");
+        require(atmosphere.revision == published, "Cancelled view never reaches the scene");
+        atmosphere.update(camera, sun);
+        require(atmosphere.rebuilding(), "Dirty view retries on the following frame");
+
         atmosphere.profile(AtmosphereConfig.hazy());atmosphere.update(camera,sun);
         require((int)field(atmosphere,"trans")==initial&&glIsTexture(initial),"Old initialized atlas retained during rebuild");
         atmosphere.profile(AtmosphereConfig.thin());

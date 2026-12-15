@@ -23,13 +23,23 @@ public final class PlanetAtmosphere implements AutoCloseable {
     private final ShaderProgram environmentPass=new ShaderProgram("shaders/fullscreen.vert","shaders/atmosphere-environment.frag");
     private final int fbo=glGenFramebuffers(),vao=glGenVertexArrays();
     private int trans,sky;
-    private AtmosphereConfig config=AtmosphereConfig.earth();
-    private Quality quality=Quality.LOW;
-    private AtmosphereConfig requestedConfig=config;
-    private Quality requestedQuality=quality;
-    private Job job;private int frame;
-    public int lastRowsSubmitted;public long staticRevision;public boolean initialized(){return trans!=0&&sky!=0;}
-    public boolean rebuilding(){return job!=null;}
+    private AtmosphereConfig config = AtmosphereConfig.earth();
+    private Quality quality = Quality.LOW;
+    private AtmosphereConfig requestedConfig = config;
+    private Quality requestedQuality = quality;
+    private Job job;
+    private int frame;
+    public int lastRowsSubmitted;
+    public long staticRevision;
+
+    public boolean initialized() {
+        return trans != 0 && sky != 0;
+    }
+
+    public boolean rebuilding() {
+        return job != null;
+    }
+
     private static java.util.List<Object> physics(AtmosphereConfig c){return java.util.List.of(c.enabled(),c.radius(),c.height(),c.molecular(),c.aerosolScattering(),c.aerosolExtinction(),c.absorption(),c.molecularScale(),c.aerosolScale(),c.absorptionCentre(),c.absorptionWidth(),c.anisotropy(),c.groundAlbedo(),c.solarIrradiance());}
     private final class Job {
         final AtmosphereConfig profile;final Quality q;final Vec p,s;final Matrix3f matrix;final int atlas,image,multiple;final boolean ownsAtlas;int stage,row;
@@ -61,14 +71,28 @@ public final class PlanetAtmosphere implements AutoCloseable {
         new Matrix4f(view).invert().transformDirection(viewDirection).normalize();
     }
 
-    private boolean dirty=true;
-    private double lastAltitude=Double.NaN,lastSun=Double.NaN;
+    private boolean dirty = true;
+    private double lastAltitude = Double.NaN;
+    private double lastSunCosine = Double.NaN;
     private Vec lastDirection;
     public double rebuildCpuMillis;
     public long revision;
-    public AtmosphereConfig config(){return config;}
-    public void profile(AtmosphereConfig value) {if(!requestedConfig.equals(value)){requestedConfig=value;dirty=true;}}
-    public void quality(Quality value) {if(requestedQuality!=value){requestedQuality=value;dirty=true;}}
+
+    public AtmosphereConfig config() {
+        return config;
+    }
+
+    public void profile(AtmosphereConfig value) {
+        if (requestedConfig.equals(value)) return;
+        requestedConfig = value;
+        dirty = true;
+    }
+
+    public void quality(Quality value) {
+        if (requestedQuality == value) return;
+        requestedQuality = value;
+        dirty = true;
+    }
 
     private static Vector3f floatVector(Vec v) {
         return new Vector3f((float) v.x(), (float) v.y(), (float) v.z());
@@ -102,19 +126,49 @@ public final class PlanetAtmosphere implements AutoCloseable {
         sun = planetSun(transform, worldSun);
     }
 
+    private boolean needsRebuild() {
+        if (dirty || lastDirection == null || !Double.isFinite(lastAltitude)) return true;
+        double altitude = position.length() - config.radius();
+        double sunCosine = position.unit().dot(sun);
+        return sun.sub(lastDirection).length() > .002
+                || Math.abs(altitude - lastAltitude) > Math.max(2, altitude * .002)
+                || Math.abs(sunCosine - lastSunCosine) > .002;
+    }
+
+    // Allow more drift during a rebuild so ordinary camera movement cannot starve it.
+    private boolean obsolete(Job pending, Vec nextPosition, Vec nextSun) {
+        if (!pending.profile.equals(requestedConfig) || pending.q != requestedQuality) return true;
+        double previousHeight = pending.p.length() - pending.profile.radius();
+        double nextHeight = nextPosition.length() - requestedConfig.radius();
+        return Math.abs(nextHeight - previousHeight) > Math.max(100, Math.abs(previousHeight) * .1)
+                || nextSun.sub(pending.s).length() > .1;
+    }
+
+    private void scheduleRebuild(Vector3f camera, Vector3f worldSun) {
+        boolean changed = needsRebuild();
+        if (job == null && !changed) return;
+
+        Matrix3f basis = worldToPlanet(requestedConfig);
+        Vec nextPosition = planetPosition(requestedConfig, camera);
+        Vec nextSun = planetSun(basis, worldSun);
+        if (job != null) {
+            if (!obsolete(job, nextPosition, nextSun)) return;
+            job.discard();
+            job = null;
+            dirty = true;
+        }
+        // If the camera returned to the published view, defer the dirty retry one frame.
+        if (changed) job = new Job(requestedConfig, requestedQuality, nextPosition, nextSun, basis);
+    }
+
     public void update(Vector3f camera, Vector3f worldSun) {
         worldCamera.set(camera);
         updatePlanetView(camera, worldSun);
-        double altitude=position.length()-config.radius(),sunCos=position.unit().dot(sun);
-        boolean changed=dirty||lastDirection==null||sun.sub(lastDirection).length()>.002||!Double.isFinite(lastAltitude)||Math.abs(altitude-lastAltitude)>Math.max(2,altitude*.002)||Math.abs(sunCos-lastSun)>.002;
-        lastRowsSubmitted=0;frame++;
-        if(job!=null){
-            Matrix3f requestedMatrix=worldToPlanet(requestedConfig);Vec nextPosition=planetPosition(requestedConfig,camera),nextSun=planetSun(requestedMatrix,worldSun);
-            double previousHeight=job.p.length()-job.profile.radius(),nextHeight=nextPosition.length()-requestedConfig.radius();
-            if(!job.profile.equals(requestedConfig)||job.q!=requestedQuality||Math.abs(nextHeight-previousHeight)>Math.max(100,Math.abs(previousHeight)*.1)||nextSun.sub(job.s).length()>.1){job.discard();job=null;dirty=true;}
-        }
-        if(job==null&&changed){Matrix3f m=worldToPlanet(requestedConfig);job=new Job(requestedConfig,requestedQuality,planetPosition(requestedConfig,camera),planetSun(m,worldSun),m);}
-        if(job==null||initialized()&&frame%requestedQuality.interval!=0)return;
+        lastRowsSubmitted = 0;
+        frame++;
+        scheduleRebuild(camera, worldSun);
+        if (job == null || (initialized() && frame % requestedQuality.interval != 0)) return;
+
         long start=System.nanoTime();int oldFbo=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING),oldRead=glGetInteger(GL_READ_FRAMEBUFFER_BINDING),oldVao=glGetInteger(GL_VERTEX_ARRAY_BINDING);
         int[] viewport=new int[4];glGetIntegerv(GL_VIEWPORT,viewport);boolean depth=glIsEnabled(GL_DEPTH_TEST),blend=glIsEnabled(GL_BLEND),cull=glIsEnabled(GL_CULL_FACE),scissor=glIsEnabled(GL_SCISSOR_TEST);
         int[] box=new int[4];glGetIntegerv(GL_SCISSOR_BOX,box);
@@ -134,7 +188,7 @@ public final class PlanetAtmosphere implements AutoCloseable {
                     if(j.stage==1){glDisable(GL_SCISSOR_TEST);glActiveTexture(GL_TEXTURE15);glBindTexture(GL_TEXTURE_2D,j.atlas);glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,j.q.transHeight,0,0,j.q.multipleSize,j.q.multipleSize);glEnable(GL_SCISSOR_TEST);}
                     if(j.stage==2){if(trans!=0&&j.ownsAtlas)glDeleteTextures(trans);if(sky!=0)glDeleteTextures(sky);glDeleteTextures(j.multiple);
                         trans=j.atlas;sky=j.image;config=j.profile;quality=j.q;updatePlanetView(camera, worldSun);
-                        lastAltitude=j.p.length()-config.radius();lastSun=j.p.unit().dot(j.s);lastDirection=j.s;dirty=false;revision++;if(j.ownsAtlas)staticRevision++;job=null;
+                        lastAltitude=j.p.length()-config.radius();lastSunCosine=j.p.unit().dot(j.s);lastDirection=j.s;dirty=false;revision++;if(j.ownsAtlas)staticRevision++;job=null;
                     }else{j.stage++;j.row=0;}
                 }
             }
