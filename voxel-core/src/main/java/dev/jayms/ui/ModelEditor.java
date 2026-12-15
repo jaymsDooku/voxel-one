@@ -30,7 +30,8 @@ public final class ModelEditor implements AutoCloseable {
     };
     private ModelDefinition definition = ModelGenerators.flowerPot();
     private final Deque<ModelDefinition> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
-    private Mesh mesh, floorMesh, cursorMesh;
+    private ModelMesh mesh;
+    private Mesh floorMesh, cursorMesh;
     private ModelSculptor.Tool tool = ModelSculptor.Tool.ADD;
     private int brush = 1, paintColor = PALETTE[0];
     private boolean sculpting, colorFocus;
@@ -418,7 +419,7 @@ public final class ModelEditor implements AutoCloseable {
         Layout l = layout(w, h);
         if (dirty) {
             try {
-                Mesh next = VoxelModelRenderer.mesh(definition);
+                ModelMesh next = VoxelModelRenderer.mesh(definition);
                 if (mesh != null) mesh.close();
                 mesh = next;
             } catch (IOException e) {
