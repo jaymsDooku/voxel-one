@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T09:24:31+00:00",
+  "updatedAt": "2026-12-15T09:31:33+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6477,8 +6477,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "Run 3 completed two hours with 64 active and all 9,216,000 moves and 115,200 edits. All final replicas converged in 49 ms. Default restart and gateway passed. Position p95 203 ms missed the 200 ms target. Fault latency also exceeded targets. Testing scheduling under measured host contention.",
-      "updatedAt": "2026-12-15T09:08:17+00:00"
+      "note": "A shared batch timer lowered task switches in short comparison trials. Final pilot met movement, edit, fault and rollback targets. 58 regression tests plus 16 focused retests passed. Started a fresh two-hour qualification on efa747d with unchanged workload and thresholds.",
+      "updatedAt": "2026-12-15T09:31:33+00:00"
     },
     {
       "id": "phy-009",
