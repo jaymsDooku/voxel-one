@@ -1,0 +1,7 @@
+run,action,operation,elapsed_ns,latency_ns,r,g,b,start_index,visible_index,timing_valid
+hd6a,0,blue,3531294666,3530599916,10,9,254,0,2,true
+hd6a,1,undo,16035675448,3952611167,254,9,10,10,12,true
+hd6a,2,blue,29319722818,4238871003,10,9,254,20,22,true
+hd6b,0,blue,2560498726,2559931547,10,9,254,0,2,true
+hd6b,1,undo,10796076993,2385341930,254,9,10,10,12,true
+hd6b,2,blue,19365923158,2633515923,10,9,254,20,22,true
