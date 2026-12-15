@@ -2,6 +2,7 @@ package dev.jayms.net;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import dev.jayms.DenseDistrict;
 import dev.jayms.net.city.*;
 import dev.jayms.net.model.ModelLibrary;
 import java.io.*;
@@ -28,6 +29,52 @@ class BrickSessionTest {
     private MultiplayerClient client(MultiplayerServer server, boolean register) throws IOException {
         return new MultiplayerClient("127.0.0.1",server.port(),"visitor","test-password".toCharArray(),
                 register,identity.fingerprint());
+    }
+
+    @Test void denseDistrictReplaysEveryOverrideAndModelAcrossReconnect() throws Exception {
+        identity=SecureTransport.server(root.resolve("tls"));
+        accounts=new AccountStore(null);
+        var file=root.resolve("server.dat");
+        var district=DenseDistrict.create(root.resolve("offline.dat"));
+        try(var out=new DataOutputStream(Files.newOutputStream(file))) {
+            out.writeInt(Protocol.MAGIC);
+            out.writeInt(-9);
+            out.writeLong(district.seed);
+            out.writeInt(district.generatorVersion);
+            district.models.write(out);
+            BrickEdits.write(out,BrickEdits.Frame.snapshot(district.generatorVersion,district.edits),district.models);
+            out.writeInt(0);
+            out.writeInt(0);
+        }
+        var changes=List.of(DenseDistrict.BLUE,DenseDistrict.PANEL,DenseDistrict.BLUE);
+        try (var server=start(file)) {
+            try (var c=client(server,true)) {
+                assertEquals(SessionProfile.BRICKS.version,c.serverProtocol);
+                assertEquals(List.copyOf(district.edits.values()),c.initialEdits);
+                AdmissionStage.await(server,1);
+                for(var e:changes) {
+                    server.applyCityEdits(List.of(e));
+                    WorldVoxels.remember(district.edits,e);
+                }
+                var seen=new ArrayList<Protocol.Edit>();
+                long deadline=System.nanoTime()+5_000_000_000L;
+                while(seen.size()<changes.size() && System.nanoTime()<deadline) {
+                    seen.addAll(c.poll());
+                    Thread.sleep(5);
+                }
+                assertEquals(changes,seen);
+            }
+            AdmissionStage.await(server,0);
+            try(var c=client(server,false)) {
+                assertEquals(district.models.get(9).definition().fingerprint(),c.models.get(9).definition().fingerprint());
+                assertEquals(List.copyOf(district.edits.values()),c.initialEdits);
+            }
+            server.persist();
+        }
+        try(var server=start(file);var c=client(server,false)) {
+            assertEquals(district.models.get(9).definition().fingerprint(),c.models.get(9).definition().fingerprint());
+            assertEquals(List.copyOf(district.edits.values()),c.initialEdits);
+        }
     }
 
     @Test void exhaustedRevisionDeniesTrustedAndPlayerEditsBeforeMutation() throws Exception {
