@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T12:58:44+00:00",
+  "updatedAt": "2026-12-15T12:58:48+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7549,6 +7549,21 @@
       "status": "complete",
       "note": "Merged #337 at bcc9f0cd after re-review. Repeated 100 boundary cycles and resolved the dense transition disconnect. Independent loopback received and removed all 100,000 items. Filters remain opt-in.",
       "updatedAt": "2026-12-15T12:58:44+00:00"
+    },
+    {
+      "id": "net-09",
+      "title": "NET-09 \u00b7 Budget detail and certify 128 players",
+      "description": "Planning opt-in detail tiers and measurement of movement traffic for 64 local observers before and after adding 64 distant players, including a two-hour 128-client trial.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/229"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning opt-in detail tiers and measurement of movement traffic for 64 local observers before and after adding 64 distant players, including a two-hour 128-client trial.",
+      "updatedAt": "2026-12-15T12:58:48+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
