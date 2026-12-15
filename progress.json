@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:28:59+00:00",
+  "updatedAt": "2026-12-15T03:29:01+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6249,6 +6249,21 @@
       "status": "in_progress",
       "note": "PR #282 under independent review. 49 regression tests passed. Median flushes fell 90.8% while median p99 queue age rose 0.81 ms in short local eight-client trials. Healthy peers decoded 50 receipts in order during a separate stalled-reader test.",
       "updatedAt": "2026-12-15T03:25:07+00:00"
+    },
+    {
+      "id": "phy-008",
+      "title": "PHY-008 \u00b7 Update structural connectivity after local edits",
+      "description": "Planning and testing in isolated feature worktree after PR #281 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 193",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/193"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #281 merged.",
+      "updatedAt": "2026-12-15T03:29:01+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
