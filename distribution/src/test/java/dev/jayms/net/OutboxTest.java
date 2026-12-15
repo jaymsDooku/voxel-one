@@ -98,6 +98,40 @@ class OutboxTest {
         box.complete();
     }
 
+    @Test void denseDropsStayBoundedOrderedAndChargedUntilFlush() throws Exception {
+        var packed = new Outbox(metrics, timers, true);
+        var drop = new Frame(DROP, 0, false, new byte[19]);
+        for (int i=0; i<100000; i++) assertTrue(packed.offer(drop, i));
+        assertTrue(packed.queued() < MAX_COUNT);
+        assertEquals(1900000, packed.bytes());
+        assertEquals(0, packed.oldest().queuedAt());
+        assertTrue(packed.offer(new Frame(MODEL_DEFINE, 0, false, new byte[10]), 100000));
+        assertTrue(packed.offer(drop, 100001));
+        int seen = 0;
+        while (packed.queued() > 0) {
+            var batch = packed.drain(100002);
+            int size = 0;
+            for (var pending : batch) {
+                var frame = pending.frame();
+                size += frame.bytes().length;
+                if (frame.family()==MODEL_DEFINE) assertEquals(100000,seen);
+                else seen += frame.messages();
+            }
+            assertTrue(size <= BATCH_BYTES);
+            packed.complete();
+        }
+        assertEquals(100001, seen);
+        assertEquals(0, packed.bytes());
+
+        for (int i=0; i<2000; i++) assertTrue(packed.offer(drop, i));
+        var writing = packed.drain(2000);
+        assertEquals(38000,packed.bytes());
+        assertFalse(packed.offer(new Frame(BLOCK,0,false,new byte[MAX_BYTES-38000+1]),2001));
+        assertEquals(writing.get(0).frame().bytes().length,packed.bytes());
+        packed.complete();
+        assertEquals(0,packed.bytes());
+    }
+
     @Test void delayedBatchCannotResurrectAPreviousMembership() {
         box.offer(move(1), 0);
         var writing = box.drain(1);

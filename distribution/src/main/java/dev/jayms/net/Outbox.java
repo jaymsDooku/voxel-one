@@ -2,6 +2,7 @@ package dev.jayms.net;
 
 import dev.jayms.net.ServerMetrics.Family;
 import dev.jayms.net.ServerMetrics.Write;
+import java.io.ByteArrayOutputStream;
 import java.util.*;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -14,14 +15,27 @@ final class Outbox {
     static final long DELAY = 1_000_000L, MAX_AGE = 2_000_000_000L;
 
     // Serialized once per broadcast. The byte array is never mutated.
-    record Frame(Family family, int entity, boolean replaceable, byte[] bytes) {}
+    record Frame(Family family, int entity, boolean replaceable, byte[] bytes, int messages) {
+        Frame(Family family, int entity, boolean replaceable, byte[] bytes) {
+            this(family, entity, replaceable, bytes, 1);
+        }
+    }
     record Pending(Frame frame, long queuedAt, long fence) {}
 
     private final ServerMetrics metrics;
     private final ScheduledExecutorService timers;
     private boolean idle, wakeScheduled;
 
+    private final boolean packDrops;
+    private ByteArrayOutputStream dropTail;
+    private int tailCount;
+
     Outbox(ServerMetrics metrics, ScheduledExecutorService timers) {
+        this(metrics, timers, false);
+    }
+
+    Outbox(ServerMetrics metrics, ScheduledExecutorService timers, boolean packDrops) {
+        this.packDrops = packDrops;
         this.metrics = metrics;
         this.timers = timers;
     }
@@ -56,6 +70,38 @@ final class Outbox {
                 || (writing != null && now - writing.queuedAt() >= MAX_AGE);
     }
 
+    // The first DROP reserves one ordered position and its original deadline.
+    // Only the unpublished tail can grow. Charge every byte immediately and
+    // freeze the segment before another family, a pose fence, or a writer drain.
+    private boolean appendDrop(Frame frame) {
+        if (tailCount == 0) return false;
+        if (frame.family == Family.DROP) {
+            byte[] first = events.getLast().frame.bytes;
+            int size = dropTail == null ? first.length : dropTail.size();
+            if (size + frame.bytes.length <= BATCH_BYTES) {
+                if (dropTail == null) {
+                    dropTail = new ByteArrayOutputStream();
+                    dropTail.writeBytes(first);
+                }
+                dropTail.writeBytes(frame.bytes);
+                tailCount++;
+                return true;
+            }
+        }
+        sealDrops();
+        return false;
+    }
+
+    private void sealDrops() {
+        if (dropTail != null) {
+            var first = events.removeLast();
+            var frame = new Frame(Family.DROP, 0, false, dropTail.toByteArray(), tailCount);
+            events.addLast(new Pending(frame, first.queuedAt, first.fence));
+            dropTail = null;
+        }
+        tailCount = 0;
+    }
+
     // false means the caller owns cancellation. In-flight work stays charged until flush.
     synchronized boolean offer(Frame frame, long now) {
         if (stopped) return true;
@@ -68,7 +114,8 @@ final class Outbox {
         }
         bytes += frame.bytes.length;
         boolean replacing = prior != null && frame.replaceable;
-        if (bytes > MAX_BYTES || (!replacing && queued() + inFlight >= MAX_COUNT)) {
+        boolean appended = packDrops && appendDrop(frame);
+        if (bytes > MAX_BYTES || (!appended && !replacing && queued() + inFlight >= MAX_COUNT)) {
             stop();
             return false;
         }
@@ -80,8 +127,9 @@ final class Outbox {
             // may also depend on a model definition received since then.
             poses.put(frame.entity, new Pending(frame, replacing ? prior.queuedAt : now,
                     replacing ? Math.max(prior.fence, modelFence) : offered));
-        } else {
+        } else if (!appended) {
             events.add(new Pending(frame, now, ++offered));
+            if (packDrops && frame.family == Family.DROP) tailCount = 1;
             if (frame.family == Family.MODEL_DEFINE) modelFence = offered;
         }
         if (frame.family == Family.READY || before < BATCH_COUNT && queued() >= BATCH_COUNT
@@ -136,6 +184,7 @@ final class Outbox {
     }
 
     synchronized List<Pending> drain(long now) {
+        sealDrops();
         List<Pending> batch = new ArrayList<>();
         long first = now;
         while (queued() > 0 && batch.size() < BATCH_COUNT) {
@@ -171,6 +220,8 @@ final class Outbox {
 
     synchronized void stop() {
         stopped = true;
+        dropTail = null;
+        tailCount = 0;
         events.clear();
         poses.clear();
         bytes = inFlightBytes;

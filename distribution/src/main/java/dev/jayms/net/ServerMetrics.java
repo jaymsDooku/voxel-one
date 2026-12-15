@@ -75,12 +75,13 @@ public final class ServerMetrics {
 
     private static final class Counter {
         private long messages, bytes, failedFrames, failedBytes;
-        synchronized void add(long size, boolean success) {
+        void add(long size, boolean success) { add(size, success, 1); }
+        synchronized void add(long size, boolean success, int count) {
             if (success) {
-                messages++;
+                messages += count;
                 bytes += size;
             } else {
-                failedFrames++;
+                failedFrames += count;
                 failedBytes += size;
             }
         }
@@ -156,7 +157,7 @@ public final class ServerMetrics {
             } finally {
                 for (var pending : batch) {
                     var frame = pending.frame();
-                    sent.get(frame.family()).add(frame.bytes().length, success);
+                    sent.get(frame.family()).add(frame.bytes().length, success, frame.messages());
                 }
             }
         }

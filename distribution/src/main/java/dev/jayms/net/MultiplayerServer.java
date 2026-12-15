@@ -1312,7 +1312,7 @@ public final class MultiplayerServer implements AutoCloseable {
         final List<Frame> catchup = new ArrayList<>();
         int catchupBytes;
         boolean catchupOverflow;
-        final Outbox box = new Outbox(metrics, flushTimers);
+        final Outbox box = new Outbox(metrics, flushTimers, filtering);
         final ServerMetrics.Output output;
 
         Peer(Socket transport, ServerMetrics.Output output, String name, Protocol.Pose pose) {

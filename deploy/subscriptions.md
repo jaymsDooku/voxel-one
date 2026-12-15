@@ -69,7 +69,32 @@ names and interpolation state. Additional fixtures cover delayed polling,
 a paused writer, same-numbered player and drop, held model changes,
 rejected edit and craft poses, pickup, reconnect and READY catch-up.
 
-Local Surefire results across the ten classes were 60 tests passed and
-zero skipped after correcting the outbox fixture to use the wire's entity
-zero for MODEL_DEFINE. The first run passed 59 of 60. The focused rerun of
-OutboxTest and SubscriptionTest passed all 15 tests.
+## Dense item transitions
+
+The initial implementation disconnected a polling client when a two-block
+step brought 10,000 stationary drops into view. Reproduce that scenario with
+the following tests, including the READY race.
+
+```sh
+mvn -pl distribution -am -Dtest='SubscriptionTest#denseStepAndExit+readyReconcilesFrozenSnapshot,OutboxTest#denseDropsStayBoundedOrderedAndChargedUntilFlush' -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+In FILTER mode the server packs consecutive DROP messages into ordered
+segments of at most 32 KiB. Each segment retains the first message's age and
+occupies one of the 512 outbox slots. The 4 MiB cap includes queued and
+in-flight bytes. The same packing applies during READY and during gravity
+updates. Each DROP keeps its original wire encoding and counts separately
+in the message and byte totals. The STAGING client waits up to 500 ms for
+space in its existing 4,096-event queue before disconnecting. This gives
+the game thread time to poll without discarding or reordering events.
+
+The loopback test polls every 16 ms through two entries and exits, checking
+40,000 messages and 760,000 bytes. The frozen snapshot fixture changes
+2,000 item positions and removes one item before READY. An outbox unit
+test enqueues 100,000 drops, checks the following model boundary and
+verifies byte accounting through cancellation. The maximum-size exercise
+covers the queue only. Slow readers and sustained traffic beyond the byte
+or age budget can still disconnect.
+
+Local Surefire run after the dense-item fix passed all 62 tests in the ten
+classes above, with zero errors, failures or skips.

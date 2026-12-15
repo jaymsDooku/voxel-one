@@ -94,7 +94,8 @@ class SubscriptionTest {
 
     MultiplayerServer start(MultiplayerServer.Streams streams, Subscriptions.Mode mode) throws Exception {
         identity=SecureTransport.server(root.resolve("tls"));
-        var server=new MultiplayerServer("127.0.0.1",0,null,new AccountStore(null),identity.context(),
+        var file=root.resolve("pile.dat");
+        var server=new MultiplayerServer("127.0.0.1",0,java.nio.file.Files.exists(file) ? file : null,new AccountStore(null),identity.context(),
                 Terrain.DEFAULT_SEED,GameConfig.sandbox(),ProductionCatalog.cityGame(),3,streams,
                 SessionProfile.STAGING,mode);
         new Thread(new FutureTask<Void>(() -> { server.run(); return null; })).start();
@@ -236,7 +237,53 @@ class SubscriptionTest {
         } finally { resume.countDown(); }
     }
 
+    private int pile(int x, int count) throws IOException {
+        int floor = new Terrain(Terrain.DEFAULT_SEED,3).column(8,24).height()+2;
+        try (var out = new DataOutputStream(java.nio.file.Files.newOutputStream(root.resolve("pile.dat")))) {
+            out.writeInt(Protocol.MAGIC);
+            out.writeInt(-8);
+            out.writeLong(Terrain.DEFAULT_SEED);
+            out.writeInt(3);
+            new ModelLibrary().write(out);
+            out.writeInt(2);
+            new Protocol.Edit(x,floor,24,Blocks.STONE).write(out);
+            new Protocol.Edit(x,floor-1,24,Blocks.STONE).write(out);
+            out.writeInt(0);
+            out.writeInt(count);
+            for (int id=1; id<=count; id++)
+                new ItemDrop(id,Blocks.STONE,1,x+.5f,floor+1.3f,24.5f).write(out);
+        }
+        return floor;
+    }
+
+    @Test void denseStepAndExit() throws Exception {
+        int count = 10000;
+        pile(41,count);
+        try (var server=start(new MultiplayerServer.Streams(){},Subscriptions.Mode.FILTER);
+             var c=login(server,"visitor",true)) {
+            assertTrue(c.drops.isEmpty());
+            for (int offset : new int[]{2,-8,2,-8}) {
+                c.move(at(c,offset));
+                int expected = offset == 2 ? count : 0;
+                long end=System.nanoTime()+5_000_000_000L;
+                do {
+                    Thread.sleep(16);
+                    c.poll();
+                    assertTrue(c.connected(),c.status());
+                } while (c.drops.size()!=expected && System.nanoTime()<end);
+                assertEquals(expected,c.drops.size());
+                for (int id=1;id<=expected;id++) assertEquals(1,c.drops.get(id).count());
+            }
+            var sent=server.metricsSnapshot().sent().get(ServerMetrics.Family.DROP);
+            assertEquals(4L*count,sent.messages());
+            assertEquals(19L*4*count,sent.bytes());
+            assertNull(server.transportFailure());
+        }
+    }
+
     @Test void readyReconcilesFrozenSnapshot() throws Exception {
+        int count = 2000;
+        int floor = pile(23,count);
         var frozen=new CountDownLatch(1);
         var resume=new CountDownLatch(1);
         var streams=new MultiplayerServer.Streams() {
@@ -261,24 +308,30 @@ class SubscriptionTest {
         try (var server=start(streams,Subscriptions.Mode.FILTER);var a=login(server,"miner",true)) {
             var mine=new Protocol.Edit(11,(int)a.spawn.y()-1,24,0);
             assertTrue(a.edit(mine,a.spawn));
-            until(() -> a.drops.containsKey(1),a);
+            until(() -> a.drops.containsKey(count+1),a);
             streams.gate=true;
             var pending=new FutureTask<>(() -> login(server,"joining",true));
             new Thread(pending).start();
             assertTrue(frozen.await(5,TimeUnit.SECONDS));
+            server.applyCityEdits(List.of(new Protocol.Edit(23,floor,24,Blocks.AIR)));
             a.move(at(a,3));
-            until(() -> a.drops.isEmpty(),a);
+            until(() -> a.drops.size()==count
+                    && a.drops.values().stream().allMatch(d -> d.y()<floor+.3f),a);
             assertTrue(a.craft(999,at(a,100)));
             until(() -> !a.craftPending(),a);
             resume.countDown();
             try (var b=pending.get(5,TimeUnit.SECONDS)) {
                 assertEquals(a.spawn,b.players.get(a.id));
-                assertTrue(b.drops.containsKey(1));
+                assertEquals(count+1,b.drops.size());
+                assertTrue(b.drops.get(1).y()>floor+1);
                 assertTrue(b.subscribeBridges());
                 until(b::bridgeReady,a,b);
                 roster(b,Set.of());
                 roster(a,Set.of());
-                assertTrue(b.drops.isEmpty());
+                assertEquals(count,b.drops.size());
+                assertFalse(b.drops.containsKey(count+1));
+                assertTrue(b.drops.values().stream().allMatch(d -> d.y()<floor+.3f));
+                assertNull(server.transportFailure());
             }
         } finally { resume.countDown(); }
     }
