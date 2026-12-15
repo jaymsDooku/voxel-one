@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:35:30+00:00",
+  "updatedAt": "2026-12-15T01:35:51+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5849,6 +5849,21 @@
       "status": "in_progress",
       "note": "Preparing the protocol 30 baseline and planning server telemetry. Independent review follows the implementation.",
       "updatedAt": "2026-12-15T01:34:40+00:00"
+    },
+    {
+      "id": "phy-002",
+      "title": "PHY-002 \u00b7 Deterministic simulation clock",
+      "description": "Planning ordered commands, bounded catch-up and headless replay after PHY-001 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 187",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/187"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning ordered commands, bounded catch-up and headless replay after PHY-001 merged.",
+      "updatedAt": "2026-12-15T01:35:51+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
