@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T12:18:37+00:00",
+  "updatedAt": "2026-12-15T12:26:28+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7424,11 +7424,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/227"
+        },
+        {
+          "kind": "link",
+          "label": "Review and merged changes",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/333"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49537038209"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning nearby pickup and placement queries. Compare against exhaustive checks across negative coordinates, edges and corners and verify single ownership.",
-      "updatedAt": "2026-12-15T12:05:47+00:00"
+      "status": "complete",
+      "note": "PR #333 merged at d44241ae. 60 tests passed independently, including 5,000 seeded spatial comparisons with full scans, one recipient per pickup and conservation of partial stacks.",
+      "updatedAt": "2026-12-15T12:26:28+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
