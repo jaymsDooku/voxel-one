@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T23:18:55+00:00",
+  "updatedAt": "2026-12-15T23:21:53+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8709,11 +8709,81 @@
           "kind": "report",
           "label": "ft14 shadows.patch",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-shadows.patch"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 trials.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-trials.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 dark base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-dark-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 dark candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-dark-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 rows base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-rows-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 rows candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-rows-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 rows smoke.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-rows-smoke.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 flight.patch",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-flight.patch"
+        },
+        {
+          "kind": "report",
+          "label": "ft14rows check45 Parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14rows-check45-Parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14rows check45 Measure.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14rows-check45-Measure.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14rows check33 Parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14rows-check33-Parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14rows check33 Measure.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14rows-check33-Measure.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 final smoke.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-final-smoke.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft14final check45 Parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14final-check45-Parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14final check33 Parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14final-check33-Parity.csv"
         }
       ],
       "status": "in_progress",
-      "note": "PR #396 merged with production code unchanged. PR #397 fixes an invalid lighting result on both GL paths while matching every previously valid channel. About 47% of sampled direct lighting computations skipped. Measuring frame times with shadows off and on.",
-      "updatedAt": "2026-12-15T22:34:22+00:00"
+      "note": "Final #397 removes both experimental paths. GL 4.5 and 3.3 comparisons match every finite value and repair invalid RGB at one pixel on each path. 68 tests passed. Measuring the final default against the starting build.",
+      "updatedAt": "2026-12-15T23:21:53+00:00"
     },
     {
       "id": "distant-detail-vista",
