@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:53:33+00:00",
+  "updatedAt": "2026-12-15T01:59:15+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5844,11 +5844,21 @@
           "kind": "link",
           "label": "Scope and acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/221"
+        },
+        {
+          "kind": "link",
+          "label": "Merged changes and review evidence",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/246"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49440688905"
         }
       ],
-      "status": "in_progress",
-      "note": "Preparing the protocol 30 baseline and planning server telemetry. Independent review follows the implementation.",
-      "updatedAt": "2026-12-15T01:34:40+00:00"
+      "status": "complete",
+      "note": "PR #246 merged to master at 65acdd0 after independent review. All 36 local regression tests and Linux, Windows and browser checks passed. Simulated flush and checkpoint stalls were distinguishable.",
+      "updatedAt": "2026-12-15T01:59:15+00:00"
     },
     {
       "id": "phy-002",
