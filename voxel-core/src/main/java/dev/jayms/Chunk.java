@@ -37,6 +37,7 @@ public class Chunk implements AutoCloseable {
     }
 
     void generate(TerrainCell[] cells) {
+        countedVersion = Long.MIN_VALUE;
         blocks = dev.jayms.net.model.SparseVoxelOctree.generated(cells);
         for (int i = 0; i < cells.length; i++) {
             var cell = cells[i];
@@ -76,6 +77,23 @@ public class Chunk implements AutoCloseable {
         return blocks.isEmpty();
     }
 
+    private long countedVersion = Long.MIN_VALUE;
+    private int occupiedCells, logicalNodes;
+    private long installedQuads, installedBytes;
+    DetailedMeshScheduler.Failure failure;
+
+    private void countDensity() {
+        if (countedVersion == geometryVersion) return;
+        occupiedCells = blocks.occupied();
+        logicalNodes = blocks.nodes();
+        countedVersion = geometryVersion;
+    }
+
+    int occupiedCells() { countDensity(); return occupiedCells; }
+    int logicalNodes() { countDensity(); return logicalNodes; }
+    public long installedQuads() { return installedQuads; }
+    public long installedBytes() { return installedBytes; }
+
     private Mesh mesh;
     private float waterHeight = Float.NaN;
     public float waterHeight() { return waterHeight; }
@@ -83,6 +101,7 @@ public class Chunk implements AutoCloseable {
     private ChunkPos position;
 
     public void attach(World world, ChunkPos position) {
+        failure = null;
         this.world = world;
         this.position = position;
         notifiedGeometryVersion=Long.MIN_VALUE;
@@ -93,6 +112,7 @@ public class Chunk implements AutoCloseable {
     }
 
     public void markDirty() {
+        failure = null;
         meshRevision++;
         dirty = true;if(world!=null)world.meshDirty(position,this);
     }
@@ -237,6 +257,9 @@ public class Chunk implements AutoCloseable {
 
     public boolean installMesh(Mesh replacement,MeshData data,long revision) {
         if(meshRevision!=revision){if(replacement!=null)replacement.close();return false;}
+        installedQuads = data == null ? 0 : data.indices().length / 6L;
+        installedBytes = DetailedMeshScheduler.bytes(data);
+        failure = null;
         Mesh old=mesh;mesh=replacement;waterHeight=Float.NaN;
         if(data!=null&&data.surface()!=null)for(int i=0;i<data.vertices().length;i+=9)
             if(data.surface()[i/3+2]==-2&&data.vertices()[i+4]>.5f)
@@ -249,5 +272,8 @@ public class Chunk implements AutoCloseable {
     @Override
     public void close() throws Exception {
         if (mesh != null) mesh.close();
+        mesh = null;
+        installedQuads = installedBytes = 0;
+        failure = null;
     }
 }
