@@ -176,6 +176,87 @@ class ProtocolCompatibilityTest {
     }
 
     @Test
+    void repairsNeedAnExplicitWelcomeEvenOnCurrentProfiles() throws Exception {
+        var identity = SecureTransport.server(temp.resolve("repair-tls"));
+        for (var profile : SessionProfile.values()) {
+            for (String greeting : List.of("Welcome tester", "Welcome tester [road-repair-v10]",
+                    "Welcome other [road-repair-v1]", "Welcome tester [road-repair-v1]")) {
+                boolean supported = greeting.equals("Welcome tester [road-repair-v1]");
+                try (var listener = identity.context().getServerSocketFactory()
+                        .createServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
+                    listener.setSoTimeout(10000);
+                    var task = new FutureTask<Void>(() -> {
+                        if (profile != SessionProfile.STANDARD) try (var retry = listener.accept()) {
+                            retry.setSoTimeout(10000);
+                            request(new DataInputStream(retry.getInputStream()), Protocol.VERSION, false);
+                            reply(new DataOutputStream(retry.getOutputStream()), profile.version, false,
+                                    "Client version mismatch");
+                        }
+                        try (var socket = listener.accept()) {
+                            socket.setSoTimeout(10000);
+                            var in = new DataInputStream(socket.getInputStream());
+                            var out = new DataOutputStream(socket.getOutputStream());
+                            request(in, profile.version, false);
+                            reply(out, profile.version, true, greeting);
+                            profile.writeCapabilities(out);
+                            out.writeInt(1);
+                            new Protocol.Pose(1,8,20,24,0,0,0,0,false).write(out);
+                            out.writeUTF("tester");
+                            out.writeLong(Terrain.DEFAULT_SEED);
+                            out.writeInt(Terrain.CURRENT_VERSION);
+                            var models = new ModelLibrary();
+                            models.write(out);
+                            new Inventory().write(out);
+                            out.writeByte(20);
+                            if (profile == SessionProfile.BRICKS)
+                                BrickEdits.write(out, BrickEdits.Frame.snapshot(Terrain.CURRENT_VERSION,
+                                        new WorldVoxels.History()), models);
+                            else out.writeInt(0);
+                            out.writeInt(0);
+                            out.writeInt(0);
+                            CityFrame.empty(GameConfig.cityGame()).write(out,17);
+                            out.flush();
+                            assertEquals(Protocol.READY, in.readUnsignedByte());
+                            if (supported) {
+                                assertEquals(Protocol.CITY_COMMAND, in.readUnsignedByte());
+                                assertEquals(CityCommand.REPAIR_ROAD, CityCommand.read(in).kind());
+                                out.writeByte(Protocol.CITY_RESULT);
+                                out.writeUTF("Repair received");
+                            }
+                            assertEquals(Protocol.CITY_COMMAND, in.readUnsignedByte());
+                            assertEquals(CityCommand.ROAD, CityCommand.read(in).kind());
+                            out.writeByte(Protocol.CITY_RESULT);
+                            out.writeUTF("Road received");
+                            out.flush();
+                            assertEquals(-1, in.read());
+                        }
+                        return null;
+                    });
+                    var thread = new Thread(task);
+                    thread.setDaemon(true);
+                    thread.start();
+                    try (var client = new MultiplayerClient("127.0.0.1",listener.getLocalPort(),
+                            "tester","test-password".toCharArray(),false,identity.fingerprint())) {
+                        var replies = new java.util.ArrayList<String>();
+                        assertEquals(supported, client.cityCommand(
+                                new CityCommand(CityCommand.REPAIR_ROAD,1,List.of()), replies::add));
+                        if (!supported) assertTrue(client.notice().contains("server update"));
+                        assertTrue(client.cityCommand(new CityCommand(CityCommand.ROAD,0,List.of()), replies::add));
+                        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                        while (!client.notice().equals("Road received") && System.nanoTime()<deadline) {
+                            client.poll();
+                            Thread.sleep(10);
+                        }
+                        assertTrue(client.connected());
+                        assertEquals(supported ? List.of("Repair received","Road received") : List.of("Road received"), replies);
+                    }
+                    task.get(10,TimeUnit.SECONDS);
+                }
+            }
+        }
+    }
+
+    @Test
     void incompatibleVersionsAreRejectedWithActionableDiagnostics() throws Exception {
         var identity = SecureTransport.server(temp.resolve("tls"));
         // Protocol 22 is a supported reconnect target, covered by the aviation retry tests.

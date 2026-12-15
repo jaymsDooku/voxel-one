@@ -1676,7 +1676,7 @@ public class Main {
                 !isometric);
         if(!city().config().city()&&!world.nearbyReady(player.position().x,player.position().z,0)&&!inventoryHud.open)
             overlay.text("Loading nearby terrain...",20,80,1.3f,1,.8f,.4f,1);
-        if (!notice.isEmpty() && !inventoryHud.open)
+        if (!notice.isEmpty() && !inventoryHud.open && !(isometric && cityTools.displayingRepair(notice)))
             overlay.text(notice, 20, city().config().city() ? 132 : 99, 1.4f, 1, .8f, .4f, 1);
         if (!inventoryHud.open && Blocks.material(player.heldItem()) == Blocks.LED)
             overlay.text(

@@ -451,7 +451,7 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             long started = System.nanoTime();
             peer.box.writing = new Write(started, started);
-            authReply(out, true, "Welcome " + username);
+            authReply(out, true, SessionProfile.roadRepairWelcome(username));
             output.family = Family.SNAPSHOT;
             profile.writeCapabilities(out);
             out.writeInt(peer.pose.id());
@@ -474,7 +474,7 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             out.writeInt(initialDrops.size());
             for (ItemDrop drop : initialDrops.values()) drop.write(out);
-            initialCity.write(out);
+            initialCity.write(out, 17);
             out.flush();
             peer.box.writing = null;
             input.family = Family.READY;
@@ -1250,7 +1250,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private Event cityState() {
         try {
             var bytes = new ByteArrayOutputStream();
-            city.frame().write(new DataOutputStream(bytes));
+            city.frame().write(new DataOutputStream(bytes), 17);
             return new Event(
                     Protocol.CITY_STATE,
                     null,
