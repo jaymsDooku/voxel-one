@@ -28,7 +28,7 @@ public final class Measure extends AbstractJavaRule {
         for (var parameter : method.getFormalParameters()) {
             var type = parameter.getTypeNode();
             String text = type.getTextDocument().sliceOriginalText(type.getTextRegion()).toString();
-            parameters.add(text.replaceAll("\\s+", "") + (parameter.isVarargs() ? "..." : ""));
+            parameters.add(text.replaceAll("\\s+", ""));
         }
         return method.getName() + parameters;
     }

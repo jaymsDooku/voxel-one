@@ -39,20 +39,28 @@ class IndexTest(unittest.TestCase):
                 subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
                                 "-c", "commit.gpgsign=false", *args], cwd=root, env=env, check=True)
 
-            git("init", "-q")
+            git("init", "-q", "-b", "main")
             body = "\n".join(f"    n += {i};" for i in range(40))
-            for module, name in [("voxel-core", "Camera"), ("voxel-sandbox", "DenseDistrict")]:
+            for module, name in [("voxel-core", "Camera"), ("voxel-sandbox", "Café")]:
                 src = root / module / "src/main/java/dev/jayms"
                 src.mkdir(parents=True)
                 (src / f"{name}.java").write_text(
                     f"package dev.jayms;\nclass {name} {{\n"
                     "  void work(int n) {\n    if (n > 1) { while (n > 0) n--; }\n"
-                    + body + "\n  }\n  void work() {}\n  class Nested { void inner() {} }\n}\n")
+                    + body + "\n  }\n  void work(String... args) {}\n  class Nested { void inner() {} }\n}\n")
             git("add", ".")
             git("commit", "-qm", "old", date="2024-01-01T00:00:00Z")
-            source = src / "DenseDistrict.java"
+            source = src / "Café.java"
             source.write_text(source.read_text() + "// new\n")
             git("commit", "-qam", "recent")
+            git("checkout", "-qb", "experiment")
+            content = source.read_text()
+            source.write_text(content + "// experiment\n")
+            git("commit", "-qam", "experiment")
+            source.write_text(content)
+            git("commit", "-qam", "revert experiment")
+            git("checkout", "-q", "main")
+            git("merge", "--no-ff", "-qm", "merge reverted work", "experiment")
             revision, date, tables = collect(root)
             for dest in (base, out, out):
                 snapshot(dest, revision, date, tables)
@@ -67,9 +75,11 @@ class IndexTest(unittest.TestCase):
                 self.assertEqual((3, 3, 2, 43), db.execute(
                     "SELECT cyclomatic, cognitive_complexity, nesting, lines FROM methods "
                     "WHERE method_name = 'work(int)'").fetchone())
-                self.assertEqual([(0,), (1,)], db.execute("SELECT changes_90d FROM files ORDER BY path").fetchall())
+                self.assertEqual([(0,), (3,)], db.execute("SELECT changes_90d FROM files ORDER BY path").fetchall())
                 self.assertGreater(db.execute("SELECT sum(duplicate_lines) FROM files").fetchone()[0], 0)
-                self.assertEqual(3, db.execute("SELECT max(score) FROM hotspots").fetchone()[0])
+                self.assertEqual(2, db.execute(
+                    "SELECT count(*) FROM methods WHERE method_name='work(String...)'").fetchone()[0])
+                self.assertEqual(9, db.execute("SELECT max(score) FROM hotspots").fetchone()[0])
             summary = io.StringIO()
             with contextlib.redirect_stdout(summary):
                 compare(base, out)

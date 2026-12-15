@@ -27,16 +27,16 @@ Production Java at `aa3a30c34c21b6c17c38cf0e449d878fe1f393c6`.
 | [`DistantTerrainMesher.forest`](../../voxel-core/src/main/java/dev/jayms/DistantTerrainMesher.java#L384) | terrain | 28 | 63 | 16 |
 | [`DistantTerrainRenderer.update`](../../voxel-core/src/main/java/dev/jayms/DistantTerrainRenderer.java#L198) | graphics | 27 | 42 | 16 |
 | [`DistantTerrainRenderer.visibleIndices`](../../voxel-core/src/main/java/dev/jayms/DistantTerrainRenderer.java#L514) | graphics | 26 | 39 | 16 |
+| [`RenderPipeline.detail`](../../voxel-core/src/main/java/dev/jayms/render/RenderPipeline.java#L1055) | graphics | 13 | 22 | 28 |
 | [`MeshDataGenerator.strips`](../../voxel-core/src/main/java/dev/jayms/MeshDataGenerator.java#L259) | graphics | 35 | 68 | 9 |
-| [`RenderPipeline.detail`](../../voxel-core/src/main/java/dev/jayms/render/RenderPipeline.java#L1055) | graphics | 13 | 22 | 26 |
 | [`DistantTerrainMesher.skirts`](../../voxel-core/src/main/java/dev/jayms/DistantTerrainMesher.java#L439) | terrain | 24 | 34 | 16 |
 | [`DistantTerrainRenderer.render`](../../voxel-core/src/main/java/dev/jayms/DistantTerrainRenderer.java#L551) | graphics | 24 | 31 | 16 |
 | [`World.requestNear`](../../voxel-core/src/main/java/dev/jayms/World.java#L412) | world | 22 | 54 | 8 |
 | [`DistantTerrainMesher.changedTiles`](../../voxel-core/src/main/java/dev/jayms/DistantTerrainMesher.java#L312) | terrain | 8 | 24 | 16 |
 | [`DistantTerrainRenderer.reserveGroup`](../../voxel-core/src/main/java/dev/jayms/DistantTerrainRenderer.java#L390) | graphics | 14 | 23 | 16 |
+| [`RenderPipeline.pumpMainLighting`](../../voxel-core/src/main/java/dev/jayms/render/RenderPipeline.java#L505) | graphics | 13 | 13 | 28 |
 | [`DistantVolume.mesh`](../../voxel-core/src/main/java/dev/jayms/DistantVolume.java#L197) | terrain | 39 | 181 | 2 |
 | [`DistantTerrainMesher$Builder.face`](../../voxel-core/src/main/java/dev/jayms/DistantTerrainMesher.java#L526) | terrain | 24 | 22 | 16 |
-| [`Terrain.sampleColumn`](../../voxel-core/src/main/java/dev/jayms/net/Terrain.java#L163) | terrain | 15 | 22 | 16 |
 
 ## Highest cognitive complexity
 

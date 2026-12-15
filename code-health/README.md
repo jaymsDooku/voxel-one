@@ -31,7 +31,7 @@ the first 100. The `coupling` view counts distinct outgoing source-file edges.
 ## Measure and compare
 
 Use a full Git checkout, JDK 17, Maven 3.9+ and Python 3.10+. Maven resolves PMD
-and its dependencies on first use. The standalone [POM](pom.xml) stays outside the
+and its dependencies on first use. The standalone [POM](pmd.xml) stays outside the
 game reactor. Analysis reads tracked production Java sources under the two modules'
 `src/main/java` trees. Commit source edits first so the revision identifies the measured code.
 Tests, resources, shaders and other modules are outside this snapshot.

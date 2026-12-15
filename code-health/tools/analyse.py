@@ -6,7 +6,6 @@ import math
 import os
 from pathlib import Path
 import subprocess
-import sys
 
 HOME = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((HOME / "config.json").read_text())
@@ -32,15 +31,20 @@ def history(root, timestamp):
     changes = collections.Counter()
     latest = {}
     cutoff = int(timestamp) - 90 * 86400
-    log = git(root, "log", "--no-merges", "--no-renames", "--name-only",
-              "--format=commit %H %ct", "HEAD", "--", *ROOTS)
-    for line in log.splitlines():
-        if line.startswith("commit "):
-            _, revision, when = line.split()
-        elif line.endswith(".java"):
-            latest.setdefault(line, revision)
+    # Full history includes merged branches whose net diff is empty. NUL separators
+    # preserve Unicode paths regardless of the user's core.quotePath setting.
+    log = git(root, "log", "--full-history", "--no-merges", "--no-renames", "--name-only",
+              "-z", "--format=%H %ct", "HEAD", "--", *ROOTS)
+    for entry in log.split("\0"):
+        entry = entry.removeprefix("\n")
+        if not entry:
+            continue
+        if not entry.startswith(tuple(ROOTS)):
+            revision, when = entry.split()
+        elif entry.endswith(".java"):
+            latest.setdefault(entry, revision)
             if cutoff <= int(when) <= int(timestamp):
-                changes[line] += 1
+                changes[entry] += 1
     return changes, latest
 
 
@@ -49,7 +53,7 @@ def measure(root, paths):
     target.mkdir(exist_ok=True)
     manifest = target / "sources"
     manifest.write_text("".join(p + "\n" for p in paths), encoding="utf-8")
-    subprocess.run(["mvn.cmd" if os.name == "nt" else "mvn", "-q", "-B", "-f", HOME / "pom.xml",
+    subprocess.run(["mvn.cmd" if os.name == "nt" else "mvn", "-q", "-B", "-f", HOME / "pmd.xml",
                     "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath",
                     "-Dmdep.outputFile=target/classpath"], check=True)
     cp = (target / "classpath").read_text().strip()
@@ -87,7 +91,7 @@ def collect(root):
     if git(root, "rev-parse", "--is-shallow-repository").strip() == "true":
         raise ValueError("Full Git history required for churn. Run git fetch --unshallow.")
     revision, date, timestamp = git(root, "show", "-s", "--format=%H %cs %ct", "HEAD").split()
-    paths = sorted(p for p in git(root, "ls-files", "--", *ROOTS).splitlines() if p.endswith(".java"))
+    paths = sorted(p for p in git(root, "ls-files", "-z", "--", *ROOTS).split("\0") if p.endswith(".java"))
     for directory in ROOTS:
         if not any(p.startswith(directory + "/") for p in paths):
             raise ValueError(f"No tracked Java sources in {directory}")

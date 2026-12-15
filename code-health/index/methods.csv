@@ -473,7 +473,7 @@ dev.jayms.ShaderProgram,"setMatrix3(String,org.joml.Matrix3f)",139,5,1,0,0
 dev.jayms.ShaderProgram,"setMatrix4(String,Matrix4f)",124,10,1,0,0
 dev.jayms.ShaderProgram,"setVector3(String,float,float,float)",153,5,1,0,0
 dev.jayms.ShaderProgram,sky(boolean),34,5,2,1,1
-dev.jayms.ShaderProgram,"transformFeedback(String,String......)",69,5,3,1,1
+dev.jayms.ShaderProgram,"transformFeedback(String,String...)",69,5,3,1,1
 dev.jayms.ShaderProgram,"variant(String,String,String)",40,6,1,0,0
 dev.jayms.TerrainBuildQueue,peak(),21,1,1,0,0
 dev.jayms.TerrainBuildQueue,"reserve(long,Callable<DistantTerrainMesher.Prepared>)",23,7,2,1,1
@@ -708,7 +708,7 @@ dev.jayms.combat.CombatGeometry,"posePath(Arena,Vec3,Vec3,long)",108,12,12,7,1
 dev.jayms.combat.CombatGeometry,sign(double),199,3,3,3,2
 dev.jayms.combat.CombatGeometry,"supported(Arena,Vec3)",35,8,4,6,3
 dev.jayms.combat.CombatGeometry,"sweepAxis(double,double,double,double)",170,7,4,4,2
-dev.jayms.combat.CombatGeometry$PosePath,"PosePath(double,Vec3......)",125,4,1,0,0
+dev.jayms.combat.CombatGeometry$PosePath,"PosePath(double,Vec3...)",125,4,1,0,0
 dev.jayms.combat.CombatGeometry$PosePath,at(double),130,10,4,4,2
 dev.jayms.combat.CombatMovement,CombatMovement(),27,1,1,0,0
 dev.jayms.combat.CombatMovement,clean(double),69,3,2,1,1
@@ -718,9 +718,9 @@ dev.jayms.combat.CombatRules,debuff(),53,1,1,0,0
 dev.jayms.combat.CombatRules,fraction(double),66,3,5,2,1
 dev.jayms.combat.CombatRules,hcf(),54,1,1,0,0
 dev.jayms.combat.CombatRules,"initial(String,boolean)",55,7,1,0,0
-dev.jayms.combat.CombatRules,positive(double......),62,4,6,4,2
+dev.jayms.combat.CombatRules,positive(double...),62,4,6,4,2
 dev.jayms.combat.CombatRules,practice(),52,1,1,0,0
-dev.jayms.combat.CombatRules,ticks(int......),69,3,5,4,2
+dev.jayms.combat.CombatRules,ticks(int...),69,3,5,4,2
 dev.jayms.combat.CombatSimulation,"CombatSimulation(CombatRules,CombatWorld)",72,3,1,0,0
 dev.jayms.combat.CombatSimulation,"CombatSimulation(CombatRules,CombatWorld,Policy)",75,4,1,0,0
 dev.jayms.combat.CombatSimulation,"act(Actor,CombatIntent.Action)",192,17,16,18,7
@@ -903,7 +903,7 @@ dev.jayms.combat.client.PracticeItemIcons,"draw(Overlay,Item,float,float,float)"
 dev.jayms.combat.client.PracticeItemIcons,forItem(Item),151,15,13,0,1
 dev.jayms.combat.client.PracticeItemIcons,"icon(String,String,int[],String)",179,20,11,16,4
 dev.jayms.combat.client.PracticeItemIcons,name(Item),139,1,2,1,1
-dev.jayms.combat.client.PracticeItemIcons,"potion(String,int,int,int,String......)",167,11,4,6,3
+dev.jayms.combat.client.PracticeItemIcons,"potion(String,int,int,int,String...)",167,11,4,6,3
 dev.jayms.combat.duel.CourtyardCombatWorld,CourtyardCombatWorld(BasaltCourtyard.Fixture),11,1,1,0,0
 dev.jayms.combat.duel.CourtyardCombatWorld,"box(double,double,double,double,double,double)",12,3,1,0,0
 dev.jayms.combat.duel.CourtyardCombatWorld,"firstSolid(Vec3,Vec3,double)",15,9,8,4,1
@@ -2090,7 +2090,7 @@ dev.jayms.render.GraphicsProfile,shadowSize(),111,1,5,0,1
 dev.jayms.render.GraphicsProfile,validate(),92,9,28,19,4
 dev.jayms.render.GraphicsProfile,width(),76,1,1,0,0
 dev.jayms.render.GraphicsProfile,"with(Key,String)",80,1,1,0,0
-dev.jayms.render.GraphicsProfile$Key,"Key(Tab,String,String,String......)",46,1,1,0,0
+dev.jayms.render.GraphicsProfile$Key,"Key(Tab,String,String,String...)",46,1,1,0,0
 dev.jayms.render.GraphicsProfile$Key,help(),47,14,23,0,1
 dev.jayms.render.GraphicsTransaction,"GraphicsTransaction(R,GraphicsProfile,GraphicsProfile.Capabilities,Display,Factory<R>,Store,Consumer<R>)",17,1,1,0,0
 dev.jayms.render.GraphicsTransaction,"apply(GraphicsProfile,long)",21,16,11,17,3

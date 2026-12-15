@@ -25,7 +25,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: maven
-          cache-dependency-path: code-health/pom.xml
+          cache-dependency-path: code-health/pmd.xml
       - name: Test the index and rebuild the committed database
         run: |
           python3 -m unittest discover -s code-health/tests
