@@ -100,6 +100,9 @@ public class Chunk implements AutoCloseable {
     private DetailMesh detail = DetailMesh.EMPTY;
     public float waterHeight() { return detail.waterHeight(); }
     public List<Mesh> meshPages() { return detail.pages(); }
+    public boolean opaqueDetail() {
+        return !dirty && !detail.coarse() && detail.opaque() && detail.quads() > 0 && getMesh() != null;
+    }
     public BrickTexture brickTexture() { return detail.bricks(); }
     public boolean coarseMesh() { return detail.coarse() && detail.bricks() == null; }
     private World world;

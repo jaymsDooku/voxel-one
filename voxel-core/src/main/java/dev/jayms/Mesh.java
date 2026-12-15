@@ -281,10 +281,12 @@ public final class Mesh implements AutoCloseable {
         return indexCount;
     }
 
-    public void renderIndirect(int command) {
+    public void renderIndirect(int command) { renderIndirect(command, 0L); }
+
+    public void renderIndirect(int command, long offset) {
         bindWithSurface(1);
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, command);
-        glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, 0L);
+        glDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, offset);
         glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
         glBindVertexArray(0);
     }
