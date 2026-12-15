@@ -1,0 +1,150 @@
+[
+  {
+    "headRefOid": "1971309155ad59ae17eb144999206e88439fede7",
+    "mergeCommit": {
+      "oid": "b2848190beda6fb8c4f1c6e49e5ead17c8d655af"
+    },
+    "mergedAt": "2026-12-15T17:10:53Z",
+    "number": 379,
+    "state": "MERGED",
+    "url": "https://github.com/jaymsDooku/voxel-one/pull/379",
+    "checks": [
+      {
+        "name": "browser-games",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49595852050/job/152725849503",
+        "completedAt": "2026-12-15T16:57:35Z"
+      },
+      {
+        "name": "browser-games",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49595844834/job/152725712969",
+        "completedAt": "2026-12-15T16:58:16Z"
+      },
+      {
+        "name": "build (ubuntu-latest, linux)",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49595852050/job/152725849663",
+        "completedAt": "2026-12-15T17:07:54Z"
+      },
+      {
+        "name": "build (ubuntu-latest, linux)",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49595844834/job/152725713533",
+        "completedAt": "2026-12-15T17:08:45Z"
+      },
+      {
+        "name": "build (windows-latest, windows)",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49595852050/job/152725849317",
+        "completedAt": "2026-12-15T17:10:26Z"
+      },
+      {
+        "name": "build (windows-latest, windows)",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49595844834/job/152725713506",
+        "completedAt": "2026-12-15T17:09:44Z"
+      },
+      {
+        "name": "publish",
+        "conclusion": "SKIPPED",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49595852050/job/152736369708",
+        "completedAt": "2026-12-15T17:10:26Z"
+      },
+      {
+        "name": "publish",
+        "conclusion": "SKIPPED",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49595844834/job/152735824691",
+        "completedAt": "2026-12-15T17:09:44Z"
+      }
+    ]
+  },
+  {
+    "headRefOid": "83a92a4fc3bfc94b8f0b091bd827565e2fe1ae34",
+    "mergeCommit": {
+      "oid": "4f4062488576d8374460b826251c736848b7d4f2"
+    },
+    "mergedAt": "2026-12-15T17:53:01Z",
+    "number": 385,
+    "state": "MERGED",
+    "url": "https://github.com/jaymsDooku/voxel-one/pull/385",
+    "checks": [
+      {
+        "name": "browser-games",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49600732724/job/152743004657",
+        "completedAt": "2026-12-15T17:19:35Z"
+      },
+      {
+        "name": "browser-games",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49600703489/job/152742894717",
+        "completedAt": "2026-12-15T17:19:28Z"
+      },
+      {
+        "name": "build (ubuntu-latest, linux)",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49600732724/job/152743005558",
+        "completedAt": "2026-12-15T17:28:43Z"
+      },
+      {
+        "name": "build (ubuntu-latest, linux)",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49600703489/job/152742895330",
+        "completedAt": "2026-12-15T17:29:11Z"
+      },
+      {
+        "name": "build (windows-latest, windows)",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49600732724/job/152743005408",
+        "completedAt": "2026-12-15T17:30:11Z"
+      },
+      {
+        "name": "build (windows-latest, windows)",
+        "conclusion": "SUCCESS",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49600703489/job/152742895160",
+        "completedAt": "2026-12-15T17:30:50Z"
+      },
+      {
+        "name": "publish",
+        "conclusion": "SKIPPED",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49600732724/job/152751635573",
+        "completedAt": "2026-12-15T17:30:11Z"
+      },
+      {
+        "name": "publish",
+        "conclusion": "SKIPPED",
+        "detailsUrl": "https://github.com/jaymsDooku/voxel-one/actions/runs/49600703489/job/152752152715",
+        "completedAt": "2026-12-15T17:30:50Z"
+      }
+    ]
+  },
+  {
+    "closedAt": "2026-12-15T17:11:11Z",
+    "number": 368,
+    "state": "CLOSED",
+    "title": "[Frame time epic 8] Reduce clear-sky work behind dense terrain",
+    "url": "https://github.com/jaymsDooku/voxel-one/issues/368"
+  },
+  {
+    "closedAt": "2026-12-15T17:10:55Z",
+    "number": 369,
+    "state": "CLOSED",
+    "title": "FT-011 \u00b7 Avoid redundant clear-sky shading in the dense district",
+    "url": "https://github.com/jaymsDooku/voxel-one/issues/369"
+  },
+  {
+    "closedAt": "2026-12-15T17:53:18Z",
+    "number": 370,
+    "state": "CLOSED",
+    "title": "[Frame time epic 9] Reduce cloud lighting cost without losing detail",
+    "url": "https://github.com/jaymsDooku/voxel-one/issues/370"
+  },
+  {
+    "closedAt": "2026-12-15T17:53:03Z",
+    "number": 371,
+    "state": "CLOSED",
+    "title": "FT-012 \u00b7 Skip provably empty work in volumetric clouds",
+    "url": "https://github.com/jaymsDooku/voxel-one/issues/371"
+  }
+]
