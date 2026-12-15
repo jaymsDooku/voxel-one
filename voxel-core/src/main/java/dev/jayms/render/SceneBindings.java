@@ -32,6 +32,11 @@ final class SceneBindings {
     private static final Sampler ROOTS = new Sampler("uFineRoots", 4, GL_TEXTURE_3D);
     private static final Sampler LIGHT = new Sampler("uFineLight", 5, GL_TEXTURE_BUFFER);
 
+    static void bindDistant(ShaderProgram shader, int environment, int materials) {
+        MATERIALS.bind(shader, materials);
+        ENVIRONMENT.bind(shader, environment);
+    }
+
     static void bindSurface(ShaderProgram shader, int environment, int shadows, int materials) {
         ENVIRONMENT.bind(shader, environment);
         SHADOW.bind(shader, shadows);

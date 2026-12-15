@@ -43,6 +43,20 @@ enum MaterialTile {
         };
     }
 
+    private static final float[] MEANS = new float[COUNT];
+    static {
+        for (MaterialTile tile : LAYERS) {
+            int sum = 0;
+            for (int y = 0; y < SIZE; y++)
+                for (int x = 0; x < SIZE; x++) sum += tile.shade(x, y);
+            MEANS[tile.ordinal()] = sum / (255f * SIZE * SIZE);
+        }
+    }
+
+    static float mean(int layer) {
+        return MEANS[layer];
+    }
+
     static void writePixels(ByteBuffer pixels) {
         for (MaterialTile tile : LAYERS) {
             for (int y = 0; y < SIZE; y++) {

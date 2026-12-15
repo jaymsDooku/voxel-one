@@ -1,6 +1,7 @@
 package dev.jayms;
 
 import dev.jayms.net.*;
+import dev.jayms.render.MaterialTextures;
 
 import java.util.*;
 
@@ -68,8 +69,8 @@ public final class DistantTerrainMesher {
     }
 
     Prepared prepare(DistantTerrainPlan.Tile tile) {
-        Builder mesh = new Builder();
         int step = tile.step();
+        Builder mesh = new Builder(step <= 4);
         boolean fine = step == 1;
         boolean evolved = Terrain.evolvedVersion(terrain.version);
         int canopy = evolved ? 14 : 9;
@@ -141,6 +142,15 @@ public final class DistantTerrainMesher {
                         if (detailed && coverage[a][b] != null) coverage[a][b].blend(mesh.vertices,base);
                         else if (!fine) TerrainPalette.accent(mesh.vertices,base,type,samples[a][b]);
                     }
+                    if (TerrainPalette.ground(type)) {
+                        float mean = step > 4 ? MaterialTextures.mean(MaterialTextures.layer(type)) : 1;
+                        for (int j = 0; j < 4; j++) {
+                            int u = a + (int) Face.TOP.vertices()[j*3];
+                            int v = b + (int) Face.TOP.vertices()[j*3+2];
+                            float shade = mean * cornerShade(heights, u, v, h, step);
+                            for (int k = base+j*9+6; k < base+j*9+9; k++) mesh.vertices[k] *= shade;
+                        }
+                    }
                 }
                 float west = !detailed && a == 0 ? Terrain.MIN_Y : heights[a][b + 1];
                 float east = !detailed && a == 15 ? Terrain.MIN_Y : heights[a + 2][b + 1];
@@ -190,6 +200,14 @@ public final class DistantTerrainMesher {
         // Preserve the step proxy where a single tile straddles the water line.
         if (wet && dry) error = Math.max(error, step);
         return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i),error);
+    }
+
+    // The four columns sharing a world corner include the one-cell halo at tile edges.
+    // Equal-height faces on either side therefore receive exactly the same attenuation.
+    static float cornerShade(float[][] heights, int u, int v, float top, int step) {
+        float highest = Math.max(Math.max(heights[u][v], heights[u+1][v]),
+                Math.max(heights[u][v+1], heights[u+1][v+1]));
+        return 1 - .16f * Math.min(1, Math.max(0, highest - top) / step);
     }
 
     // Globally aligned nested subsets. Even a 1024-block tile probes at most
@@ -335,6 +353,21 @@ public final class DistantTerrainMesher {
         private float[] vertices = new float[16384];
         private int[] indices = new int[4096];
         private int v, i;
+        private float[] surface;
+
+        Builder(boolean textured) {
+            if (textured) surface = new float[3 * 2048];
+        }
+
+        private void attributes(int count, int layer) {
+            if (surface == null) return;
+            int start = v / 9 * 3, end = start + count * 3;
+            if (end > surface.length) surface = Arrays.copyOf(surface, Math.max(end, surface.length * 2));
+            for (int k = start; k < end; k += 3) {
+                surface[k+1] = .85f;
+                surface[k+2] = layer;
+            }
+        }
 
         void box(float cx, float y, float cz, float width, float height, int type) {
             for (Face side : Face.values())
@@ -351,6 +384,10 @@ public final class DistantTerrainMesher {
             if (v + 36 > vertices.length) vertices = Arrays.copyOf(vertices, vertices.length * 2);
             if (i + 6 > indices.length) indices = Arrays.copyOf(indices, indices.length * 2);
             int first = v / 9;
+            int material = type == Blocks.GRASS && face != Face.TOP ? Blocks.DIRT : type;
+            int layer = material == Blocks.LED || material == Blocks.WATER ? -1 : MaterialTextures.layer(material);
+            attributes(4, layer);
+            float shade = surface == null && layer >= 0 && face != Face.TOP && TerrainPalette.ground(type) ? MaterialTextures.mean(layer) : 1;
             float[] color = Blocks.color(type), corners = face.vertices();
             for (int a = 0; a < 4; a++) {
                 vertices[v++] = x + corners[a * 3] * w;
@@ -359,13 +396,14 @@ public final class DistantTerrainMesher {
                 vertices[v++] = face.dx();
                 vertices[v++] = face.dy();
                 vertices[v++] = face.dz();
-                for (float channel : color) vertices[v++] = channel;
+                for (float channel : color) vertices[v++] = channel * shade;
             }
             for (int index : new int[] {0, 1, 2, 2, 3, 0}) indices[i++] = first + index;
         }
 
         void append(dev.jayms.net.model.ModelMesher.Geometry data, int x, int y, int z) {
             float[] points = data.vertices();
+            attributes(points.length / 9, -1);
             if (v+points.length > vertices.length)
                 vertices = Arrays.copyOf(vertices,Math.max(v+points.length,vertices.length*2));
             if (i+data.indices().length > indices.length)
@@ -380,7 +418,8 @@ public final class DistantTerrainMesher {
         }
 
         MeshData finish() {
-            return new MeshData(Arrays.copyOf(vertices, v), Arrays.copyOf(indices, i));
+            return new MeshData(Arrays.copyOf(vertices, v), Arrays.copyOf(indices, i),
+                    surface == null ? null : Arrays.copyOf(surface, v / 9 * 3));
         }
     }
 }

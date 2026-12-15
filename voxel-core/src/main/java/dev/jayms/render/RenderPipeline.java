@@ -678,6 +678,8 @@ public final class RenderPipeline implements AutoCloseable {
         glEnable(GL_CULL_FACE);
     }
 
+    private boolean materialMeansBound;
+
     private void bindDistantTerrain(
             Matrix4f projection, Matrix4f view, Vector3f camera, float jitterX, float jitterY) {
         far.bind();
@@ -689,7 +691,12 @@ public final class RenderPipeline implements AutoCloseable {
         far.setFloat("uAmbient", ambient);
         far.setInt("uFog", 1);
         atmosphere.bind(far);
-        far.setInt("uEnvironment", 0);
+        SceneBindings.bindDistant(far, environment, materials.id);
+        if (!materialMeansBound) {
+            for (int layer = 0; layer < MaterialTile.COUNT; layer++)
+                far.setFloat("uMaterialMean[" + layer + "]", MaterialTile.mean(layer));
+            materialMeansBound = true;
+        }
         far.setFloat("uJitterX", jitterX);
         far.setFloat("uJitterY", jitterY);
     }

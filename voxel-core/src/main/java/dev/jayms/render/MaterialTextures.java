@@ -16,6 +16,11 @@ public final class MaterialTextures implements AutoCloseable {
         return MaterialTile.layer(type);
     }
 
+    /** Mean of the monochrome material tile for distant, untextured ground. */
+    public static float mean(int layer) {
+        return MaterialTile.mean(layer);
+    }
+
     public MaterialTextures() {
         id = glGenTextures();
         glBindTexture(GL_TEXTURE_2D_ARRAY, id);
