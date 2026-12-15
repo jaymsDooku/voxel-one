@@ -155,4 +155,30 @@ class SparseVoxelOctreeTest {
         assertArrayEquals(expected,buffer.toByteArray());
         assertEquals(WHITE,tree.get(15,15,15));
     }
+
+    @Test void identicalWritesCollapseUniformBranchesAcceptedOnTheWire() throws IOException {
+        for (int color : new int[]{0, BLUE}) {
+            byte[] leaf = color == 0 ? new byte[]{0} : new byte[]{1,-1,0x13,0x24,(byte)0xea};
+            for (int size : new int[]{2,4}) {
+                var wire = new ByteArrayOutputStream();
+                wire.write(size);
+                wire.write(2);
+                // For size four the last octant itself has eight equal children.
+                for (int i=0; i<7; i++) wire.write(leaf);
+                if (size==4) wire.write(2);
+                for (int i=0; i<(size==4 ? 8 : 1); i++) wire.write(leaf);
+                var tree = read(wire.toByteArray());
+                var snapshot = tree.copy();
+                assertEquals(-1, tree.uniform(0,0,0,size));
+                tree.set(size-1,size-1,size-1,color);
+                assertEquals(color==0, tree.isEmpty());
+                assertEquals(color, tree.uniform(0,0,0,size));
+                var canonical = new ByteArrayOutputStream();
+                canonical.write(size);
+                canonical.write(leaf);
+                assertArrayEquals(canonical.toByteArray(), bytes(tree));
+                assertArrayEquals(wire.toByteArray(), bytes(snapshot));
+            }
+        }
+    }
 }

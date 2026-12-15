@@ -117,7 +117,9 @@ public final class SparseVoxelOctree {
         int index = octant(x, y, z, bit);
         Node child = old == null ? n : old[index];
         Node replacement = set(child, bit - 1, x, y, z, color);
-        if (child == replacement) return n;
+        // Decoding permits uncollapsed branches. Even an identical write
+        // canonicalizes uniform ancestors along its path.
+        if (child == replacement) return old != null && uniformChildren(old, replacement) ? replacement : n;
 
         boolean exclusive = old != null && n.owner == owner;
         Node[] children;
