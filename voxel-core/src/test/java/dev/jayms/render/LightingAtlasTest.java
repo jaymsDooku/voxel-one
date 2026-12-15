@@ -25,6 +25,22 @@ class LightingAtlasTest {
     }
 
     @Test
+    void rectangularAtlasCanPadEitherAxis() {
+        var volume = LightVolume.bake(0, 0, 0, 2, 2, 1, (x, y, z) -> 0);
+        for (int i = 0; i < volume.roots.length; i++) volume.roots[i] = i + 1;
+        checkSlices(
+                volume,
+                3,
+                2,
+                new int[] {1, 2, 0, 3, 4, 0, 11, 12, 13, 14, 15, 16, 17, 0, 0, 0, 0, 0});
+        checkSlices(
+                volume,
+                2,
+                3,
+                new int[] {1, 2, 3, 4, 0, 0, 11, 12, 13, 14, 15, 16, 17, 0, 0, 0, 0, 0});
+    }
+
+    @Test
     void skyOnlyTransfersStartAtTheFirstTexel() {
         checkSlices(null, 2, 2, new int[] {11, 12, 13, 14, 15, 16, 17, 0});
     }
