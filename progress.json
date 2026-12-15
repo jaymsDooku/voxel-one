@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:25:07+00:00",
+  "updatedAt": "2026-12-15T03:28:59+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6214,11 +6214,16 @@
           "kind": "report",
           "label": "phy007 reviewed.json",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy007-reviewed.json"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/281"
         }
       ],
-      "status": "in_progress",
-      "note": "Immediate snapshot and trigger gap regressions fixed. 447 local tests and native PhysicsSmoke passed on ac09c6c. Awaiting CI.",
-      "updatedAt": "2026-12-15T03:17:04+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #281 merged at 9fb6ba2. 447 tests and native PhysicsSmoke passed. All 36 frames verified.",
+      "updatedAt": "2026-12-15T03:28:59+00:00"
     },
     {
       "id": "net-05",
