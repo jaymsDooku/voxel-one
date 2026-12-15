@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T09:43:27+00:00",
+  "updatedAt": "2026-12-15T09:45:36+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7009,11 +7009,71 @@
           "kind": "report",
           "label": "ft2 probe.py",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft2-probe.py"
+        },
+        {
+          "kind": "link",
+          "label": "FT-003 \u00b7 Avoid shading hidden sky",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/318"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-results.md"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 probe.py",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-probe.py"
+        },
+        {
+          "kind": "report",
+          "label": "ft3 low images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-low-images.csv"
         }
       ],
       "status": "in_progress",
-      "note": "FT-002 remains off by default. The opaque detail shader increased median p95 by 3.1% across three pairs. The 1080p pair was also slower. Untimed same-frame comparisons matched all tested HDR and depth values.",
-      "updatedAt": "2026-12-15T09:24:31+00:00"
+      "note": "FT-003 reduced median p95 by 21.4% across three cloud-enabled pairs. In one 1080p pair, p95 fell from 2,695 to 1,790 ms. All same-frame colour and depth checks matched. The optimized default applies only to eligible single-sample main views with clouds enabled.",
+      "updatedAt": "2026-12-15T09:45:36+00:00"
     },
     {
       "id": "phy-022",
