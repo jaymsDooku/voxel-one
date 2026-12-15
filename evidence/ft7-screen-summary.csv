@@ -1,0 +1,5 @@
+run,revision,frames,cold_ms,p50_ms,p95_ms,p99_ms,edit_p95_ms,edits,peak_detail_quads,median_gpu_smoothed_ms,median_shadows_last_ms,median_probes_last_ms,median_terrain_last_ms,median_water_last_ms,median_post_last_ms,median_atmosphere_smoothed_ms,median_table_smoothed_ms,median_atmosphere_last_ms,median_table_last_ms
+f7triallights,3878f74663d3a0c55df7e7136085a371c7cfdd38,100,12714.76,93.664,138.666,149.596,476.449,3,24359,105.469,0.0,0.0,2.479,0.0,6.622,0.415,0.315,0.059,0.0
+f7trialair,3878f74663d3a0c55df7e7136085a371c7cfdd38,100,10601.52,123.737,192.953,213.233,552.086,3,24359,135.446,0.0,0.0,3.493,0.0,6.805,0.375,0.271,0.068,0.0
+f7trialboth,3878f74663d3a0c55df7e7136085a371c7cfdd38,100,10709.08,101.662,163.461,186.872,422.496,3,24359,103.063,0.0,0.0,2.396,0.0,6.631,0.271,0.107,0.071,0.0
+f7trialoff,3878f74663d3a0c55df7e7136085a371c7cfdd38,100,11013.69,116.307,174.416,215.085,683.686,3,24359,125.301,0.0,0.0,3.494,0.0,6.923,0.298,0.238,0.062,0.0
