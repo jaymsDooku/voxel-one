@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:46:18+00:00",
+  "updatedAt": "2026-12-15T17:46:33+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8432,8 +8432,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "Planning gateway budgets and separate Sandbox 256, City 128 and City 256 trials with at least one in five sessions using the mobile gateway. Verify inventory and edits on reconnect.",
-      "updatedAt": "2026-12-15T17:34:13+00:00"
+      "note": "Short loopback Sandbox pilot with 204 desktop and 52 gateway sessions verified edits, rejoin, restart and drain. Nearby pose age p95 reached 216 ms against a 200 ms target. Profiling relay and client load before long trials. No capacity claim.",
+      "updatedAt": "2026-12-15T17:46:33+00:00"
     },
     {
       "id": "perf-09",
