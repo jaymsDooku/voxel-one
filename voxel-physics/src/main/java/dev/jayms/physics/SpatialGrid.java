@@ -73,13 +73,22 @@ public final class SpatialGrid<T> {
         return (int) Math.floor(scaled);
     }
 
+    void validate(Aabb bounds) {
+        checkSize(coordinate(bounds.x0()), coordinate(bounds.y0()), coordinate(bounds.z0()),
+                coordinate(bounds.x1()), coordinate(bounds.y1()), coordinate(bounds.z1()));
+    }
+
+    private static void checkSize(int x0, int y0, int z0, int x1, int y1, int z1) {
+        long dx = (long) x1 - x0 + 1, dy = (long) y1 - y0 + 1, dz = (long) z1 - z0 + 1;
+        if (dx > MAX_CELLS || dy > MAX_CELLS || dz > MAX_CELLS || dx * dy * dz > MAX_CELLS)
+            throw new IllegalArgumentException("Broadphase bounds too large");
+    }
+
     // A null result selects insertion, allowing null items and a single traversal order.
     private void visit(Aabb bounds, T item, LinkedHashSet<T> result) {
         int x0 = coordinate(bounds.x0()), y0 = coordinate(bounds.y0()), z0 = coordinate(bounds.z0());
         int x1 = coordinate(bounds.x1()), y1 = coordinate(bounds.y1()), z1 = coordinate(bounds.z1());
-        long dx = (long) x1 - x0 + 1, dy = (long) y1 - y0 + 1, dz = (long) z1 - z0 + 1;
-        if (dx > MAX_CELLS || dy > MAX_CELLS || dz > MAX_CELLS || dx * dy * dz > MAX_CELLS)
-            throw new IllegalArgumentException("Broadphase bounds too large");
+        checkSize(x0, y0, z0, x1, y1, z1);
         for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) {
             var b = bucket(x, y, z, result == null);
             if (result == null) b.items.add(item);
