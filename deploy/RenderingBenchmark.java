@@ -21,6 +21,9 @@ public class RenderingBenchmark {
         output=Path.of(args[0]);route=PerformanceRecorder.Route.valueOf(args[1]);warmup=Integer.parseInt(args[2]);frames=Integer.parseInt(args[3]);streaming=Boolean.parseBoolean(args[4]);
         GraphicsProfile profile=GraphicsProfile.preset(GraphicsProfile.Preset.valueOf(args[5]));profile.save(Controls.directory().resolve("graphics.properties"));
         int terrain = args.length>6 ? Integer.parseInt(args[6]) : 0;
+        int fixedSite = args.length>7 ? Integer.parseInt(args[7]) : -1;
+        if (fixedSite < -1 || fixedSite >= SITES.length || (fixedSite>=0 && terrain==0))
+            throw new IllegalArgumentException("Expected a V5 or V6 site index from 0 to 5");
         if (terrain!=0 && (!streaming || route!=PerformanceRecorder.Route.FLIGHT || (terrain!=5 && terrain!=6)))
             throw new IllegalArgumentException("Expected streaming FLIGHT with V5 or V6");
         int snapshot = terrain==6 ? Terrain.detailVersion(8,AlpineSettings.Season.WINTER)
@@ -61,8 +64,8 @@ public class RenderingBenchmark {
                     int count = frame<warmup ? warmup : frames;
                     int index = frame<warmup ? frame : frame-warmup;
                     double progress = 12.0 * index / count;
-                    int[] site = SITES[(int)progress % SITES.length];
-                    x=site[0]+(float)(16*(progress-Math.floor(progress)))-8;
+                    int[] site = SITES[fixedSite<0 ? (int)progress % SITES.length : fixedSite];
+                    x=site[0]+(fixedSite<0 ? (float)(16*(progress-Math.floor(progress)))-8 : 0);
                     y=site[1]+24;
                     z=site[2]+30;
                     pitch=-35;
