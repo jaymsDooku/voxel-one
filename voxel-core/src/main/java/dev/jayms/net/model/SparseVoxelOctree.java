@@ -10,13 +10,21 @@ public final class SparseVoxelOctree {
     private static final class Node {
         final int color;
         final Node[] children;
+        // Null marks leaves and branches built by generation, fill or decoding.
+        final Object owner;
 
         Node(int color) {
             this.color = color;
             children = null;
+            owner = null;
         }
 
         Node(Node[] children) {
+            this(children, null);
+        }
+
+        Node(Node[] children, Object owner) {
+            this.owner = owner;
             color = 0;
             this.children = children;
         }
@@ -27,6 +35,10 @@ public final class SparseVoxelOctree {
     private Node root;
     private final int size;
     private boolean frozen;
+
+    // A token belongs to one handle until its next snapshot. Never share the
+    // token with the snapshot or let a node retain the owning tree itself.
+    private Object owner;
 
     public SparseVoxelOctree(int size) {
         if (size < 1 || size > 256 || (size & (size - 1)) != 0)
@@ -82,12 +94,13 @@ public final class SparseVoxelOctree {
         return n == null ? 0 : n.color;
     }
 
-    public void set(int x, int y, int z, int color) {
+    public synchronized void set(int x, int y, int z, int color) {
         if (frozen) throw new IllegalStateException("Published models are immutable");
         if (x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size)
             throw new IndexOutOfBoundsException();
         if (color != 0 && (color >>> 24) != 255)
             throw new IllegalArgumentException("Color must be opaque ARGB or air");
+        if (owner == null) owner = new Object();
         root = set(root, Integer.numberOfTrailingZeros(size) - 1, x, y, z, color);
     }
 
@@ -96,7 +109,7 @@ public final class SparseVoxelOctree {
         return (x >>> bit & 1) | ((y << 1) >>> bit & 2) | ((z << 2) >>> bit & 4);
     }
 
-    private static Node set(Node n, int bit, int x, int y, int z, int color) {
+    private Node set(Node n, int bit, int x, int y, int z, int color) {
         Node[] old = n == null ? null : n.children;
         if (old == null && (n == null ? 0 : n.color) == color) return n;
         if (bit < 0) return color == 0 ? null : new Node(color);
@@ -106,23 +119,31 @@ public final class SparseVoxelOctree {
         Node replacement = set(child, bit - 1, x, y, z, color);
         if (child == replacement) return n;
 
-        Node[] children = old == null ? new Node[8] : old.clone();
-        if (old == null && n != null) java.util.Arrays.fill(children, n);
-        children[index] = replacement;
-
-        // A branch cannot collapse while even one child is nonuniform.
-        if (replacement == null || replacement.children == null) {
-            for (Node sibling : children) {
-                if (sibling != replacement && (sibling == null || replacement == null
-                        || sibling.children != null || sibling.color != replacement.color))
-                    return new Node(children);
-            }
-            return replacement;
+        boolean exclusive = old != null && n.owner == owner;
+        Node[] children;
+        if (old == null) {
+            children = new Node[8];
+            if (n != null) java.util.Arrays.fill(children, n);
+        } else {
+            children = exclusive ? old : old.clone();
         }
-        return new Node(children);
+        children[index] = replacement;
+        if (uniformChildren(children, replacement)) return replacement;
+        return exclusive ? n : new Node(children, owner);
     }
 
-    public void fill(int x0, int y0, int z0, int x1, int y1, int z1, int color) {
+    private static boolean uniformChildren(Node[] children, Node replacement) {
+        // A branch cannot collapse while even one child is nonuniform.
+        if (replacement != null && replacement.children != null) return false;
+        for (Node sibling : children) {
+            if (sibling == replacement) continue;
+            if (sibling == null || replacement == null || sibling.children != null
+                    || sibling.color != replacement.color) return false;
+        }
+        return true;
+    }
+
+    public synchronized void fill(int x0, int y0, int z0, int x1, int y1, int z1, int color) {
         if (frozen) throw new IllegalStateException("Published octrees are immutable");
         if (x0 < 0 || y0 < 0 || z0 < 0 || x1 > size || y1 > size || z1 > size || x1 < x0 || y1 < y0
                 || z1 < z0) throw new IndexOutOfBoundsException();
@@ -181,8 +202,9 @@ public final class SparseVoxelOctree {
         return n == null ? 0 : n.children == null ? n.color : -1;
     }
 
-    public SparseVoxelOctree region(int x, int y, int z, int side) {
+    public synchronized SparseVoxelOctree region(int x, int y, int z, int side) {
         SparseVoxelOctree result = new SparseVoxelOctree(side);
+        owner = null;
         result.root = regionNode(x, y, z, side);
         return result;
     }
@@ -213,14 +235,21 @@ public final class SparseVoxelOctree {
         return n;
     }
 
-    // Nodes are persistent: edits copy only the path to a leaf, so snapshots share safely.
+    // Revoke exclusive mutation before exposing a root. The next write
+    // starts a new generation and clones only the affected shared path.
+    private synchronized Node snapshot() {
+        owner = null;
+        return root;
+    }
+
     public SparseVoxelOctree copy() {
         SparseVoxelOctree c = new SparseVoxelOctree(size);
-        c.root = root;
+        c.root = snapshot();
         return c;
     }
 
-    public SparseVoxelOctree freeze() {
+    public synchronized SparseVoxelOctree freeze() {
+        owner = null;
         frozen = true;
         return this;
     }
@@ -419,7 +448,7 @@ public final class SparseVoxelOctree {
     public void write(DataOutputStream out) throws IOException {
         out.writeByte(size == 256 ? 0 : size);
         if (size == 256) out.writeShort(size);
-        write(root, out);
+        write(snapshot(), out);
     }
 
     private static void write(Node n, DataOutputStream out) throws IOException {
