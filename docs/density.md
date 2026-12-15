@@ -379,9 +379,21 @@ The main view can draw the sky after distant and detailed terrain, before scener
 
 The default uses this order with clouds enabled on compatible single-sample targets. Low with clouds off and callers of the original `begin` keep the sky first. Nonstandard depth state, blending, scissoring, stencil, polygon offset, clipping and experimental brick, visibility or GPU-driven passes also keep the sky first. Use `-Dvoxel.lateSky=false` to disable the optimization or `-Dvoxel.lateSky=true` to try it even with clouds off. Both respect the compatibility checks.
 
-For paired comparisons add `-Dclouds=true` to **both** fixed replay commands and vary only `-Dvoxel.lateSky=false` versus `true` on the same client. Use fresh output paths. Compare `graphics.CLOUDS` and `late_sky_override` in `run.properties`, actual `late_sky` in the frame CSV, and warm wall percentiles. On this client both main-view terrain timers end after detail, excluding scenery, models and sky. Earlier clients measured through the start of water. Avoid comparing those terrain intervals across versions. Atmosphere timing covers the table update and actual sky draw, excluding intervening geometry and sky uniform setup.
+FT-011 tested deferring clear skies by default when the main view qualified for the detail depth pass. Across three matched 1920×1080 pairs on Mesa llvmpipe GL 4.5, median warm wall-frame p95 rose from 650.2 ms on `9c6e255e` to 655.8 ms on `4c59df87`. Pair results varied in direction. We rejected the default change because it showed no repeatable improvement on this software renderer.
+
+To reproduce the trial, build both revisions and set `JAR` and `REV` for each as above. Run this command in alternating order for three pairs, with a fresh output path per process and the same replay source. Leave the sky override unset.
+
+```sh
+out=$(mktemp -d)
+java -Xmx5g -Drevision="$REV" -Dwidth=1920 -Dheight=1080 -Dframes=100 -Dactions=3 \
+  -Dclouds=false -cp "$JAR" deploy/DenseCityReplay.java "$out/district" >"$out/report.txt"
+```
+
+For a single-client diagnostic, set `-Dclouds=false` on both fixed replay commands and vary only `-Dvoxel.lateSky=false` versus `true` on the same client. Use fresh output paths. Compare `graphics.CLOUDS` and `late_sky_override` in `run.properties`, actual `late_sky` in the frame CSV, and warm wall percentiles. On this client both main-view terrain timers end after detail, excluding scenery, models and sky. Earlier clients measured through the start of water. Avoid comparing those terrain intervals across versions. Atmosphere timing covers the table update and actual sky draw, excluding intervening geometry and sky uniform setup.
 
 Run `java -cp "$JAR" deploy/LateSkySmoke.java` and repeat with `-Dvoxel.gl33=true` on a capped 3.3 context. This compares HDR colour and depth using the same sky uniforms for both orders, including cloud time. It covers perspective and jittered orthographic views, brick silhouettes, vertical water discard, far-depth ties, subsequent blending, restored state and eager fallback. Synchronous readbacks are for correctness only.
+
+On both GL versions run `java -cp "$JAR" deploy/DetailDepthSmoke.java` with defaults and separately with each sky override. Repeat each case with `-Dvoxel.detailDepth=false` and separately with `-Dvoxel.opaqueDetail=true`. The test compares the original sky-first, unseeded frame against `worldTerrain` and `completeSky` with identical prepared uniforms. It checks the chosen order, jitter, open pixels, near and distant silhouettes, LOD tint, water holes, clear-depth ties and blending across both cloud settings and projections. The printed pixel counts classify samples from the reference depth before and after near terrain.
 
 ### Post-processing with inactive screen effects
 
