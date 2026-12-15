@@ -11,6 +11,31 @@ import org.junit.jupiter.api.io.TempDir;
 class BrickSaveTest {
     @TempDir Path root;
 
+    @Test void exhaustedRevisionCannotCreateDropsOrConsumeInventory() throws Exception {
+        var path = root.resolve("full.dat");
+        var models = new dev.jayms.net.model.ModelLibrary();
+        var inventory = new Inventory();
+        inventory.add(Blocks.STONE,1);
+        try (var out = new DataOutputStream(Files.newOutputStream(path))) {
+            out.writeInt(9);
+            out.writeLong(42);
+            out.writeInt(6);
+            models.write(out);
+            inventory.write(out);
+            out.writeByte(20);
+            BrickEdits.write(out,new BrickEdits.Frame(6,-1,BrickEdits.MAX_REVISION,List.of()),models);
+            out.writeInt(0);
+        }
+        var game = new SurvivalWorld(path,1);
+        assertFalse(game.edit(new Protocol.Edit(0,0,0,0),Blocks.STONE,0));
+        assertTrue(game.drops.isEmpty());
+        assertFalse(game.edit(new Protocol.Edit(0,0,0,inventory.type(0)),0,0));
+        assertEquals(inventory.count(0),game.inventory.count(0));
+        assertTrue(game.edits.isEmpty());
+        game.save();
+        assertEquals(BrickEdits.MAX_REVISION,new SurvivalWorld(path,1).edits.revision());
+    }
+
     @Test void migrateLegacyBatchUndoSaveAndRejectInterruptedOrCorruptInput() throws Exception {
         var path = root.resolve("world.dat");
         var stone = new Protocol.Edit(-3,20,-3,Blocks.STONE);

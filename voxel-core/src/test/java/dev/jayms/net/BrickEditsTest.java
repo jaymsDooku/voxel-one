@@ -92,6 +92,41 @@ class BrickEditsTest {
         assertEquals(before,Frame.snapshot(6,history));
     }
 
+    @Test void capacityChecksIncludeCompactionAndEveryBatchPrefix() throws Exception {
+        var history = new WorldVoxels.History(2);
+        var sibling = BrickEdits.fine(-2,-17,-16,0,0);
+        var other = new Edit(3,0,0,0);
+        WorldVoxels.remember(history,air);
+        WorldVoxels.remember(history,sibling);
+        var before = Frame.snapshot(6,history);
+        assertFalse(history.canRemember(other));
+        assertThrows(IllegalStateException.class, () -> WorldVoxels.remember(history,other));
+        assertThrows(IllegalStateException.class, () -> history.put(other.key(),other));
+        assertThrows(IOException.class, () -> history.applyBatch(Frame.delta(6,2,List.of(other,stone)),6,models));
+        assertEquals(before,Frame.snapshot(6,history));
+        assertTrue(history.canRemember(air));
+        assertTrue(history.canRemember(stone));
+        var undo = history.applyBatch(Frame.delta(6,2,List.of(air,stone,other)),6,models);
+        assertEquals(List.of(stone,other),List.copyOf(history.values()));
+        undo.restore();
+        assertEquals(before.edits(),List.copyOf(history.values()));
+        assertEquals(6,history.revision());
+    }
+
+    @Test void revisionLimitProtectsUndoAndDirectMutations() throws Exception {
+        long max = BrickEdits.MAX_REVISION;
+        var history = WorldVoxels.History.restore(new Frame(6,-1,max-1,List.of(stone)),6,models);
+        assertThrows(IOException.class, () -> history.applyBatch(Frame.delta(6,max-1,List.of(air,stone)),6,models));
+        var undo = history.applyBatch(Frame.delta(6,max-1,List.of(air)),6,models);
+        var before = Frame.snapshot(6,history);
+        assertEquals(max,before.revision());
+        assertThrows(IOException.class,undo::restore);
+        assertThrows(IllegalStateException.class, () -> WorldVoxels.remember(history,stone));
+        assertThrows(IllegalStateException.class, () -> history.remove(stone.key()));
+        assertThrows(IllegalStateException.class,history::clear);
+        assertEquals(before,read(encode(Frame.snapshot(6,history)),true));
+    }
+
     @Test void malformedFramesFailClosed() throws Exception {
         var bytes = encode(Frame.delta(6,0,List.of(air,stone)));
         for (int i=0;i<bytes.length;i++) {

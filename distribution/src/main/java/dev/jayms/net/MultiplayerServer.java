@@ -637,6 +637,7 @@ public final class MultiplayerServer implements AutoCloseable {
                             boolean accepted =
                                     e.validFor(terrain.version)
                                             && models.has(e.type())
+                                            && edits.canRemember(e)
                                             && distance <= 49
                                             && (e.type() != 0 || drops.size() < 100000)
                                             && (e.type() == 0
@@ -1240,6 +1241,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 throw new UncheckedIOException(e);
             }
         }
+        if (!edits.canRememberAll(batch)) throw new IllegalStateException("World edit limit exceeded");
         long base = edits.revision();
         for (var edit : batch) {
             voxels.apply(edit);

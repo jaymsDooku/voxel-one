@@ -231,7 +231,9 @@ public class Main {
         } else if (cheatVehicle == roads) {
             cheatPlanes.add(new Aviation.Plane(-100000 - cheatPlanes.size(), at.x, at.y, at.z, player.yaw(), 0, false));
         } else {
-            for (var edit : Shipping.carrier(x, y, z)) {
+            var batch = Shipping.carrier(x, y, z);
+            if (!local.edits.canRememberAll(batch)) { notice = "World edit limit exceeded"; return; }
+            for (var edit : batch) {
                 world.apply(edit);
                 WorldVoxels.remember(local.edits, edit);
             }
@@ -469,6 +471,7 @@ public class Main {
                         }
 
                         public void apply(List<Protocol.Edit> batch) {
+                            if (!local.edits.canRememberAll(batch)) throw new IllegalStateException("World edit limit exceeded");
                             for (var edit : batch) {
                                 world.apply(edit);
                                 WorldVoxels.remember(local.edits, edit);
@@ -1128,7 +1131,11 @@ public class Main {
                 notice = "You respawned. Your inventory was kept.";
             }
             if (local != null && !renderOnlyReplay && !engineEditor.open && !(menu.open && menu.saves != null && menu.saves.open)) local.city.advance(Math.min(dt, .25));
-            if (local != null && !menu.open && !engineEditor.open) missiles.update(world,dt,this::missileImpact,edit -> { world.apply(edit); WorldVoxels.remember(local.edits,edit); });
+            if (local != null && !menu.open && !engineEditor.open) missiles.update(world,dt,this::missileImpact,edit -> {
+                if (!local.edits.canRemember(edit)) { notice = "World edit limit exceeded"; return; }
+                world.apply(edit);
+                WorldVoxels.remember(local.edits,edit);
+            });
             var horse = riding();
             player.mount(
                     horse != null,

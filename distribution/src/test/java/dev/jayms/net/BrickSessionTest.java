@@ -30,6 +30,40 @@ class BrickSessionTest {
                 register,identity.fingerprint());
     }
 
+    @Test void exhaustedRevisionDeniesTrustedAndPlayerEditsBeforeMutation() throws Exception {
+        identity = SecureTransport.server(root.resolve("tls"));
+        accounts = new AccountStore(null);
+        var file = root.resolve("server.dat");
+        var models = new ModelLibrary();
+        try (var out = new DataOutputStream(Files.newOutputStream(file))) {
+            out.writeInt(Protocol.MAGIC);
+            out.writeInt(-9);
+            out.writeLong(Terrain.DEFAULT_SEED);
+            out.writeInt(3);
+            models.write(out);
+            BrickEdits.write(out,new BrickEdits.Frame(3,-1,BrickEdits.MAX_REVISION,List.of()),models);
+            out.writeInt(0);
+            out.writeInt(0);
+        }
+        var single = new Protocol.Edit(10,(int) Protocol.spawnY()-1,24,0);
+        try (var server = start(file); var c = client(server,true)) {
+            assertThrows(IllegalStateException.class, () -> server.applyCityEdits(List.of(single)));
+            assertTrue(c.edit(single,new Protocol.Pose(c.id,9,Protocol.spawnY(),24,45,0)));
+            long until = System.nanoTime()+5_000_000_000L;
+            while (c.pending(single) && System.nanoTime()<until) {
+                // The authoritative cell replay clears first, then restores its solid leaves.
+                c.poll();
+                Thread.sleep(5);
+            }
+            assertFalse(c.pending(single));
+            assertTrue(c.notice().contains("rejected"));
+            server.persist();
+        }
+        try (var server = start(file); var c = client(server,false)) {
+            assertTrue(c.initialEdits.isEmpty());
+        }
+    }
+
     @Test void readyGapCoversChildDeletionThenLiveBatchReconnectAndColdRestart() throws Exception {
         identity = SecureTransport.server(root.resolve("tls"));
         accounts = new AccountStore(null);

@@ -87,7 +87,7 @@ public class SurvivalWorld {
     }
 
     public boolean edit(Protocol.Edit e, int old, int slot) {
-        if (!e.validFor(generatorVersion)) return false;
+        if (!e.validFor(generatorVersion) || !models.has(e.type()) || !edits.canRemember(e)) return false;
         if (e.type() == 0) {
             if (old == 0 || old == Blocks.PARTIAL) return false;
             ItemDrop d =

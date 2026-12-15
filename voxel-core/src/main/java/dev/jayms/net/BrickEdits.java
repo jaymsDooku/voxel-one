@@ -9,6 +9,7 @@ import java.util.zip.CRC32;
 /** Ordered overrides relative to a generator. One brick is a block of 16³ fine cells. */
 public final class BrickEdits {
     public static final int BATCH = 8192, MAX_EDITS = 2_000_000;
+    public static final long MAX_REVISION = Long.MAX_VALUE - MAX_EDITS;
     private static final int MAGIC = 0x42524b01; // BRK, version 1
     private static final int RAW = 0, PACKED = 1;
     private static final int MAX_PAGE = BATCH * 24 + 1;
@@ -67,7 +68,7 @@ public final class BrickEdits {
             throws IOException {
         try { Terrain.maxY(generator); }
         catch (IllegalArgumentException e) { throw new IOException("Unsupported brick generator", e); }
-        if (count < 0 || count > MAX_EDITS || revision < count || revision > Long.MAX_VALUE - MAX_EDITS
+        if (count < 0 || count > MAX_EDITS || revision < count || revision > MAX_REVISION
                 || (snapshot ? base != -1 : base < 0 || count == 0 || count > BATCH || revision - count != base))
             throw new IOException("Invalid brick frame count or revision");
     }
