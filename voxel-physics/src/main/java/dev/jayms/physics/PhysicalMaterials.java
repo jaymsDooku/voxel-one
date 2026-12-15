@@ -9,12 +9,23 @@ import java.util.*;
 /** Immutable, scene-local assignments. Model IDs are local to each world. */
 public final class PhysicalMaterials {
     public record Material(String name, float densityKgM3, float friction, float restitution,
-                           float strengthPa, float specificHeatJPerKgK, float moisture) {
+                           float strengthPa, float specificHeatJPerKgK, float moisture,
+                           float compressionPa, float tensionPa, float shearPa, float bendingPa) {
+        public Material(String name, float densityKgM3, float friction, float restitution,
+                        float strengthPa, float specificHeatJPerKgK, float moisture) {
+            this(name, densityKgM3, friction, restitution, strengthPa, specificHeatJPerKgK, moisture,
+                    strengthPa, strengthPa, strengthPa, strengthPa);
+        }
+
         public Material {
             range("density", densityKgM3, .001f, 100_000);
             range("friction", friction, 0, 1);
             range("restitution", restitution, 0, 1);
             range("strength", strengthPa, 1, 1e12f);
+            range("compression", compressionPa, 1, 1e12f);
+            range("tension", tensionPa, 1, 1e12f);
+            range("shear", shearPa, 1, 1e12f);
+            range("bending", bendingPa, 1, 1e12f);
             range("specificHeat", specificHeatJPerKgK, 1, 100_000);
             range("moisture", moisture, 0, 1);
         }
@@ -92,10 +103,13 @@ public final class PhysicalMaterials {
         }
         var materials = new HashMap<String, Material>();
         fields.forEach((name, values) -> {
+            float strength = number(values, "strength", "Pa");
             materials.put(name, new Material(name, number(values, "density", "kg/m3"),
                     number(values, "friction", ""), number(values, "restitution", ""),
-                    number(values, "strength", "Pa"), number(values, "specificHeat", "J/(kg*K)"),
-                    number(values, "moisture", "")));
+                    strength, number(values, "specificHeat", "J/(kg*K)"),
+                    number(values, "moisture", ""), limit(values, "compression", strength),
+                    limit(values, "tension", strength), limit(values, "shear", strength),
+                    limit(values, "bending", strength)));
             if (!values.isEmpty()) throw new IllegalArgumentException("Unknown properties of " + name + values.keySet());
         });
 
@@ -120,6 +134,10 @@ public final class PhysicalMaterials {
         var material = materials.get(name);
         if (material == null) throw new IllegalArgumentException("Unknown material " + name);
         return material;
+    }
+
+    private static float limit(Map<String, String> values, String key, float fallback) {
+        return values.containsKey(key) ? number(values, key, "Pa") : fallback;
     }
 
     private static float number(Map<String, String> values, String field, String unit) {

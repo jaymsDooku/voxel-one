@@ -102,6 +102,13 @@ final class StructuralIndex {
         }
     }
 
+    /** Read-only boundary check for load analysis, including unacknowledged reloads. */
+    boolean known(Cell cell) {
+        if (!streamed) return true;
+        var pos = ChunkPos.fromBlock(cell.x(), cell.y(), cell.z());
+        return ready.containsKey(pos) && ready.get(pos) == resident(pos);
+    }
+
     private void dependOn(Cell c) {
         var pos = ChunkPos.fromBlock(c.x(), c.y(), c.z());
         if (search.dependencies.add(pos) && !ready.containsKey(pos)) search.unknown.add(pos);
