@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T09:15:05+00:00",
+  "updatedAt": "2026-12-15T09:15:08+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6969,6 +6969,21 @@
       "status": "in_progress",
       "note": "FT-001 passed the original 120-second 1080p route with all five sign changes. The base passed on GL 3.3 and the repeat on 4.5. The first 4.5 run missed one edit acknowledgement and remains in the results.",
       "updatedAt": "2026-12-15T09:05:18+00:00"
+    },
+    {
+      "id": "phy-022",
+      "title": "PHY-022 \u00b7 Schedule islands by distance and activity",
+      "description": "Planning and testing in isolated feature worktree after PR #313 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 207",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/207"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #313 merged.",
+      "updatedAt": "2026-12-15T09:15:08+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
