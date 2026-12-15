@@ -8,6 +8,14 @@ uniform isamplerBuffer uFineLight;
 uniform int uSkyColumns,uSkyOffset,uRootBuffer,uFineOffset;
 int skyInt(int index){
     ivec3 size=textureSize(uFineRoots,0);
+#ifdef COARSE_LIGHT
+    // The common sky atlas has 96 words per row and 128 rows per layer.
+    // Indices already include the optional volume prefix and are nonnegative.
+    if(size.x==96&&size.y==128){
+        uint n=uint(index),row=n/96u;
+        return texelFetch(uFineRoots,ivec3(n%96u,row&127u,row>>7u),0).r;
+    }
+#endif
     return texelFetch(uFineRoots,ivec3(index%size.x,(index/size.x)%size.y,index/(size.x*size.y)),0).r;
 }
 uniform int uSkyIndexOrigin,uSkyIndexSpan,uSkyIndexOffset;
