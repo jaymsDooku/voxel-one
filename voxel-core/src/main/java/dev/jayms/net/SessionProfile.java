@@ -5,7 +5,8 @@ import java.io.*;
 /** The wire version fixes the maximum total roster, including the local player. */
 public enum SessionProfile {
     STANDARD(Protocol.VERSION, 32),
-    STAGING(31, 64);
+    STAGING(31, 64),
+    BRICKS(0x425201, 32);
 
     // Stable refusals also understood by the gateway. Never forward arbitrary auth text.
     public static final String FULL = "Server full or stopping.";
@@ -34,7 +35,7 @@ public enum SessionProfile {
     }
 
     public static int readCapacity(DataInput in, int version) throws IOException {
-        if (version <= Protocol.VERSION) return STANDARD.capacity;
+        if (version <= Protocol.VERSION || version == BRICKS.version) return STANDARD.capacity;
         if (version != STAGING.version || in.readInt() != EXTENDED_ROSTER
                 || in.readInt() != STAGING.capacity)
             throw new IOException("Invalid roster capabilities");

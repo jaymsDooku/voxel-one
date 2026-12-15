@@ -3,6 +3,8 @@ package dev.jayms.net;
 import dev.jayms.net.model.SparseVoxelOctree;
 
 import java.util.*;
+import java.io.IOException;
+import dev.jayms.net.model.ModelLibrary;
 
 /**
  * Sparse overrides on an implicit seeded world; each block subdivides to sixteen cells per axis.
@@ -10,6 +12,67 @@ import java.util.*;
 public final class WorldVoxels {
     /** Ordered edit history with a cell index. Collection views are read-only. */
     public static final class History extends AbstractMap<String, Protocol.Edit> {
+        private long revision;
+        public long revision() { return revision; }
+
+        public static History restore(BrickEdits.Frame baseline, int generator, ModelLibrary models)
+                throws IOException {
+            if (baseline.generator() != generator) throw new IOException("Brick generator mismatch");
+            new BrickEdits.Cursor(baseline);
+            var result = new History();
+            for (var e : baseline.edits()) {
+                BrickEdits.validate(e, generator, models);
+                result.remember(e);
+            }
+            if (result.size() != baseline.edits().size()) throw new IOException("Redundant brick snapshot");
+            result.revision = baseline.revision();
+            return result;
+        }
+
+        /** A local override transaction. No inventory, simulation or implicit terrain changes. */
+        public Undo applyBatch(BrickEdits.Frame delta, int generator, ModelLibrary models) throws IOException {
+            if (delta.generator() != generator || delta.base() != revision || delta.edits().isEmpty()
+                    || delta.edits().size() > BrickEdits.BATCH || delta.revision() - revision != delta.edits().size()
+                    || revision > Long.MAX_VALUE - BrickEdits.BATCH - 1)
+                throw new IOException("Invalid brick edit revision or batch size");
+            var touched = new HashSet<String>();
+            var prior = new ArrayList<Protocol.Edit>();
+            for (var e : delta.edits()) {
+                BrickEdits.validate(e, generator, models);
+                if (!touched.add(e.cellKey())) continue;
+                var keys = cells.get(e.cellKey());
+                if (keys == null) continue;
+                if (prior.size() + keys.size() > BrickEdits.BATCH) throw new IOException("Undo limit exceeded");
+                for (String key : keys) prior.add(ordered.get(key));
+            }
+            if ((long) size() + delta.edits().size() > BrickEdits.MAX_EDITS)
+                throw new IOException("World edit limit exceeded");
+            delta.edits().forEach(this::remember);
+            return new Undo(revision, touched, prior);
+        }
+
+        public final class Undo {
+            private final long expected;
+            private final Set<String> touched;
+            private final List<Protocol.Edit> prior;
+
+            private Undo(long expected, Set<String> touched, List<Protocol.Edit> prior) {
+                this.expected = expected;
+                this.touched = touched;
+                this.prior = prior;
+            }
+
+            public void restore() throws IOException {
+                if (revision != expected) throw new IOException("Stale brick undo");
+                for (String cell : touched) {
+                    var keys = cells.remove(cell);
+                    if (keys != null) keys.forEach(ordered::remove);
+                }
+                for (var edit : prior) insert(edit.key(), edit);
+                revision++;
+            }
+        }
+
         private final Map<String, Protocol.Edit> ordered = new LinkedHashMap<>();
         private final Map<String, Set<String>> cells = new HashMap<>();
         @Override public Set<Entry<String, Protocol.Edit>> entrySet() {
@@ -20,10 +83,19 @@ public final class WorldVoxels {
         @Override public boolean containsKey(Object key) { return ordered.containsKey(key); }
         @Override public Protocol.Edit put(String key, Protocol.Edit edit) {
             if (!key.equals(edit.key())) throw new IllegalArgumentException("Edit key mismatch");
+            revision++;
+            return insert(key, edit);
+        }
+        private Protocol.Edit insert(String key, Protocol.Edit edit) {
             cells.computeIfAbsent(edit.cellKey(), k -> new LinkedHashSet<>()).add(key);
             return ordered.put(key,edit);
         }
         @Override public Protocol.Edit remove(Object key) {
+            var old = discard(key);
+            if (old != null) revision++;
+            return old;
+        }
+        private Protocol.Edit discard(Object key) {
             var old = ordered.remove(key);
             if (old != null) {
                 var keys = cells.get(old.cellKey()); keys.remove(key);
@@ -31,12 +103,13 @@ public final class WorldVoxels {
             }
             return old;
         }
-        @Override public void clear() { ordered.clear(); cells.clear(); }
+        @Override public void clear() { if (!ordered.isEmpty()) revision++; ordered.clear(); cells.clear(); }
         private void remember(Protocol.Edit edit) {
             var keys = cells.get(edit.cellKey());
-            if (keys != null) for (var key : List.copyOf(keys)) {
+            if (edit.depth() == 4) discard(edit.key());
+            else if (keys != null) for (var key : List.copyOf(keys)) {
                 var old = ordered.get(key);
-                if (covered(old,edit)) remove(key);
+                if (covered(old,edit)) discard(key);
             }
             put(edit.key(),edit);
         }

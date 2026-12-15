@@ -12,7 +12,7 @@ public class SurvivalWorld {
     public Inventory inventory = new Inventory();
     public int health = 20;
     public final Map<Integer, ItemDrop> drops = new LinkedHashMap<>();
-    public final Map<String, Protocol.Edit> edits = new WorldVoxels.History();
+    public final WorldVoxels.History edits;
     public final long seed;
     public final int generatorVersion;
     private int nextDrop;
@@ -25,12 +25,13 @@ public class SurvivalWorld {
 
     public SurvivalWorld(Path save, long requestedSeed, int requestedGenerator) throws IOException {
         this.save = save;
+        var loaded = new WorldVoxels.History();
         long worldSeed = requestedSeed;
         int generator = requestedGenerator;
         if (Files.exists(save))
             try (var in = new DataInputStream(Files.newInputStream(save))) {
                 int version = in.readInt();
-                if (version != 3 && version != 4 && version != 5 && version != 6 && version != 7 && version != 8)
+                if (version < 3 || version > 9)
                     throw new IOException("Invalid offline world");
                 worldSeed = in.readLong();
                 generator = version >= 7 ? in.readInt() : Terrain.LEGACY_VERSION;
@@ -43,26 +44,32 @@ public class SurvivalWorld {
                 inventory = Inventory.read(in,version>=8);
                 health = in.readUnsignedByte();
                 if (health > 20) throw new IOException("Invalid saved health");
-                int n = in.readInt();
-                if (n < 0 || n > 2000000) throw new IOException("Invalid world");
-                for (int i = 0; i < n; i++) {
-                    var e =
-                            version >= 6
-                                    ? Protocol.Edit.read(in)
-                                    : version == 5
-                                            ? Protocol.Edit.readV7(in)
-                                            : Protocol.Edit.readLegacy(in);
-                    if (!e.validFor(generator)) throw new IOException("Invalid edit");
-                    WorldVoxels.remember(edits, e);
+                if (version == 9) {
+                    loaded = WorldVoxels.History.restore(BrickEdits.read(in, generator, models, true), generator, models);
+                } else {
+                    int n = in.readInt();
+                    if (n < 0 || n > 2000000) throw new IOException("Invalid world");
+                    for (int i = 0; i < n; i++) {
+                        var e =
+                                version >= 6
+                                        ? Protocol.Edit.read(in)
+                                        : version == 5
+                                                ? Protocol.Edit.readV7(in)
+                                                : Protocol.Edit.readLegacy(in);
+                        if (!e.validFor(generator)) throw new IOException("Invalid edit");
+                        WorldVoxels.remember(loaded, e);
+                    }
                 }
-                n = in.readInt();
+                int n = in.readInt();
                 if (n < 0 || n > 100000) throw new IOException("Invalid drops");
                 for (int i = 0; i < n; i++) {
                     ItemDrop d = ItemDrop.read(in,version>=8);
                     drops.put(d.id(), d);
                     nextDrop = Math.max(nextDrop, d.id());
                 }
+                if (version == 9 && in.read() != -1) throw new IOException("Trailing offline save data");
             }
+        edits = loaded;
         Terrain.maxY(generator);
         seed = worldSeed;
         generatorVersion = generator;
@@ -175,14 +182,15 @@ public class SurvivalWorld {
         Files.createDirectories(save.toAbsolutePath().getParent());
         Path temp = save.resolveSibling(save.getFileName() + ".tmp");
         try (var out = new DataOutputStream(Files.newOutputStream(temp))) {
-            out.writeInt(8);
+            boolean bricks = edits.revision() != 0;
+            out.writeInt(bricks ? 9 : 8);
             out.writeLong(seed);
             out.writeInt(generatorVersion);
             models.write(out);
             inventory.write(out);
             out.writeByte(health);
-            out.writeInt(edits.size());
-            for (var e : edits.values()) e.write(out);
+            if (bricks) BrickEdits.write(out, BrickEdits.Frame.snapshot(generatorVersion, edits), models);
+            else out.writeInt(0);
             out.writeInt(drops.size());
             for (var d : drops.values()) d.write(out);
         }

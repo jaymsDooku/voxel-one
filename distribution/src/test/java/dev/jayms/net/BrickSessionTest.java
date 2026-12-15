@@ -1,0 +1,112 @@
+package dev.jayms.net;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.jayms.net.city.*;
+import dev.jayms.net.model.ModelLibrary;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.FutureTask;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+
+@Timeout(45)
+class BrickSessionTest {
+    @TempDir Path root;
+    private SecureTransport.ServerIdentity identity;
+    private AccountStore accounts;
+
+    private MultiplayerServer start(Path save) throws Exception {
+        var server = new MultiplayerServer("127.0.0.1",0,save,accounts,identity.context(),
+                Terrain.DEFAULT_SEED,GameConfig.sandbox(),ProductionCatalog.cityGame(),3,SessionProfile.BRICKS);
+        var listener = new FutureTask<Void>(() -> { server.run(); return null; });
+        new Thread(listener).start();
+        return server;
+    }
+
+    private MultiplayerClient client(MultiplayerServer server, boolean register) throws IOException {
+        return new MultiplayerClient("127.0.0.1",server.port(),"visitor","test-password".toCharArray(),
+                register,identity.fingerprint());
+    }
+
+    @Test void readyGapCoversChildDeletionThenLiveBatchReconnectAndColdRestart() throws Exception {
+        identity = SecureTransport.server(root.resolve("tls"));
+        accounts = new AccountStore(null);
+        var file = root.resolve("server.dat");
+        var parent = new Protocol.Edit(-2,72,-1,Blocks.STONE);
+        var child = BrickEdits.fine(-17,1152,-1,0,0);
+        var batch = new ArrayList<Protocol.Edit>();
+        for (int i=0;i<4096;i++) batch.add(BrickEdits.fine(-64+(i&15),1120+(i>>4&15),
+                -16+(i>>8),Blocks.piece(Blocks.LED,4),i%16));
+        var single = new Protocol.Edit(10,(int) Protocol.spawnY()-1,24,0);
+        try (var server = start(file)) {
+            server.applyCityEdits(List.of(parent,child));
+            try (var socket = SecureTransport.connect("127.0.0.1",server.port(),identity.fingerprint())) {
+                socket.setSoTimeout(10000);
+                var in = AdmissionTest.request(socket,SessionProfile.BRICKS.version,"joining");
+                assertEquals(SessionProfile.BRICKS.version,in.readInt());
+                assertTrue(in.readBoolean());
+                in.readUTF();
+                in.readInt();
+                Protocol.Pose.read(in);
+                in.readUTF();
+                in.readLong();
+                int generator = in.readInt();
+                var models = ModelLibrary.read(in);
+                Inventory.read(in,true);
+                in.readUnsignedByte();
+                var baseline = BrickEdits.read(in,generator,models,true);
+                assertEquals(List.of(parent,child),baseline.edits());
+                assertEquals(0,in.readInt());
+                assertEquals(0,in.readInt());
+                CityFrame.read(in);
+                // Parent value stays unchanged, while the old child override disappears.
+                server.applyCityEdits(List.of(parent));
+                socket.getOutputStream().write(Protocol.READY);
+                socket.getOutputStream().flush();
+                assertEquals(Protocol.READY,in.readUnsignedByte());
+                assertEquals(Protocol.CITY_WORLD,in.readUnsignedByte());
+                var catchup = BrickEdits.read(in,generator,models,false);
+                assertTrue(new BrickEdits.Cursor(baseline).advance(catchup));
+                assertEquals(List.of(parent),catchup.edits());
+            }
+            AdmissionStage.await(server,0);
+            try (var c = client(server,true)) {
+                assertEquals(SessionProfile.BRICKS.version,c.serverProtocol);
+                assertEquals(List.of(parent),c.initialEdits);
+                AdmissionStage.await(server,1);
+                server.applyCityEdits(batch);
+                var seen = new ArrayList<Protocol.Edit>();
+                long until = System.nanoTime()+5_000_000_000L;
+                while (seen.size() < batch.size() && System.nanoTime()<until) {
+                    seen.addAll(c.poll());
+                    Thread.sleep(5);
+                }
+                assertEquals(batch,seen);
+                assertTrue(c.edit(single,new Protocol.Pose(c.id,9,Protocol.spawnY(),24,45,0)));
+                until = System.nanoTime()+5_000_000_000L;
+                while (c.pending(single) && System.nanoTime()<until) {
+                    seen.addAll(c.poll());
+                    Thread.sleep(5);
+                }
+                assertFalse(c.pending(single));
+                assertTrue(seen.contains(single));
+            }
+            AdmissionStage.await(server,0);
+            try (var c = client(server,false)) {
+                assertEquals(batch.size()+2,c.initialEdits.size());
+                assertTrue(c.initialEdits.contains(single));
+                assertFalse(c.initialEdits.contains(child));
+            }
+        }
+        try (var server = start(file); var c = client(server,false)) {
+            assertEquals(parent,c.initialEdits.get(0));
+            assertEquals(batch,c.initialEdits.subList(1,4097));
+            assertEquals(single,c.initialEdits.get(4097));
+        }
+        var saved = Files.readAllBytes(file);
+        Files.write(file,Arrays.copyOf(saved,saved.length-1));
+        assertThrows(IOException.class,() -> start(file));
+    }
+}
