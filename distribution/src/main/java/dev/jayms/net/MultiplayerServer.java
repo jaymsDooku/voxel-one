@@ -24,6 +24,7 @@ public final class MultiplayerServer implements AutoCloseable {
 
     // Package-private stream boundary for deterministic backpressure and filesystem tests.
     interface Streams {
+        default void delivered(int id, long queued, long started, long flushed, boolean last) {}
         default long admissionTimeoutMillis() { return 120_000; }
         default OutputStream socket(Socket socket) throws IOException { return socket.getOutputStream(); }
         default OutputStream checkpoint(Path path) throws IOException { return Files.newOutputStream(path); }
@@ -1141,6 +1142,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                     default -> throw new IOException("Unknown queued event");
                                 }
                                 out.flush();
+                                streams.delivered(pose.id(), pending.queuedAt(), box.writing.started(), System.nanoTime(), true);
                                 box.writing = null;
                                 if(e.type==Protocol.HISTORY_REPLY)historyPending.set(false);
                             }
