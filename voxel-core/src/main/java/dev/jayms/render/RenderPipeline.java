@@ -628,6 +628,10 @@ public final class RenderPipeline implements AutoCloseable {
 
     private final String lateSkyOverride = System.getProperty("voxel.lateSky");
     private final double[] depthRange = new double[2];
+    private final boolean detailDepth = Boolean.getBoolean("voxel.detailDepth");
+    private boolean depthPending;
+    public int depthPages;
+    public long depthQuads;
     private boolean skyPending;
     public boolean lateSky;
 
@@ -669,6 +673,10 @@ public final class RenderPipeline implements AutoCloseable {
             jitterXForDepth=jitterX;
             jitterYForDepth=jitterY;
         }
+        depthPages = 0;
+        depthQuads = 0;
+        depthPending = detailDepth && mainView && voxel == sharedVoxel && opaqueDetail == null
+                && canDeferSky() && fullColorMask();
         lateSky = mainView && (lateSkyOverride == null ? settings.clouds : Boolean.parseBoolean(lateSkyOverride))
                 && canDeferSky();
         skyPending = lateSky;
@@ -851,6 +859,66 @@ public final class RenderPipeline implements AutoCloseable {
         clusters.bind(shader);
     }
 
+    private static boolean fullColorMask() {
+        try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            var mask = stack.malloc(4);
+            glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+            return mask.get(0)!=0 && mask.get(1)!=0 && mask.get(2)!=0 && mask.get(3)!=0;
+        }
+    }
+
+    /** Immediately after beginWorld. Keep distant and detail colour draws in original order. */
+    public void worldTerrain(DistantTerrainRenderer renderer, World world, java.util.Set<ChunkPos> detailed,
+                             FrustumIntersection frustum, ShaderProgram voxel,
+                             java.util.function.Consumer<Chunk> scenery) {
+        if (depthPending && voxel == sharedVoxel) {
+            depthPending = false;
+            seedDepth(world, detailed, frustum, voxel);
+        }
+        distant(renderer, frustum, detailed, voxel);
+        detail(world, detailed, frustum, voxel, scenery);
+    }
+
+    private void seedDepth(World world, java.util.Set<ChunkPos> detailed,
+                           FrustumIntersection frustum, ShaderProgram voxel) {
+        int vao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+        float factor = glGetFloat(GL_POLYGON_OFFSET_FACTOR), units = glGetFloat(GL_POLYGON_OFFSET_UNITS);
+        int program = glGetInteger(GL_CURRENT_PROGRAM);
+        int model = glGetUniformLocation(program, "uModel");
+        float[] previous = new float[16];
+        glGetUniformfv(program, model, previous);
+        try {
+            glColorMaski(0, false, false, false, false);
+            // Bias away on SceneTargets' D24 surface. Strict LESS still admits the original
+            // winner (including ties), while samples at clear depth still fail.
+            glPolygonOffset(0, 4);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            // Same program and jitter. The water discard precedes the unlit return.
+            voxel.setInt("uLightingEnabled", 0);
+            Matrix4f transform = new Matrix4f();
+            for (var entry : world.getLoadedChunks().entrySet()) {
+                Chunk c = entry.getValue();
+                ChunkPos p = entry.getKey();
+                if (c.getMesh() == null || !selected(p, detailed, frustum)) continue;
+                float x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
+                if (!hiZ.visible(viewProjection,x,y,z)) continue;
+                voxel.setMatrix4("uModel", transform.translation(x,y,z));
+                for (var page : c.meshPages()) {
+                    page.render();
+                    depthPages++;
+                }
+                depthQuads += c.installedQuads();
+            }
+        } finally {
+            glDisable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(factor, units);
+            glColorMaski(0, true, true, true, true);
+            glBindVertexArray(vao);
+            glUniformMatrix4fv(model, false, previous);
+            voxel.setInt("uLightingEnabled", 1);
+        }
+    }
+
     public void distant(
             DistantTerrainRenderer renderer,
             FrustumIntersection frustum,
@@ -978,6 +1046,12 @@ public final class RenderPipeline implements AutoCloseable {
     public boolean gpuDriven() { return gpuDraw.enabled(); }
 
     /** The depth source and colour pass share this frame's exact selection, in draw order. */
+    private static boolean selected(ChunkPos p, java.util.Set<ChunkPos> detailed, FrustumIntersection frustum) {
+        if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) return false;
+        int x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
+        return frustum.testAab(x,y,z,x+16,y+16,z+16);
+    }
+
     public void detail(World world, java.util.Set<ChunkPos> detailed, FrustumIntersection frustum,
                        ShaderProgram voxel, java.util.function.Consumer<Chunk> scenery) {
         var visible = visibility.available() ? new java.util.ArrayList<Chunk>() : null;
@@ -985,9 +1059,7 @@ public final class RenderPipeline implements AutoCloseable {
         try {
             for (var entry : world.getLoadedChunks().entrySet()) {
                 ChunkPos p = entry.getKey();
-                if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) continue;
-                int x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
-                if (!frustum.testAab(x,y,z,x+16,y+16,z+16)) continue;
+                if (!selected(p, detailed, frustum)) continue;
                 Chunk c=entry.getValue();
                 if (visible != null) visible.add(c);
                 else {

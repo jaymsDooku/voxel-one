@@ -44,7 +44,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private DistantTerrainRenderer distant;
     private RenderPipeline pipeline;
     // The same source can run against a client predating the experimental shader.
-    private java.lang.reflect.Field opaqueChunks,opaqueQuads,lateSky;
+    private java.lang.reflect.Field opaqueChunks,opaqueQuads,lateSky,depthPages,depthQuads;
     private java.lang.reflect.Method simplePost;
     private WorldVoxels.History.Undo undo;
     private Player player;
@@ -127,7 +127,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 +"segment,yaw,pitch,render_width,render_height,gpu_samples,gpu_smoothed_ms,"
                 +"shadows_last_ms,probes_last_ms,terrain_last_ms,water_last_ms,post_last_ms,"
                 +"atmosphere_samples,atmosphere_smoothed_ms,table_smoothed_ms,atmosphere_last_ms,table_last_ms,"
-                +"timing_valid,opaque_detail_chunks,opaque_detail_quads,late_sky,simple_post");
+                +"timing_valid,opaque_detail_chunks,opaque_detail_quads,late_sky,simple_post,depth_requested,depth_pages,depth_quads");
         edits.println("action,operation,elapsed_ns,latency_ns,r,g,b,start_index,visible_index,timing_valid");
         save=dir.resolve("district.dat");
         var state=create(save);
@@ -201,6 +201,12 @@ public final class DenseCityReplay implements Main.FrameObserver {
             simplePost=RenderPipeline.class.getMethod("simplePost");
         } catch (NoSuchMethodException previousClient) {
             if (Boolean.getBoolean("voxel.simplePost")) throw previousClient;
+        }
+        try {
+            depthPages=RenderPipeline.class.getField("depthPages");
+            depthQuads=RenderPipeline.class.getField("depthQuads");
+        } catch (NoSuchFieldException previousClient) {
+            if (Boolean.getBoolean("voxel.detailDepth")) throw previousClient;
         }
         boolean requested=Boolean.getBoolean("voxel.opaqueDetail");
         metadata.setProperty("opaque_detail_requested",""+requested);
@@ -425,7 +431,10 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 +","+timingValid()+","+(opaqueChunks==null?0:opaqueChunks.getInt(pipeline))
                 +","+(opaqueQuads==null?0:opaqueQuads.getLong(pipeline))
                 +","+(lateSky!=null && lateSky.getBoolean(pipeline))
-                +","+(simplePost!=null && (boolean)simplePost.invoke(pipeline)));
+                +","+(simplePost!=null && (boolean)simplePost.invoke(pipeline))
+                +","+Boolean.getBoolean("voxel.detailDepth")
+                +","+(depthPages==null?0:depthPages.getInt(pipeline))
+                +","+(depthQuads==null?0:depthQuads.getLong(pipeline)));
         if ((cold+durations.size())%100==0) frames.flush();
     }
 
