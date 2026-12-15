@@ -49,7 +49,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private WorldVoxels.History.Undo undo;
     private Player player;
     private long minimumLive=Long.MAX_VALUE;
-    private int wrong,missing,failures;
+    private int wrong,missing,failures,seams,collisions;
 
     // Null schedule preserves the elapsed-time route, including interactive and F10 runs.
     record Schedule(int frames,int actions,boolean reference) {
@@ -227,6 +227,8 @@ public final class DenseCityReplay implements Main.FrameObserver {
         metadata.setProperty("width",""+WIDTH);
         metadata.setProperty("height",""+HEIGHT);
         metadata.setProperty("record",""+RECORD);
+        for (var name:List.of("voxel.visibility","voxel.brickTraversal","voxel.experimentalGpuDraw","traceRGB"))
+            metadata.setProperty(name,System.getProperty(name,"default"));
         var effective=((GraphicsController)get("graphics")).transaction.effective();
         for(var key:GraphicsProfile.Key.values()) {
             metadata.setProperty("graphics."+key,effective.get(key));
@@ -244,7 +246,9 @@ public final class DenseCityReplay implements Main.FrameObserver {
         long fixed=count(world,true).occupied();
         if (fixed!=3_007_365_056L) throw new AssertionError("Unexpected fixed occupancy "+fixed);
         metadata.setProperty("fixed_occupied",""+fixed);
-        System.out.println("seam_samples="+DenseDistrict.checkRoad(world)+" collision_samples="+checkRoute(world));
+        seams=DenseDistrict.checkRoad(world);
+        collisions=checkRoute(world);
+        System.out.println("seam_samples="+seams+" collision_samples="+collisions);
         // Charge explicit initial generation and real worker/GL jobs to cold time.
         var frustum=new FrustumIntersection();
         while(world.renderedColumns().size()<81 || detail.queued()!=0) {
@@ -455,5 +459,24 @@ public final class DenseCityReplay implements Main.FrameObserver {
         if (schedule!=null && durations.size()!=schedule.frames()) throw new AssertionError("Wrong frame count");
         if (!reload || action!=ACTIONS || wrong+missing+failures!=0 || minimumLive<=2_000_000_000L
                 || coveredPhases!=ROUTE_MASK) throw new AssertionError("Incomplete functional coverage");
+
+        // Only publish the completion marker after every functional gate and reload passed.
+        var result=new Properties();
+        result.setProperty("complete","true");
+        result.setProperty("run_id",UUID.randomUUID().toString());
+        result.setProperty("seam_samples",""+seams);
+        result.setProperty("collision_samples",""+collisions);
+        result.setProperty("warm_frames",""+durations.size());
+        result.setProperty("edits",""+action);
+        result.setProperty("minimum_active_cells",""+minimumLive);
+        result.setProperty("route_mask",Integer.toHexString(coveredPhases));
+        result.setProperty("wrong_hits",""+wrong);
+        result.setProperty("missing_frames",""+missing);
+        result.setProperty("failed_frames",""+failures);
+        result.setProperty("reload",""+reload);
+        result.setProperty("save_sha",expected);
+        try(var out=Files.newOutputStream(save.resolveSibling("report.properties"))) {
+            result.store(out,"DenseCityReplay success");
+        }
     }
 }

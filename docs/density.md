@@ -400,6 +400,28 @@ MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 \
 
 The smoke test checks that the default skips compilation, enables the optional shader on a second instance and compares both history attachments and the final framebuffer in one context. It fixes the exposure update interval at 1/60 second for parity. The separate 640×360 measurement runs only the post pipeline with a fixed synthetic input, effects off and no readbacks inside the timed batches. It warms four batches per path, then alternates AB and BA for 16 pairs. Each observation measures wall time for four frames divided by four, synchronizing at batch boundaries. These figures describe throughput on the tested driver. Use `-DskipTiming=true` for correctness alone.
 
+### Compare revisions
+
+Use the same current `deploy/DenseCityReplay.java` against both client jars. Give each jar its own Git revision and directory per run. Keep the host, JVM, driver, flags, effective graphics, dimensions, frame count and action count fixed across all runs including the two reference captures. Alternate the order of the two builds between pairs. Compare each graphics configuration separately. A successful replay writes `report.properties` only after checking functional coverage and the reloaded save. Earlier results without that marker need fresh runs.
+
+With Python 3 and Pillow installed, run the comparison and its standalone tests from the repository root.
+
+```sh
+python3 deploy/test_compare_dense_city.py
+python3 deploy/compare_dense_city.py \
+  --pair target/base-1 target/head-1 \
+  --pair target/base-2 target/head-2 \
+  --pair target/base-3 target/head-3 \
+  --references target/base-reference target/head-reference \
+  --out target/comparison.json
+```
+
+The tool checks the recorded host and settings, canonical V3 fixture and final save hashes, frame and edit sequences, route poses, render dimensions, detail coverage and all eleven reference PNGs. The run UUID prevents reuse of a copied trial. Keep raw evidence and label each revision accurately. The metadata cannot authenticate the machine or build. Reference runs contribute no timings.
+
+Each pair reports nearest-rank warm p50, p95 and p99, edit visibility p95, and startup through warm readiness. Positive changes mean slower. The summary gives the median and range across runs on each side and across paired percentage changes. At least three pairs must all move beyond 5% in the same direction for a metric to count as a repeatable gain or regression. This screening rule is not a confidence interval. Check individual slowdowns and retain noisy or failed attempts in the evidence. Pass medians are descriptive only because GPU queries can be delayed or stale.
+
+Exit code 2 means invalid input or output failure. Code 1 means at least one repeatable timing regression. Code 0 means no such regression was found, including when there are too few pairs. **Review quality separately.** Changed work counters or pixels produce `review_required` even with exit code 0. The image counts include the entire frame and report any RGB change and changes above eight levels in any channel. Compare with repeat captures of the same build and inspect changes in geometry, lighting and the HUD. Use controlled same-frame GL tests to investigate asynchronous differences before accepting a speedup.
+
 ### Counting and checks
 
 The fixed census covers X −48…63, Y −32…127, Z −32…79 in block coordinates. Summing the octree occupancy once per loaded chunk key gives a spatial count in 1/16 units. For each of 608 model placements, substitute the window's 1,482 occupied cells for its 4,096-cell placeholder. Of 8,220,835,840 slots in 490 chunks, **3,007,365,056 are occupied**. Authored non-air overrides account for 117,247,936 and the remaining generated terrain accounts for 2,890,117,120. The authored regions in this fixture are disjoint. The 29,224 overrides include 83 distinct non-air codes. This census is independent of the packed slab benchmark.
