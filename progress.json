@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T15:33:59+00:00",
+  "updatedAt": "2026-12-15T15:55:13+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7664,11 +7664,26 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/229"
+        },
+        {
+          "kind": "link",
+          "label": "Paired trial and verifier",
+          "url": "https://github.com/jaymsDooku/voxel-one/tree/0eab920aafaaaac1370c54df03ac5196f27ff7fe/deploy/detail"
+        },
+        {
+          "kind": "link",
+          "label": "Merged changes and review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/365"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49578932761"
         }
       ],
-      "status": "in_progress",
-      "note": "128-client trial passed on 725daae. All 128 active for two measured hours in separated Sandbox groups with 18,432,000 moves and 57,600 edits. Each original observer received 2.29% to 3.56% fewer movement bytes per second. Near and far pose p95 190 and 350 ms. Preparing evidence for review.",
-      "updatedAt": "2026-12-15T15:33:59+00:00"
+      "status": "complete",
+      "note": "PR #365 merged at 0eab920a after independent verification of every observer and passing checks. 128 headless clients passed the two-group trial at 725daae9. Near and far deliveries averaged 18.57 and 4.95 Hz. Queue and retained heap stability require further testing.",
+      "updatedAt": "2026-12-15T15:55:13+00:00"
     },
     {
       "id": "perf-01",
