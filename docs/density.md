@@ -395,6 +395,24 @@ Run `java -cp "$JAR" deploy/LateSkySmoke.java` and repeat with `-Dvoxel.gl33=tru
 
 On both GL versions run `java -cp "$JAR" deploy/DetailDepthSmoke.java` with defaults and separately with each sky override. Repeat each case with `-Dvoxel.detailDepth=false` and separately with `-Dvoxel.opaqueDetail=true`. The test compares the original sky-first, unseeded frame against `worldTerrain` and `completeSky` with identical prepared uniforms. It checks the chosen order, jitter, open pixels, near and distant silhouettes, LOD tint, water holes, clear-depth ties and blending across both cloud settings and projections. The printed pixel counts classify samples from the reference depth before and after near terrain.
 
+### Empty cloud samples
+
+The main sky program still visits all 16 primary points. When the computed attenuation equals one exactly, the scattering weight is zero and transmittance stays unchanged. That point skips its four light samples and local atmosphere evaluation. Light samples outside the layer have zero vertical shape and skip the three noise octaves. All nonzero samples retain the original order and arithmetic. The sky and transmittance tables use linear filtering at level zero. The optimized program specifies that level explicitly for lookups inside divergent control flow.
+
+Set `-Dvoxel.skipEmptyClouds=false` to compile the original program. For a paired district replay use `-Dclouds=true` on both clients. Compare warm wall-frame percentiles and check the views for visible clouds. A view facing the ground or covered by buildings may do little cloud work, especially with deferred sky.
+
+Run these checks with the built client on modern GL and on Mesa capped at 3.3.
+
+```sh
+java -cp "$JAR" deploy/CloudSmoke.java
+MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 \
+  java -Dvoxel.gl33=true -cp "$JAR" deploy/CloudSmoke.java
+```
+
+Repeat with `-Dstress=true` before `-cp` for six additional times at 131×79. The test compares both programs on the same RGBA16F and D24 target with identical tables, camera jitter, sun direction and cloud time. It exercises perspective and upward orthographic views, both sky orders, a foreground silhouette, cameras below, inside and above the layer, two sun angles, and two times at each coverage. An additional diagnostic shader counts samples on unobstructed views. `lightingSkipped` measures primary points with unit attenuation. `fbmSkipped` compares actual noise evaluations with five per primary point in the original program. These are sample counts, independent of how the GPU schedules neighbouring pixels. The diagnostic shader and synchronous reads are excluded from gameplay timings.
+
+In the 97×65 test on Mesa llvmpipe GL 4.5, each coverage level exercised 90,792 marching rays and 1,452,672 primary samples. At 45% coverage, 73.59% of lighting evaluations and 65.07% of noise evaluations were skipped. At full coverage every primary point required lighting, but 26.56% of noise evaluations were still outside the layer. At zero coverage the shader skipped all lighting and 80% of noise evaluations.
+
 ### Post-processing with inactive screen effects
 
 The default renderer uses the full effects shader and skips compilation of the optional shader. With `-Dvoxel.simplePost=true`, the renderer can write filtered HDR colour and scene depth into history without reconstructing positions, estimating normals or gathering a neighbourhood for temporal clamping. This applies only when screen-space occlusion, contact shadows, reflections and indirect lighting are off, no decal is active, and no volume or temporal history blend is due. Atmosphere already composed in the scene needs no extra volume pass. TAA can use this path on a reset frame. The next frame with valid history uses the full shader. Upscaling, jitter, history rotation, bloom, automatic exposure, the colour lookup table and tone mapping still run as configured.

@@ -24,15 +24,21 @@ public final class ShaderProgram implements AutoCloseable {
     }
 
     public static ShaderProgram brickTraversal() {
-        return voxelVariant("shaders/fullscreen.vert", "BRICK_TRAVERSAL");
+        return variant("shaders/fullscreen.vert", "shaders/voxel.frag", "BRICK_TRAVERSAL");
     }
 
     public static ShaderProgram opaqueDetail() {
-        return voxelVariant("shaders/voxel.vert", "OPAQUE_DETAIL");
+        return variant("shaders/voxel.vert", "shaders/voxel.frag", "OPAQUE_DETAIL");
     }
 
-    private static ShaderProgram voxelVariant(String vertex, String define) {
-        String fragment = readFile("shaders/voxel.frag");
+    public static ShaderProgram sky(boolean skipEmptyClouds) {
+        return skipEmptyClouds
+                ? variant("shaders/fullscreen.vert", "shaders/sky.frag", "SKIP_EMPTY_CLOUDS")
+                : new ShaderProgram("shaders/fullscreen.vert", "shaders/sky.frag");
+    }
+
+    private static ShaderProgram variant(String vertex, String fragmentPath, String define) {
+        String fragment = readFile(fragmentPath);
         int start = fragment.indexOf('\n') + 1;
         return new ShaderProgram(readFile(vertex),
                 fragment.substring(0,start) + "#define " + define + " 1\n" + fragment.substring(start), null);

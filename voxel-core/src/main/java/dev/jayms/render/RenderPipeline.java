@@ -13,7 +13,7 @@ import org.joml.Vector3f;
 public final class RenderPipeline implements AutoCloseable {
     public static final Vector3f SUN = new Vector3f(.45f, .78f, -.45f).normalize();
     private final ShaderProgram sky =
-            new ShaderProgram("shaders/fullscreen.vert", "shaders/sky.frag");
+            ShaderProgram.sky(Boolean.parseBoolean(System.getProperty("voxel.skipEmptyClouds", "true")));
     private final ShaderProgram far =
             new ShaderProgram("shaders/voxel.vert", "shaders/distant.frag");
     public final RenderSettings settings = new RenderSettings();
