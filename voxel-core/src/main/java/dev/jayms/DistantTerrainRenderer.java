@@ -534,41 +534,63 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 Math.floorDiv(tile.z(),size)*size,size);
     }
 
+    private enum Coverage { FULL, PARTIAL, HALO, NONE }
+
     /** Return the index prefix needed for the current mask and neighbouring LOD tiles. */
     static int visibleIndices(DistantTerrainPlan.Tile tile, DistantTerrainMesher.Ranges ranges,
                               int[] rows, int ox, int oz, Set<DistantTerrainPlan.Tile> selected,
                               Set<DistantTerrainPlan.Tile> fading) {
-        int x = Math.floorDiv(tile.x(),16)-ox, z = Math.floorDiv(tile.z(),16)-oz;
-        int n = tile.step();
-        boolean fullyCovered = x >= 0 && z >= 0 && x+n <= 16 && z+n <= 16;
-        boolean clipped = false, nearby = false;
-        // Include a one-column halo, since the adjoining tile may need our border.
-        if (x+n >= 0 && z+n >= 0 && x <= 16 && z <= 16) {
-            for (int row = Math.max(0,z-1); row < Math.min(16,z+n+1); row++) {
-                if (rows[row] == 0) {
-                    if (row >= z && row < z+n) fullyCovered = false;
-                    continue;
-                }
-                for (int col = Math.max(0,x-1); col < Math.min(16,x+n+1); col++) {
-                    boolean masked = (rows[row] & 1<<col) != 0;
-                    nearby |= masked;
-                    if (row >= z && row < z+n && col >= x && col < x+n) {
-                        clipped |= masked;
-                        fullyCovered &= masked;
-                    }
-                }
-            }
+        int x = Math.floorDiv(tile.x(), 16) - ox;
+        int z = Math.floorDiv(tile.z(), 16) - oz;
+        return switch (coverage(rows, x, z, tile.step())) {
+            case FULL -> 0;
+            case PARTIAL -> ranges.all();
+            case HALO -> ranges.border();
+            case NONE -> needsBorder(tile, selected, fading) ? ranges.border() : ranges.base();
+        };
+    }
+
+    private static Coverage coverage(int[] rows, int x, int z, int size) {
+        // A one-column halo catches detailed neighbours that need this tile's border.
+        if (x + size < 0 || z + size < 0 || x > 16 || z > 16) return Coverage.NONE;
+        int interior = columnMask(x, x + size);
+        int halo = columnMask(x - 1, x + size + 1);
+        boolean full = x >= 0 && z >= 0 && x + size <= 16 && z + size <= 16;
+        boolean clipped = false;
+        boolean nearby = false;
+        for (int row = Math.max(0, z - 1); row < Math.min(16, z + size + 1); row++) {
+            nearby |= (rows[row] & halo) != 0;
+            if (row < z || row >= z + size) continue;
+            int covered = rows[row] & interior;
+            full &= covered == interior;
+            clipped |= covered != 0;
         }
-        if (fullyCovered) return 0;
-        if (clipped) return ranges.all();
-        if (nearby || fading.contains(tile) || fading.contains(parent(tile))) return ranges.border();
-        int s = tile.size();
-        for (int i=0;i<4;i++) {
-            var next = new DistantTerrainPlan.Tile(tile.x() + (i==0 ? -s : i==1 ? s : 0),
-                    tile.z() + (i==2 ? -s : i==3 ? s : 0),s);
-            if (!selected.contains(next) || fading.contains(parent(next))) return ranges.border();
-        }
-        return ranges.base();
+        if (full) return Coverage.FULL;
+        if (clipped) return Coverage.PARTIAL;
+        return nearby ? Coverage.HALO : Coverage.NONE;
+    }
+
+    /** Bits for the half-open interval [start, end) clipped to the 16-column detail mask. */
+    private static int columnMask(int start, int end) {
+        int left = Math.max(0, start);
+        int right = Math.min(16, end);
+        return (1 << right) - (1 << left);
+    }
+
+    private static boolean needsBorder(DistantTerrainPlan.Tile tile, Set<DistantTerrainPlan.Tile> selected,
+                                       Set<DistantTerrainPlan.Tile> fading) {
+        if (fading.contains(tile) || fading.contains(parent(tile))) return true;
+        int x = tile.x(), z = tile.z(), size = tile.size();
+        return exposedEdge(x - size, z, size, selected, fading)
+                || exposedEdge(x + size, z, size, selected, fading)
+                || exposedEdge(x, z - size, size, selected, fading)
+                || exposedEdge(x, z + size, size, selected, fading);
+    }
+
+    private static boolean exposedEdge(int x, int z, int size, Set<DistantTerrainPlan.Tile> selected,
+                                       Set<DistantTerrainPlan.Tile> fading) {
+        var neighbour = new DistantTerrainPlan.Tile(x, z, size);
+        return !selected.contains(neighbour) || fading.contains(parent(neighbour));
     }
 
     public void render(ShaderProgram shader, FrustumIntersection frustum, Set<ChunkPos> detailed) {
