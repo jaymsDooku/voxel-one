@@ -2032,6 +2032,10 @@ public class Main {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && args[0].equals("--physics-diagnostics")) {
+            dev.jayms.physics.PhysicsTrace.run(Arrays.copyOfRange(args, 1, args.length), System.out);
+            return;
+        }
         if (args.length > 0 && args[0].equals("--practice-server")) {
             dev.jayms.combat.practice.PracticeServer.main(Arrays.copyOfRange(args, 1, args.length));
             return;

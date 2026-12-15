@@ -56,6 +56,10 @@ public final class PhysicsScene implements AutoCloseable {
         detached += result.detached();
     }
     public void step(float dt,float drive,Vector3f walking,boolean jump) {
+        step(dt, drive, walking, jump, null, 0);
+    }
+
+    public void step(float dt, float drive, Vector3f walking, boolean jump, PhysicsDiagnostics diagnostics, long tick) {
         if(paused)return;dt=Math.min(dt,1f/30);time+=dt;
         platform.velocity.set(0,(float)Math.cos(time)*.8f,0);
         vehicle.force.add(VehicleForces.dragLift(vehicle.velocity,physics.wind,1.2f,4,.8f,.1f,new Vector3f(0,1,0)));
@@ -77,7 +81,7 @@ public final class PhysicsScene implements AutoCloseable {
             boat.force.add(VehicleForces.buoyancy(boat.position.y-.3f,boat.position.y+.3f,waterHeight,1.152f,1000,24));
             boat.force.add(new Vector3f(boat.velocity).mul(-400));
         }
-        physics.step(dt);character.step(physics,dt,walking,jump);
+        physics.step(dt, diagnostics, tick);character.step(physics,dt,walking,jump);
         if(scene==3) {fluid.step(dt);shallow.step(dt);FluidGrid.erode(erosionHeight,erosionWater,sediment,12,dt,.6f);}
         if(scene==4) {cloth.step(dt,new Vector3f(physics.wind).add(0,-9.81f,0),8,1,xpbd);soft.step(dt,new Vector3f(0,-9.81f,0),8,1,xpbd);particles.step(dt,new Vector3f(0,-9.81f,0),1);}
     }

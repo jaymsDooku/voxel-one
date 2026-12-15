@@ -250,3 +250,38 @@ For a five-block example, place the deck at x=6…10, y=80, z=9 with stone at x=
 Run `mvn -pl distribution -am -Dtest=BridgeFallTest -Dsurefire.failIfNoSpecifiedTests=false test`. The tests reopen temporary offline saves at detachment, in flight, while blocked and at rest. They check both axes, unloaded chunks, occupancy, invalid geometry, city and repeat-command rejection, history limits, truncated records and checksum errors.
 
 One local JUnit run on OpenJDK 21.0.13 used seed 42 and generator 6 with a loaded 16³ test chunk, four planks, one wood block and a three-block drop. Detachment took 2.00 ms. The 496-byte pending world reopened in 9.05 ms including chunk replay and sandbox startup. After saving again at tick 12, the remaining 48 ticks took 4.93 ms and the settled world occupied 459 bytes. These single-run timings exclude rendering and file sizes exclude the city sidecar. Across every save boundary the combined world, pending span, inventory and drops held ten planks and three wood blocks. The two stone abutments, floor and an independent stone block survived.
+
+## Rigid-body diagnostics (PHY-011)
+
+In `--physics-lab`, press **F3** to start or stop collecting. **O** replaces one running frame's elapsed time with exactly one second while diagnostics are enabled. At 120 Hz with an empty clock, the frame runs five ticks and retains 115. Later frames serve the backlog before any time is lost. Space pauses both simulation and catch-up, ignoring elapsed pause time. R clears the scene, clock and measurements, keeping the active tab and diagnostics setting.
+
+The panel gives the latest completed tick and the worst observed tick, including the most expensive phase of the latter. In views 1, 2 and 5, cyan labels identify parent bodies. Orange dots mark contact patch centres before correction. Yellow arrows show the projection of the normal from body B toward A. Moving and kinematic bodies get label priority. Labels that overlap other labels, the failure marker or panel edges are hidden. Orbit or zoom to separate them. Trigger volumes can have labels even when their geometry is invisible. Water and cloth views show the rigid-world panel without projecting hidden bodies.
+
+### Reproduce headlessly
+
+After packaging, run the client with the following arguments. No display, account or terrain save is needed.
+
+```sh
+java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-diagnostics 60 16666667 > ticks.jsonl
+java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-diagnostics 1 1000000000 > overload.jsonl
+```
+
+Arguments are the frame count (1–10,000) and elapsed nanoseconds per frame (0–60,000,000,000). The first example uses the defaults. Both run the initial lab scene with idle inputs. Each line is one completed tick with zero-based tick and frame indices. Frame budget fields repeat for every tick of the same frame. An idle frame emits one row with a null tick. In the second example ticks 0–4 all report `executed=5`, `deferredTicks=115` and `remainderUnits=0`. Each remainder unit is one billionth of a tick. A zero-time call to `PhysicsClock.advance` can drain up to five retained ticks.
+
+- The clock's retained debt and collision work are separate. `ccdImpacts` counts swept impacts, capped at 256 per substep. If exhausted, the solver holds the last safe pose. `ccdUnservedSeconds` reports unchecked motion time, which does not enter the clock backlog.
+- `phaseNanos` splits the timed portion of `PhysicsWorld.step` into integration including cache preparation, swept collision search and travel (CCD), grid rebuilds and queries (broadphase), contact solving including swept impacts, joint solving, trigger passes and sleep including final bookkeeping. The total includes observation overhead inside these phases. It excludes preparation of diagnostic IDs, construction of the completed report, replay hashing, input forces outside the world, character updates, fluids, deformables, rendering and output.
+- `bodyIds` follows solver order. Fixed-topology replay IDs match the original indices. IDs stay with retained body identities during an observed lab session, with fresh numbers for new debris. Starting a new session or world restarts numbering. `contactVisits` counts solver visits including repeated iterations and sleeping contacts. `samples` records the first patch per child pair with parent IDs, child indices, world point and normal. Collection stops at 32 samples and flags any truncation. The collector keeps only the latest and worst reports.
+- Use `replay.diagnostics(observer)` to attach a `PhysicsDiagnostics` instance, or pass null to disable it. Reattach after restoring a snapshot. Timings and diagnostic data are excluded from events, hashes and snapshots. Timing results depend on CPU load, compilation and garbage collection. The clock's five-tick limit bounds tick count, not wall time. Sustained overload can grow the backlog.
+
+### Test evidence and cost
+
+Run `mvn -pl voxel-physics -am -Dtest=PhysicsDiagnosticsTest,PhysicsReplayTest,PhysicsDiagnosticsBenchmark -Dsurefire.failIfNoSpecifiedTests=false test`. Tests compare all 360 hashes and event lists on the stack and bridge against headless steps at 30, 60 and 144 FPS with snapshot restoration. They also drain a one-second overload, force CCD exhaustion independently, check bounded contact capture and inspect compound IDs after support removal.
+
+A local OpenJDK 21.0.13 run parsed 120 scene ticks from 60 frames. The seven durations summed to each tick total and 295 samples referenced valid parent IDs. The costliest tick was the cold first step at 33.42 ms, including 14.80 ms in broadphase. The following separate comparison uses the seed-186 fixtures, alternating collection off and on. Entries are medians across 11 batches of 360 steps after six warmup batches. Thread allocation uses the JDK management bean. Setup, replay hashing, drawing and JSON output are excluded. These observations are not performance thresholds.
+
+| Fixture | Collection | ns per tick | Allocated bytes per tick |
+| --- | --- | ---: | ---: |
+| Stack | Off | 399,563 | 847,453 |
+| Stack | On | 421,240 | 852,960 |
+| Bridge | Off | 45,677 | 125,152 |
+| Bridge | On | 51,086 | 125,784 |
