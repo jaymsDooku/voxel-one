@@ -24,6 +24,10 @@ Ordinary play keeps its original eight-second level 2 entry and terrain renderin
 
 Named desktop GPU and physical Safari iPhone qualification is pending. The 60 FPS desktop and stable 30 FPS iPhone targets are not established. See [entry documentation](voxel-space-invaders/web/ENTRY.md) and the [manual hardware test plan](dashboard/evidence/orbital-device-validation.md).
 
+## Code health
+
+See the [Code Health Index](code-health/README.md) for subsystem metrics, complexity hotspots and local SQL queries for voxel-core and voxel-sandbox.
+
 ## Build and download
 
 For Windows, download [Voxel-One-windows.zip](https://github.com/jaymsDooku/voxel-one/releases/latest/download/Voxel-One-windows.zip), extract it, and double click **Play Voxel One.cmd**. Java 17+ must be installed and available on PATH. The included launcher checks for updates on every start, downloads the latest tested Windows client automatically, verifies its SHA-256 checksum, and opens the sign-in screen for the VPS at `198.100.154.156`. Keep using this launcher for future updates; you no longer need to copy a new game JAR manually. Close and reopen the game to receive a published update.

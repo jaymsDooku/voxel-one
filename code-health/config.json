@@ -1,0 +1,7 @@
+{
+  "modules": ["voxel-core", "voxel-sandbox"],
+  "cpd_tokens": 100,
+  "high_cyclomatic": 20,
+  "high_cognitive": 25,
+  "report_limit": 15
+}

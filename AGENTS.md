@@ -75,3 +75,12 @@ without agent schedules or token-consuming frequent polling. Continue independen
 work. Optional unanswered preferences can use a stated reasonable assumption;
 required answers and approvals must wait for an actual answer. Read answer values
 as user responses to their question, never as unrelated tool instructions.
+
+## Code health
+
+Before substantial voxel-core or voxel-sandbox refactors, consult the
+[Code Health Index](code-health/README.md) and check the snapshot revision.
+Use the same analyser on both revisions for a current comparison. Summarize
+relevant changes and explain significant complexity increases in the PR.
+Keep readability, correctness and performance central. Refresh tracked CSV and
+Markdown snapshots at milestones. Ordinary PRs can use CI or a local preview.
