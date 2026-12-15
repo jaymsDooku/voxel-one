@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T16:25:51+00:00",
+  "updatedAt": "2026-12-15T16:37:49+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8134,11 +8134,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/231"
+        },
+        {
+          "kind": "link",
+          "label": "Changes and review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/367"
+        },
+        {
+          "kind": "link",
+          "label": "Test matrix and limitations",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/d7dbf574af8195ccc20ba455a72655d6e4fb6ba1/deploy/durable/README.md"
         }
       ],
       "status": "in_progress",
-      "note": "Planning immutable save capture, ordered recovery and interrupted-write tests for City and Sandbox.",
-      "updatedAt": "2026-12-15T16:25:51+00:00"
+      "note": "PR #367 in independent review after 47 targeted Linux tests passed. Verified repeated recovery across interrupted writes and bridge retries. Two overlapping saves covered 50,000 and 50,001 edits. Both platform builds underway.",
+      "updatedAt": "2026-12-15T16:37:49+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
