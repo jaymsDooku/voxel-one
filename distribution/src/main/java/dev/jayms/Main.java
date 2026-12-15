@@ -1687,11 +1687,13 @@ public class Main {
                 "Selected " + t.selected() + "  |  Submitted " + t.submitted()
                         + "  |  Fade parents +" + t.parentDraws(),
                 "Adaptive splits  |  Coarsened " + t.coarsened() + "  |  Refined " + t.refined(),
+                "Bricks " + t.bricks() + "  |  Nodes 1/2/4/8 " + t.voxelNodes(),
+                "Mixed splits " + t.descended() + "  |  Volume fallbacks " + t.fallback(),
                 "Sun map  |  " + rendering.distantShadowStatus(),
                 "SUBMITTED BY STEP  /  Near chunks use normal shading"
             };
         }
-        float scale = Math.min(1.45f, Math.min(framebufferWidth / 500f, framebufferHeight / 340f));
+        float scale = Math.min(1.45f, Math.min(framebufferWidth / 500f, Math.max(.25f,(framebufferHeight - 160f) / 310f)));
         float width = 310 * scale;
         for (String line : debugLines) width = Math.max(width, overlay.textWidth(line, scale));
         float x = framebufferWidth - width - 24, y = 76;
