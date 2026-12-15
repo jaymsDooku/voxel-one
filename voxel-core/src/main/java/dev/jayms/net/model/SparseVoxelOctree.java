@@ -75,12 +75,9 @@ public final class SparseVoxelOctree {
     public int get(int x, int y, int z) {
         if (x < 0 || y < 0 || z < 0 || x >= size || y >= size || z >= size) return 0;
         Node n = root;
-        for (int half = size / 2; n != null && n.children != null; half /= 2) {
-            int index = (x >= half ? 1 : 0) | (y >= half ? 2 : 0) | (z >= half ? 4 : 0);
-            if (x >= half) x -= half;
-            if (y >= half) y -= half;
-            if (z >= half) z -= half;
-            n = n.children[index];
+        for (int bit = Integer.numberOfTrailingZeros(size) - 1;
+                n != null && n.children != null; bit--) {
+            n = n.children[octant(x, y, z, bit)];
         }
         return n == null ? 0 : n.color;
     }
@@ -91,27 +88,38 @@ public final class SparseVoxelOctree {
             throw new IndexOutOfBoundsException();
         if (color != 0 && (color >>> 24) != 255)
             throw new IllegalArgumentException("Color must be opaque ARGB or air");
-        root = set(root, size, x, y, z, color);
+        root = set(root, Integer.numberOfTrailingZeros(size) - 1, x, y, z, color);
     }
 
-    private static Node set(Node n, int size, int x, int y, int z, int color) {
-        if (size == 1) return color == 0 ? null : new Node(color);
-        if (n != null && n.children == null && n.color == color || n == null && color == 0)
-            return n;
-        int h = size / 2;
-        Node[] children = n != null && n.children != null ? n.children.clone() : new Node[8];
-        if (n != null && n.children == null) java.util.Arrays.fill(children, n);
-        int index = (x >= h ? 1 : 0) | (y >= h ? 2 : 0) | (z >= h ? 4 : 0);
-        children[index] = set(children[index], h, x % h, y % h, z % h, color);
-        int first = children[0] == null ? 0 : children[0].color;
-        boolean uniform = true;
-        for (Node child : children)
-            if (child != null && child.children != null
-                    || (child == null ? 0 : child.color) != first) {
-                uniform = false;
-                break;
+    // At each level the next coordinate bits select X, Y and Z in wire order.
+    private static int octant(int x, int y, int z, int bit) {
+        return (x >>> bit & 1) | ((y << 1) >>> bit & 2) | ((z << 2) >>> bit & 4);
+    }
+
+    private static Node set(Node n, int bit, int x, int y, int z, int color) {
+        Node[] old = n == null ? null : n.children;
+        if (old == null && (n == null ? 0 : n.color) == color) return n;
+        if (bit < 0) return color == 0 ? null : new Node(color);
+
+        int index = octant(x, y, z, bit);
+        Node child = old == null ? n : old[index];
+        Node replacement = set(child, bit - 1, x, y, z, color);
+        if (child == replacement) return n;
+
+        Node[] children = old == null ? new Node[8] : old.clone();
+        if (old == null && n != null) java.util.Arrays.fill(children, n);
+        children[index] = replacement;
+
+        // A branch cannot collapse while even one child is nonuniform.
+        if (replacement == null || replacement.children == null) {
+            for (Node sibling : children) {
+                if (sibling != replacement && (sibling == null || replacement == null
+                        || sibling.children != null || sibling.color != replacement.color))
+                    return new Node(children);
             }
-        return uniform ? (first == 0 ? null : new Node(first)) : new Node(children);
+            return replacement;
+        }
+        return new Node(children);
     }
 
     public void fill(int x0, int y0, int z0, int x1, int y1, int z1, int color) {
