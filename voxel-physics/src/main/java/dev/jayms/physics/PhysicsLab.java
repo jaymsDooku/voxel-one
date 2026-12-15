@@ -65,6 +65,7 @@ public final class PhysicsLab {
                     if (scene.scene==3 && !scene.paused) {
                         if (key==GLFW_KEY_V) scene.water.open=!scene.water.open;
                         if (key==GLFW_KEY_H) scene.toggleChannel();
+                        if (key==GLFW_KEY_N) scene.thermal.toggleCycle();
                     }
                     if(key==GLFW_KEY_D)scene.destroySupport();if(key==GLFW_KEY_X)scene.explode();if(key==GLFW_KEY_F)scene.fracture();
                     if(key==GLFW_KEY_SPACE)scene.paused=!scene.paused;

@@ -12,6 +12,7 @@ public final class PhysicsScene implements AutoCloseable {
             Destruction.Boundaries.ISOLATED, 8192);
     public final FluidGrid fluid=new FluidGrid(12,6,8);public final ShallowWater shallow=new ShallowWater(12,8);
     public final WaterCoupler water;
+    public final FloodThermal thermal;
     public boolean highChannel = true;
     public final Deformable cloth=Deformable.cloth(8,6,.5f,new Vector3f(2,6,4),.0001f);
     public final Deformable soft=Deformable.softBody(new Vector3f(8,5,4),1.4f,.0002f);
@@ -61,16 +62,13 @@ public final class PhysicsScene implements AutoCloseable {
             int i=fluid.index(x,y,z);
             fluid.solid[i]=x==3;
             fluid.water[i]=x>3 ? (y==0 ? 1 : y==1 ? .9f : 0) : 0;
-            if (x<3 && y==0 && z>=3 && z<=5) {
-                fluid.heat[i]=4;
-                fluid.fuel[i]=3;
-            }
         }
         Arrays.fill(shallow.depth,.9f);
         Arrays.fill(shallow.bed,1.6f);
         water = new WaterCoupler(fluid,new WaterCoupler.Origin(4,1,2),
                 shallow,new WaterCoupler.Origin(16,1,2),chunk->true);
         for (int y=1;y<=3;y++) for (int z=4;z<8;z++) water.outlet(y,z);
+        thermal=new FloodThermal(fluid,water,PhysicalMaterials.DEFAULTS);
         for(int z=0;z<8;z++)for(int x=0;x<12;x++){int i=z*12+x;erosionHeight[i]=x<6?2:0;erosionWater[i]=x<4?.5f:0;}
         for(int x=0;x<4;x++)for(int y=0;y<3;y++)for(int z=0;z<3;z++)particles.add(new Vector3f(9+x*.32f,3+y*.32f,7+z*.32f));
     }
@@ -121,6 +119,7 @@ public final class PhysicsScene implements AutoCloseable {
         }
         if (scene==3 && dt>0) {
             water.step(dt,boat,1000,-physics.gravity.y);
+            thermal.step(dt);
             boat.force.fma(-2400,boat.velocity);
         }
         physics.step(dt, diagnostics, tick);character.step(physics,dt,walking,jump);

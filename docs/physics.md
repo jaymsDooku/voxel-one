@@ -2,7 +2,7 @@
 
 Launch the native playground with `java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-lab` after `mvn package`. The lab uses synthetic scenes. It does not open a network connection, load an account, or edit a city or sandbox save. Escape closes it. F10 records the framebuffer through the game's recorder.
 
-Use 1–5 to switch scenes. In scene 3, V opens or closes the gate and H changes the channel elevation. Scene 5 has its own driving controls described below. In scenes 1–4, D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles wind. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
+Use 1–5 to switch scenes. In scene 3, V opens or closes the gate, H changes the channel elevation and N freezes or thaws a sealed water sample. Scene 5 has its own driving controls described below. In scenes 1–4, D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles wind. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
 
 The engine package `dev.jayms.physics` exposes the following systems. Units are blocks/metres, seconds, kilograms and newtons. Simulations use bounded steps; the playground advances at 120 Hz.
 
@@ -28,7 +28,7 @@ The engine package `dev.jayms.physics` exposes the following systems. Units are 
 | shallow water | `ShallowWater`: conservative Rusanov height/momentum flux, gravity waves, bed gradients and closed basin walls |
 | stress; cracks; collapse | `Destruction.analyzeLoads` evaluates compression, tension, shear and bending. `fracture` breaks the most overloaded member and checks connectivity |
 | erosion/landslides | `FluidGrid.erode` transports water/sediment, deposits soil and relaxes slopes above a talus angle; scene 3 shows the evolving height field |
-| fire; smoke/gas; heat; pressure | `FluidGrid`: ignition threshold/fuel consumption, heat production/diffusion/cooling, smoke diffusion and upward transport, ideal-gas pressure from gas density/heat |
+| fire; smoke/gas; heat; pressure | Scene 3 uses `ThermalBody`, `TimberFire` and `FloodThermal` for heat, combustion and phase change. Standalone `FluidGrid` still models ignition threshold/fuel consumption, heat production/diffusion/cooling, smoke diffusion and upward transport, ideal-gas pressure from gas density/heat |
 | drag/lift | `VehicleForces.dragLift` uses relative air velocity and dynamic pressure, with lift perpendicular to airflow |
 | GPU compute | `ComputeParticles`: OpenGL 4.3 compute shader, SSBO state, bounds guard, pinned-particle guard, memory barrier and readback; matched CPU path on older GL |
 
@@ -374,7 +374,7 @@ Start `--physics-lab` and press **3**. The dark blue basin holds 121.6 m³. The 
 2. Press **H** to lower the channel bed by 2.2 m. The water stays in the channel as the bed moves, then the basin drains through the same openings. Flow changes sign.
 3. Press **V** again to close the gate. Exchange stops while waves and the float settle. **H** returns the channel to its original height. **R** resets the scene.
 
-The HUD shows flow into the basin in m³/s, volume on each side, total volume and signed error from the initial total. The mean levels are volume divided by wetted plan area plus bed elevation. The basin estimate omits the float's occupied volume. The adjacent fire compartment is sealed. The erosion strip uses a separate water field.
+The HUD shows flow into the basin in m³/s, volume on each side, total volume and signed error from the initial total. The mean levels are volume divided by wetted plan area plus bed elevation. The basin estimate omits the float's occupied volume. A solid partition protects the dry timber control from water. The erosion strip uses a separate water field.
 
 ### Exchange and displacement
 
@@ -384,12 +384,48 @@ The sill starts at the higher of the outlet floor and channel bed. A hull coveri
 
 An upright box reduces each intersected cell's capacity by its overlap volume. Flow uses the free height profile in partially occupied cells. A hull just touching the water surface displaces zero volume. Fully covered faces block both cellular flow and displacement searches on all three axes. A six-neighbour search routes excess to connected free space. If the compartment is full, the source retains the unplaced amount outside the cell array and retries on later steps. Moving the hull away restores capacity. Hydrostatic reconstruction estimates the submerged volume and centroid across columns. Buoyancy applies density × gravity × submerged volume there, including torque. The lab guides the float against rotation and applies velocity damping.
 
-This coupling supports one upright rectangular float, unit cells, an east/west interface and a height field with no upper depth cap. Partly open faces use the same relaxation rate regardless of gap width. The model conserves water volume within float precision. Momentum and energy can change at the interface, during displacement and when the bed moves. The gate models head-driven exchange without resolving jets or pressure waves. Availability checks protect the interface only. The lab does not stream or persist fluid chunks, couple runoff to fire spread or change live city terrain.
+This coupling supports one upright rectangular float, unit cells, an east/west interface and a height field with no upper depth cap. Partly open faces use the same relaxation rate regardless of gap width. The model conserves water volume within float precision. Momentum and energy can change at the interface, during displacement and when the bed moves. The gate models head-driven exchange without resolving jets or pressure waves. Availability checks protect the interface only. The lab does not stream or persist fluid chunks or change live city terrain. The thermal experiment below uses the gate ledger and local water depth.
 
 ### Evidence and cost
 
-Run `mvn -pl voxel-physics -am -Dtest=WaterCouplerTest,PhysicsFixturesTest,WaterBenchmark -Dsurefire.failIfNoSpecifiedTests=false test`. The native smoke harness also toggles **V**, **H**, **V**, checks the sign of flow and closed-gate conservation, and records `physics-water.mp4`.
+Run `mvn -pl voxel-physics -am -Dtest=WaterCouplerTest,PhysicsFixturesTest,WaterBenchmark -Dsurefire.failIfNoSpecifiedTests=false test`. The native smoke harness also toggles **V**, **H**, **V**, checks the sign of flow and closed-gate conservation, and records the combined water and timber experiment in `physics-thermal.mp4`.
 
 The 2,400-tick moving-hull test checks total volume on every tick against **max(0.000001 m³, 0.00001 × initial volume)**. The 208 m³ fixture allows 0.00208 m³. Maximum absolute error was **0.000159841 m³**. After 120 closed ticks the test opens for 480 ticks, closes for 120, lowers the channel and drains for 600. Basin water changed from **121.600 to 129.807 to 94.147 m³**. Repeated opening and closing followed. No water crossed the sealed partition. Additional tests cover the −1/0 and 15/16 chunk edges, either missing side, solid faces, dry and full cells, shared donors, sill elevation, withdrawal momentum, trapped water recovery, first contact with the water surface, buoyancy torque and moving a hull across an outlet to seal and reopen it in both flow directions. The existing intentional breach still triggers its containment assertion.
 
 On OpenJDK 21.0.13, independent cellular and shallow steps took **72.8 µs** per tick versus **90.0 µs** coupled with the float and open gate, about 24% more. The benchmark alternates three warmup and seven measured runs per configuration. Each fresh run holds the float fixed for 360 ticks and lowers the bed halfway through. The medians include both water solvers and exclude world stepping, setup, HUD and drawing. These are single-host observations.
+
+## Flood cooling, combustion and ice (PHY-016)
+
+Launch `--physics-lab` and select **3**. Two timber samples start equally hot. The left sample stays dry behind the partition. The sample beside the gate touches floodwater when it reaches y=3.02 m. The readouts show temperature, remaining strength and cumulative smoke production for each sample.
+
+1. Press **N** to start chilling the 1 kg sealed sample in front of the basin. The white fraction shows how much has frozen. Temperature pauses at 0 °C during freezing.
+2. Press **V** to admit water from the raised channel. Compare the flames and smoke. Once the exposed sample falls below ignition temperature, it stops burning while the dry control continues.
+3. Press **N** again to thaw the sample. **H** lowers the channel to drain the basin and **V** closes the gate. Use **R** to reset. The native smoke check records this sequence with F10.
+
+### Model and accounting
+
+`ThermalBody` stores mass in kg and energy in joules relative to 293.15 K. Pairwise conduction debits the hotter body and credits its neighbour by the same amount. Transfer is proportional to temperature difference, conductance and elapsed time, limited by the heat capacities to prevent overshoot. The sealed sample uses 2,100 J/(kg·K) for ice, 4,180 J/(kg·K) for liquid and 334 kJ/kg latent heat of fusion. Its heater and chiller deliver at most 200 kW, stopping at 20 °C and −10 °C respectively. Only accepted heat enters the ledger.
+
+`FloodThermal.step` follows each `WaterCoupler.step` once. Each side of the gate is a well-mixed liquid reservoir, including any retained basin water. A transfer carries its donor's sensible heat and mass at 1,000 kg/m³. The water in the moving grids stays liquid. The sealed sample has its own mass and never contributes to the hydraulic total. The exposed timber exchanges heat with the basin in proportion to the water depth above a 2 cm lip in the upper outlet cell at (15, 3, 5). Contact reaches 18 kW/K at 10 cm depth. The dry control receives the same heater input and has no water contact.
+
+`TimberFire` takes a 0.01 m³ timber sample from `PhysicalMaterials` with density 600 kg/m³ and specific heat 1,700 J/(kg·K). Each starts at 610 K and receives 60 kW for six seconds. A fixed effective heat capacity represents the original sample throughout burning. The 12% moisture fraction stays in the inert residue. Above 560 K combustion consumes up to 0.06 kg/s, limited by remaining dry fuel, oxygen and available thermal capacity below 1,473.15 K. Each kg of fuel consumes 1.4 kg of oxygen and produces 0.2 kg residue, 0.12 kg smoke and 2.08 kg other gases. The model credits 30% of the 12 MJ/kg chemical heat to the timber and 70% to the lower gas layer.
+
+Each gas layer has a fixed effective 1.2 kg air mass, 1,000 J/(kg·K) specific heat and initially 0.28 kg oxygen. Timber conducts heat to the lower layer at 130 W/K. Hot gas rises through an open passage by exchanging a fraction of the two layers' energy, smoke, combustion products and oxygen. Ventilation replaces upper-layer gas with ambient air and tracks expelled heat and species. Thermal storage change equals heater input plus combustion heat minus chiller removal and net vent losses. The HUD reports the residual in joules. Separate checks account for oxygen, reaction products and water mass.
+
+`remainingSolid()` returns a local material and section for `StructuralLoads`. Density reflects remaining mass. Strength decreases with unburnt fraction and temperature above 100 °C, with a 5% floor. Cooling reverses thermal softening while consumed fuel stays lost. The shared material registry is unchanged. The experiment uses accelerated rates and enlarged visual samples. It omits evaporation, ice expansion, detailed gas chemistry, flame propagation between objects, automatic collapse and persisted city edits. The standalone cellular fire example remains available separately.
+
+### Evidence
+
+Run `mvn -pl voxel-physics -am -Dtest=ThermalTest,ThermalBenchmark,WaterCouplerTest,PhysicsTest -Dsurefire.failIfNoSpecifiedTests=false test`. The 1,440-tick fixture opens the gate at tick 240, lowers the channel at 840 and closes at 1,200. The float stays fixed. The cup completes two freeze–thaw cycles. Each tick checks bounds and conservation.
+
+| After 12 seconds | Dry control | Flooded timber |
+| --- | ---: | ---: |
+| Temperature | 883.49 K | 294.95 K |
+| Fuel burned | 0.720 kg | 0.155 kg |
+| Smoke produced | 86.4 g | 18.6 g |
+| Remaining strength | 15.84% | 97.06% |
+| 700 kN axial load on the same section | Failed | Held |
+
+The exposed timber transferred 4.1392 MJ to water. Heater input was 1.5972 MJ and combustion released 10.5000 MJ. The chiller removed 0.8772 MJ and ventilation removed 6.6616 MJ, leaving a 4.5584 MJ storage increase. Peak ledger error was 1.31 × 10⁻⁸ J against a 0.001 J test limit. Other tests cover conduction equilibrium, liquid enthalpy transfer, oxygen starvation, sealed and open convection, burnout and eight repeated partial and full phase cycles.
+
+On OpenJDK 21.0.13 the same hydraulic run took a median **27.74 µs/tick** with water alone and **28.41 µs/tick** with thermal simulation, about 2.4% more. Directly timing the thermal call gave **0.263 µs/tick** including timer overhead. The benchmark alternates nine warmup and fifteen measured runs per configuration, 1,440 ticks each, excluding setup, rigid-body stepping, HUD and drawing. The total difference is sensitive to timing noise. A shorter preliminary run even reversed the ordering.
