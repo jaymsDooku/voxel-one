@@ -3,6 +3,8 @@ package dev.jayms.physics;
 import static dev.jayms.physics.PhysicsDiagnostics.Phase.*;
 
 import java.util.*;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import org.joml.Vector3f;
 
 /** Fixed-step broadphase, swept box motion and sequential normal/friction impulses. */
@@ -71,7 +73,7 @@ public final class PhysicsWorld {
     private float weight(RigidBody b){return b.kinematic?0:b.inverseMass;}
     private void substep(float h, PhysicsDiagnostics d) {
         if (d != null) d.phase(INTEGRATION);
-        contacts.begin(bodies);
+        var ids = contacts.begin(bodies);
         drift.clear();
         if (schedule != null) schedule.begin(this, h, grid);
         for(RigidBody b:bodies) {
@@ -85,12 +87,12 @@ public final class PhysicsWorld {
         if (d != null) d.phase(JOINTS);
         for(var joint:joints)joint.beginStep();
         if (d != null) d.phase(CCD);
-        sweepMotion(h, d);
+        if (!joints.isEmpty()) ids = refreshOrder(ids);
+        sweepMotion(h, d, ids);
         for(int iteration=0;iteration<iterations;iteration++) {
             if (schedule != null && !schedule.pending(iteration)) break;
             if (d != null) d.phase(BROADPHASE);
-            grid.rebuild(bodies,RigidBody::bounds);
-            Map<RigidBody,Integer> ids=new IdentityHashMap<>();for(int i=0;i<bodies.size();i++)ids.put(bodies.get(i),i);
+            rebuildPairs(RigidBody::bounds);
             if (d != null) d.phase(CONTACTS);
             for(RigidBody a:bodies)for(RigidBody b:query(a.bounds().expanded(.002f), d, CONTACTS)) {
                 if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)||!a.bounds().expanded(.002f).overlaps(b.bounds()))continue;
@@ -112,15 +114,18 @@ public final class PhysicsWorld {
             if (d != null) d.phase(JOINTS);
             for (var joint : joints) if (!(joint instanceof Constraints.Spring)
                     && (schedule == null || schedule.solve(joint, iteration))) joint.solve(h);
+            if (!joints.isEmpty()) ids = refreshOrder(ids);
         }
         if (d != null) d.phase(JOINTS);
         for(var joint:joints)if(joint instanceof Constraints.Spring)joint.solve(h);
         if (d != null) d.phase(TRIGGERS);
-        Set<Overlap> current=new LinkedHashSet<>();
-        for(int i=0;i<bodies.size();i++)for(int j=i+1;j<bodies.size();j++){
-            var a=bodies.get(i);var b=bodies.get(j);if((a.trigger||b.trigger)&&a.interacts(b)&&overlapsAny(a,b))current.add(new Overlap(a,b));
+        if (collectTriggers()) {
+            var current = new LinkedHashSet<Overlap>();
+            triggerPairs((a, b) -> {
+                if (overlapsAny(a, b)) current.add(new Overlap(a, b));
+            });
+            recordOverlaps(Set.copyOf(current));
         }
-        recordOverlaps(Set.copyOf(current));
         if (d != null) d.phase(SLEEP);
         contacts.finish();
         for(RigidBody b:bodies)if(weight(b)>0&&!b.trigger) {
@@ -172,17 +177,35 @@ public final class PhysicsWorld {
         }
     }
 
+    // User joints may reorder or replace bodies in beginStep or solve.
+    private IdentityHashMap<RigidBody, Integer> refreshOrder(IdentityHashMap<RigidBody, Integer> ids) {
+        if (ids.size() != bodies.size()) return ContactCache.index(bodies);
+        for (int i = 0; i < bodies.size(); i++) {
+            Integer previous = ids.get(bodies.get(i));
+            if (previous == null || previous != i) return ContactCache.index(bodies);
+        }
+        return ids;
+    }
+
+    // Only the later body in a pair needs to be in the grid. Nothing before the
+    // first positive weight can be that body. Query every earlier body as usual.
+    private void rebuildPairs(Function<RigidBody, Aabb> bounds) {
+        int first = 0;
+        while (first < bodies.size() && weight(bodies.get(first)) == 0) {
+            grid.validate(bounds.apply(bodies.get(first++)));
+        }
+        grid.rebuild(first == 0 ? bodies : bodies.subList(first, bodies.size()), bounds);
+    }
+
     /** Advance every body on the same clock so impulses affect only time after contact. */
-    private void sweepMotion(float h, PhysicsDiagnostics d) {
+    private void sweepMotion(float h, PhysicsDiagnostics d, IdentityHashMap<RigidBody, Integer> ids) {
         float remaining=h;
-        Map<RigidBody,Integer> ids=new IdentityHashMap<>();
-        for(int i=0;i<bodies.size();i++)ids.put(bodies.get(i),i);
         // A finite contact budget keeps pathological piles bounded. Unconsumed time is
         // held at the last safe pose rather than advanced through unchecked obstacles.
         for(int contact=0;contact<CCD_LIMIT && remaining>0;contact++) {
             final float duration=remaining;
             if (d != null) d.phase(BROADPHASE);
-            grid.rebuild(bodies,b->sweptBounds(b, duration));
+            rebuildPairs(b -> sweptBounds(b, duration));
             if (d != null) d.phase(CCD);
             float fraction = 1;
             ContactCache.Pair impact = null;
@@ -280,19 +303,52 @@ public final class PhysicsWorld {
         for(var pair:overlaps)if(!current.contains(pair))exited.add(pair);
         overlaps=current;
     }
+    private int[] triggers = new int[4];
+    private int triggerCount;
+
+    private boolean collectTriggers() {
+        triggerCount = 0;
+        for (int i = 0; i < bodies.size(); i++) if (bodies.get(i).trigger) {
+            if (triggerCount == triggers.length) triggers = Arrays.copyOf(triggers, triggers.length * 2);
+            triggers[triggerCount++] = i;
+        }
+        if (triggerCount != 0) return true;
+        if (!overlaps.isEmpty()) recordOverlaps(Set.of());
+        return false;
+    }
+
+    // Same lexicographic order as i < j, including trigger-trigger pairs exactly once.
+    private void triggerPairs(BiConsumer<RigidBody, RigidBody> visit) {
+        int next = 0;
+        for (int i = 0; i < bodies.size(); i++) {
+            var a = bodies.get(i);
+            if (a.trigger) {
+                next++;
+                for (int j = i + 1; j < bodies.size(); j++) {
+                    var b = bodies.get(j);
+                    if (a.interacts(b)) visit.accept(a, b);
+                }
+            } else {
+                for (int k = next; k < triggerCount; k++) {
+                    var b = bodies.get(triggers[k]);
+                    if (a.interacts(b)) visit.accept(a, b);
+                }
+            }
+        }
+    }
+
     /** Follow actual CCD segments, so an obstacle cannot create a false trigger crossing. */
     private void recordSweptTriggers(float elapsed) {
+        if (!collectTriggers()) return;
         Set<Overlap> start=new LinkedHashSet<>(),end=new LinkedHashSet<>();
-        for(int i=0;i<bodies.size();i++)for(int j=i+1;j<bodies.size();j++) {
-            var a=bodies.get(i);var b=bodies.get(j);
-            if(!(a.trigger||b.trigger)||!a.interacts(b))continue;
+        triggerPairs((a, b) -> {
             var motion = motionVelocity(a).sub(motionVelocity(b)).mul(elapsed);
             var intervals = new ArrayList<BoxContact.Passage>();
             for (int u = 0; u < a.boxCount(); u++) for (int v = 0; v < b.boxCount(); v++) {
                 var passage = BoxContact.passage(a.box(u), b.box(v), motion);
                 if (passage != null) intervals.add(passage);
             }
-            if (intervals.isEmpty()) continue;
+            if (intervals.isEmpty()) return;
             // Union the child intervals. A positive gap implies both an exit
             // and a new entry, even when both endpoints are inside the parent.
             intervals.sort(Comparator.comparingDouble(BoxContact.Passage::enter));
@@ -311,7 +367,7 @@ public final class PhysicsWorld {
                 entered.add(pair);
                 exited.add(pair);
             }
-        }
+        });
         recordOverlaps(start);
         recordOverlaps(end);
     }

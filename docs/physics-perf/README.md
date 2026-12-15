@@ -95,3 +95,35 @@ Reused-grid median p95 fell 31.53% from 884.217 µs, with one run above 650 µs.
 The grid compares all three coordinates on hash collisions. Rebuild clears bucket contents and links, reuses lists in first-encounter order, drops surplus buckets, and shrinks the hash table below one-eighth occupancy. Lists with more than 256 items release their backing arrays at the next rebuild, so repeatedly dense buckets may allocate again. CCD and contact queries share a world-local ordered set. Island scheduling owns another. These sets clear their references after each pass and retain table capacity for later queries. Public queries without caller scratch still return independent sets.
 
 Scaling checks, island diagnostics and all four crossing hashes matched. Median tick p95 passed for islands route (118.999 µs), mixed-bands 4 (277.128 µs) and reinforced crossing (342.347 µs). Mixed-full 4 (268.254 µs) and overloaded crossing (322.016 µs) missed. The unchanged collider batch remained within budget at 266.582 µs and 24576 bytes.
+
+## Solver and trigger scans (#350)
+
+Clean revision `014dcc3b8fbaa5b3df10df81a452b2b8a05146e6` shared one identity index per substep, rebuilding it if a joint changed body order. The solver queries every body in insertion order. Bodies before the first positive solver weight cannot be the later member of a solvable pair, so they require bounds validation but no grid insertion. Each pass rechecks that prefix. Island scheduling still builds the complete grid. Trigger scans visit only pairs with a trigger and preserve exits when the last trigger disappears.
+
+The three-JVM comparison below uses the original archive. The overloaded p95 samples were 233.994, 224.579 and 223.257 µs. Reinforced samples were 174.434, 171.820 and 177.638 µs.
+
+| Tick workload | Archived p95 µs | p50 µs | p95 µs | p99 µs | Mean bytes/tick |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Crossing empty | 418.783 | 72.520 | 144.218 | 205.680 | — |
+| Crossing overloaded | 381.517 | 76.536 | 224.579 | 331.601 | — |
+| Crossing reinforced | 443.029 | 76.446 | 174.434 | 228.556 | — |
+| Crossing bypass | 401.496 | 75.504 | 228.826 | 291.871 | — |
+| Islands full | 204.990 | 108.825 | 146.451 | 214.183 | 130257 |
+| Islands near | 187.313 | 85.009 | 119.080 | 161.865 | 85470 |
+| Islands middle | 154.794 | 65.279 | 90.587 | 137.528 | 67354 |
+| Islands far | 105.300 | 45.759 | 62.505 | 101.804 | 49141 |
+| Islands route | 168.034 | 66.220 | 102.976 | 146.221 | 68874 |
+| Islands active-full | 46.100 | 19.670 | 24.027 | 48.133 | 20568 |
+| Islands active-near | 48.864 | 22.044 | 30.597 | 58.819 | 23126 |
+
+Six budgets passed. Mixed-full 4 was the remaining miss at 254.234 µs p95 against 250 µs. Scaling checks, island counters and all four replay hashes matched.
+
+Run the separate scene 6 profile with the same test source on both revisions.
+
+```sh
+mvn -pl voxel-physics -am -Dtest=CrossingProfileBenchmark -Dsurefire.failIfNoSpecifiedTests=false -DargLine=-Xmx768m test
+```
+
+After one warm-up pass, instrumented broadphase totals over 840 ticks fell from 83.81 to 31.36 ms overloaded and 124.58 to 33.84 ms reinforced relative to `2c8c5cb`. These single-run diagnostics include phase timing overhead. On both revisions, SHA-256 of the concatenated ASCII replay hashes for all 2,520 ticks in mode order was `570b4ced2fb8840022a035f27d5bd494a3698cd76c00e2320d40fcada909327b`.
+
+All 596 reactor tests passed with stack drift enabled. After 360 settling ticks, all four boxes slept for all 7,200 measured ticks. Maximum horizontal and vertical displacement, speed and spin were zero. Maximum angular drift was 1.45519152e-11 radians.

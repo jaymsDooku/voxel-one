@@ -51,12 +51,17 @@ final class ContactCache {
         solved.removeIf(pair -> pair.a == body || pair.b == body);
     }
 
-    void begin(List<RigidBody> bodies) {
+    static IdentityHashMap<RigidBody, Integer> index(List<RigidBody> bodies) {
+        var ids = new IdentityHashMap<RigidBody, Integer>(bodies.size());
+        for (int i = 0; i < bodies.size(); i++) ids.put(bodies.get(i), i);
+        return ids;
+    }
+
+    IdentityHashMap<RigidBody, Integer> begin(List<RigidBody> bodies) {
+        var ids = index(bodies);
         solved.clear();
         reused = 0;
-        if (patches.isEmpty()) return;
-        var ids = new IdentityHashMap<RigidBody, Integer>();
-        for (int i = 0; i < bodies.size(); i++) ids.put(bodies.get(i), i);
+        if (patches.isEmpty()) return ids;
         var wake = new HashSet<RigidBody>();
         var discard = new ArrayList<Pair>();
         for (var pair : patches.keySet()) {
@@ -75,6 +80,7 @@ final class ContactCache {
         includeConnected(wake);
         for (var b : wake) if (ids.containsKey(b)) b.wake();
         discard.forEach(patches::remove);
+        return ids;
     }
 
     private static boolean movingSupport(RigidBody b) {
