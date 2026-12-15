@@ -1271,7 +1271,8 @@ public class Main {
         if (isometric && city().config().city() && overview.focused())
             location.set(overview.focusX(), location.y, overview.focusZ());
         rendering.startFrame();
-        distant.settings(graphics.transaction.effective().integer(GraphicsProfile.Key.HORIZON),graphics.transaction.effective().number(GraphicsProfile.Key.LOD));
+        distant.settings(graphics.transaction.effective().integer(GraphicsProfile.Key.HORIZON),graphics.transaction.effective().number(GraphicsProfile.Key.LOD),
+                graphics.transaction.effective().integer(GraphicsProfile.Key.TERRAIN_CACHE));
         distant.update(world, location.x, location.z);
         if (isometric)
             projection.set(
@@ -1677,10 +1678,10 @@ public class Main {
                         detailedMeshes.uploadNanos / 1e6, detailedMeshes.uploadBytes / 1024),
                 "DISTANT TERRAIN  /  Wanted " + t.wanted(),
                 String.format(Locale.ROOT, "Resident %d / %d  |  %.2f / %d MiB",
-                        t.resident(), DistantTerrainRenderer.MAX_TILES, t.bytes() / 1048576.,
-                        DistantTerrainRenderer.MAX_BYTES / 1048576),
+                        t.resident(), t.maxTiles(), t.bytes() / 1048576.,
+                        t.maxBytes() / 1048576),
                 "Pending " + t.pending() + " / " + DistantTerrainRenderer.MAX_PENDING
-                        + "  |  Capacity rejected " + t.capacityRejected(),
+                        + "  |  Deferred " + t.deferred() + (t.pressure() ? "  (pressure)" : ""),
                 String.format(Locale.ROOT, "Last build %.2f ms  |  Upload %.2f ms / %d KiB",
                         t.lastBuildNanos() / 1e6, t.uploadNanos() / 1e6, t.uploadBytes() / 1024),
                 "Selected " + t.selected() + "  |  Submitted " + t.submitted()

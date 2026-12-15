@@ -7,6 +7,17 @@ import static dev.jayms.render.GraphicsProfile.*;
 import static org.junit.jupiter.api.Assertions.*;
 class GraphicsProfileTest {
  @TempDir Path dir;
+ @Test void terrainCacheMigratesByPresetAndAcceptsOnlyPublishedSizes() {
+  for (var entry : Map.of(Preset.LOW,64, Preset.BALANCED,128, Preset.HIGH,256, Preset.ULTRA,384, Preset.CUSTOM,128).entrySet()) {
+   var profile = preset(entry.getKey());
+   var legacy = profile.properties();
+   legacy.remove("TERRAIN_CACHE");
+   assertEquals(profile, parse(legacy));
+   assertEquals(entry.getValue(), profile.integer(Key.TERRAIN_CACHE));
+   assertEquals(512, parse(profile.with(Key.TERRAIN_CACHE,"512").properties()).integer(Key.TERRAIN_CACHE));
+   assertThrows(IllegalArgumentException.class, () -> profile.with(Key.TERRAIN_CACHE,"1024"));
+  }
+ }
  @Test void presetsKeepCoverageAndManualChangeSelectsCustom(){for(Preset p:Preset.values()){var g=preset(p);assertEquals(112,g.integer(Key.DETAIL));assertEquals(2048,g.integer(Key.HORIZON));assertEquals(1,g.samples());assertEquals(Preset.CUSTOM,g.with(Key.VSYNC,"OFF").preset());}assertFalse(preset(Preset.LOW).on(Key.GI));assertTrue(preset(Preset.ULTRA).on(Key.GI));}
  @Test void atomicRoundTripAndRecovery()throws Exception {Path file=dir.resolve("graphics.properties");var g=preset(Preset.HIGH).with(Key.FRAME_CAP,"120");g.save(file);assertEquals(g,load(file).profile());Files.writeString(file,"version=2\nSCALE=NaN\n");assertFalse(load(file).warning().isEmpty());assertEquals(preset(Preset.BALANCED),load(file).profile());assertEquals(1,Files.list(dir).count());}
  @Test void migrationAndInvalidDraft(){var p=new Properties();p.setProperty("version","1");p.setProperty("renderScale","0.75");p.setProperty("taa","false");var g=parse(p);assertEquals("0.75",g.get(Key.SCALE));assertEquals("OFF",g.get(Key.AA));assertThrows(IllegalArgumentException.class,()->g.with(Key.SCALE,"Infinity"));assertThrows(IllegalArgumentException.class,()->g.with(Key.MIN_SCALE,"1").with(Key.MAX_SCALE,"0.5"));}
