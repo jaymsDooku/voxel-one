@@ -72,6 +72,15 @@ public final class Destruction {
         var solid = materials.resolve(type, world.models());
         int depth = Blocks.depth(type);
         float half = .5f / (1 << depth);
+        if (!edit) {
+            var old = placed.get(c);
+            if (old != null && solid.equals(old.solid())
+                    && matches(old.collider(), c, half, type, solid.material())
+                    && physics.bodies.contains(old.collider())) {
+                setFoundation(c, anchor);
+                return;
+            }
+        }
         var center = new Vector3f(c.x() + half, c.y() + half, c.z() + half);
         var body = new RigidBody(center, new Vector3f(half), 0);
         configure(body, type, solid.material());
@@ -86,6 +95,23 @@ public final class Destruction {
         placed.put(c, new VoxelCompound.Cell(body, solid));
         physics.bodies.add(body);
         index.changed(c);
+    }
+
+    // Public body state can change independently of the loaded block. A step also
+    // writes previous, which is history and does not change a static collider.
+    private static boolean matches(RigidBody b, VoxelStructures.Cell c, float half, int type,
+                                   PhysicalMaterials.Material material) {
+        return b.material == type && b.friction == material.friction() && b.restitution == material.restitution()
+                && b.staticFriction == -1 && b.rollingResistance == 0
+                && b.layer == 1 && b.mask == -1 && !b.trigger && !b.kinematic
+                && b.shape == RigidBody.Shape.BOX && b.children.isEmpty() && b.inverseMass == 0
+                && b.position.equals(c.x() + half, c.y() + half, c.z() + half)
+                && b.halfSize.equals(half, half, half)
+                && b.rotation.x == 0 && b.rotation.y == 0 && b.rotation.z == 0 && b.rotation.w == 1
+                && b.inverseInertia.equals(0, 0, 0) && b.inverseProducts.equals(0, 0, 0)
+                && b.velocity.equals(0, 0, 0) && b.angularVelocity.equals(0, 0, 0)
+                && b.force.equals(0, 0, 0) && b.torque.equals(0, 0, 0)
+                && !b.sleeping && b.quietTime == 0;
     }
 
     private static void configure(RigidBody body, int type, PhysicalMaterials.Material material) {
