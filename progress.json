@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:22:16+00:00",
+  "updatedAt": "2026-12-15T17:34:09+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8334,11 +8334,16 @@
           "kind": "link",
           "label": "Scoped City evidence",
           "url": "https://github.com/jaymsDooku/voxel-one/blob/a5e1bfcdc60aff00156e4dc4e199be7bd53d3436/deploy/city-stream/README.md"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49600788166"
         }
       ],
-      "status": "in_progress",
-      "note": "PR #383 passed independent review after the developer fixed rider motion limits and out-of-range dashboard inspection. The reviewer observed three scheduled overview messages during 24 commands and one recovery. Platform checks running.",
-      "updatedAt": "2026-12-15T17:19:58+00:00"
+      "status": "complete",
+      "note": "PR #383 merged at 8456e09e after independent review and both GitHub builds. 109,625 versus 1,041,553 bytes for 25 matching City updates with two local clients. One injected gap repaired. Larger synthetic views are separate.",
+      "updatedAt": "2026-12-15T17:34:09+00:00"
     },
     {
       "id": "perf-08",
