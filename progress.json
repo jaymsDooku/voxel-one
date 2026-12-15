@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T06:13:37+00:00",
+  "updatedAt": "2026-12-15T06:17:55+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6437,8 +6437,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "The first endurance attempt stopped after 32 measured minutes when an edit was pending at the next action. Last checkpoint had 64 active and 30,720 confirmed edits. Preserving partial results and rerunning from zero with a bounded wait and latency measured from the original schedule.",
-      "updatedAt": "2026-12-15T04:37:30+00:00"
+      "note": "Fresh uninterrupted trial at 89 of 120 measured minutes. All 64 clients active, 85,440 confirmed edits, 5 deferrals resolved, no rejections. Scheduled edit p95/p99 82/135 ms, maximum 1.18 seconds. Final fault, mobile and default restart checks pending.",
+      "updatedAt": "2026-12-15T06:17:55+00:00"
     },
     {
       "id": "phy-009",
