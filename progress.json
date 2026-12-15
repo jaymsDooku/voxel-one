@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:35:51+00:00",
+  "updatedAt": "2026-12-15T01:41:47+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5864,6 +5864,15 @@
       "status": "in_progress",
       "note": "Planning ordered commands, bounded catch-up and headless replay after PHY-001 merged.",
       "updatedAt": "2026-12-15T01:35:51+00:00"
+    },
+    {
+      "id": "voxel-density",
+      "title": "Two billion occupied voxels",
+      "description": "Preparing the density backlog and verification plan, beginning with a reproducible geometry and storage benchmark.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Preparing the density backlog and verification plan, beginning with a reproducible geometry and storage benchmark.",
+      "updatedAt": "2026-12-15T01:41:47+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
