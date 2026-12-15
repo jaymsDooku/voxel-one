@@ -90,3 +90,25 @@ Unsupported counters produce null byte values and `allocationTracked=false`.
 These short runs include settling, JIT and GC variability. They exclude
 rendering, native allocations and full game workloads. Timing is diagnostic
 and has no pass threshold.
+
+## Fixed-tick replay (PHY-002)
+
+Use `PhysicsReplay` with a configured `PhysicsWorld`. Construction takes a private copy. Register bodies and joints in a reproducible order, since each initial list index is its permanent local ID. Topology is fixed. The solver visits bodies and joints in list order within each phase. Grid candidates follow deterministic cell traversal and bucket insertion order, with the lower body ID owning each pair. Identity maps are used for lookup only.
+
+```java
+var replay = new PhysicsReplay(world, 5);
+replay.submit(new PhysicsReplay.Impulse(42, 7, 0, 1, 0, 2, 0)); // dynamic body 1
+var checkpoint = replay.snapshot();
+var frame = replay.advance(elapsedNanos);
+var headless = checkpoint.restore();
+for (var tick : frame.ticks()) {
+    if (!tick.equals(headless.step())) throw new AssertionError(tick.index());
+}
+```
+
+- Submit centre impulses before their zero-based tick. Each (tick, source, sequence) key must be unique. Commands execute in that order before integration. Applied commands lead the event list, followed by trigger enters then exits (each sorted by body pair), then new breaks by joint ID. A swept crossing records both events. The underlying world coalesces repeated transitions of one kind per pair within a tick. This is a phase order, without sub-tick timestamps.
+- Supply differences of monotonic nanosecond timestamps. Each nanosecond contributes 120 units and each tick consumes one billion. A frame retains and reports whole deferred ticks and fractional units. Call `advance(0)` to drain up to another frame budget. Arithmetic overflow is rejected. Headless `step()` runs one tick independently of the frame accumulator.
+- Snapshots capture the clock, cap, pending commands, solver settings, bodies, active overlaps and built-in joints including breakage. Scratch multipliers reset each substep. Restore creates independent state. Use `copyWorld()` for detached poses and `Tick.events()` for transitions.
+- SHA-256 covers the tick index, ordered post-step world state and applied events using big-endian primitive fields. Future input and render timing (including backlog) are excluded. Compare equivalent builds, JDKs and floating-point settings. Snapshots are in-memory and single-threaded. Custom joints, persistent replay files, network synchronization, lab subsystems outside PhysicsWorld and production loop integration are outside this API. Existing `PhysicsWorld.step(float)` callers retain their own timing.
+
+Run `mvn -pl voxel-physics -am -Dtest=PhysicsReplayTest -Dsurefire.failIfNoSpecifiedTests=false test` without a display. The seeded stack and bridge each run 360 ticks with shuffled commands and a swept sensor. The test compares every hash and event against headless execution at synthetic 30, 60 and 144 FPS, with restores at different boundaries. Changing an impulse at tick 212 must leave all prior ticks equal and change that tick's hash. Separate cases exercise retained time, invalid inputs, overlap continuity and broken joints.

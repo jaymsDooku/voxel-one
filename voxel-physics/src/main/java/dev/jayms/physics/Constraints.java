@@ -1,5 +1,10 @@
 package dev.jayms.physics;
 
+import java.io.DataInput;
+import java.io.DataOutput;
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
 import org.joml.Vector3f;
 
 /** Iterative positional joints. Broken joints stop applying corrections and expose their state. */
@@ -105,5 +110,74 @@ public final class Constraints {
             body.angularVelocity.fma(1/dt,angular);
         }
     }
+    // Tick-boundary state only. beginStep resets lambda and reaction before use.
+    static void writeJoint(DataOutput out, Joint joint,
+                           Map<RigidBody, Integer> ids) throws IOException {
+        if (joint instanceof Distance d) {
+            out.writeByte(1);
+            endpoints(out, ids, d.a, d.b);
+            out.writeFloat(d.rest);
+            out.writeFloat(d.compliance);
+            out.writeBoolean(d.rope);
+            out.writeFloat(d.breakForce);
+        } else if (joint instanceof Spring s) {
+            out.writeByte(2);
+            endpoints(out, ids, s.a, s.b);
+            out.writeFloat(s.rest);
+            out.writeFloat(s.stiffness);
+            out.writeFloat(s.damping);
+            out.writeFloat(s.breakForce);
+        } else if (joint instanceof Hinge h) {
+            out.writeByte(3);
+            endpoints(out, ids, h.a, h.b);
+            WorldState.writeVector(out, h.anchorA);
+            WorldState.writeVector(out, h.anchorB);
+            WorldState.writeVector(out, h.axisA);
+            out.writeFloat(h.breakForce);
+        } else throw new IllegalArgumentException("Replay requires a built-in joint");
+        out.writeBoolean(joint.broken());
+    }
+
+    private static void endpoints(DataOutput out, Map<RigidBody, Integer> ids,
+                                  RigidBody a, RigidBody b) throws IOException {
+        if (!ids.containsKey(a) || !ids.containsKey(b))
+            throw new IllegalArgumentException("Joint endpoint outside replay world");
+        out.writeInt(ids.get(a));
+        out.writeInt(ids.get(b));
+    }
+
+    static Joint readJoint(DataInput in, List<RigidBody> bodies) throws IOException {
+        int type = in.readByte();
+        var a = bodies.get(in.readInt());
+        var b = bodies.get(in.readInt());
+        switch (type) {
+            case 1 -> {
+                var d = new Distance(a, b, in.readFloat(), in.readFloat(), in.readBoolean());
+                d.breakForce = in.readFloat();
+                d.broken = in.readBoolean();
+                return d;
+            }
+            case 2 -> {
+                var s = new Spring(a, b, in.readFloat(), in.readFloat(), in.readFloat());
+                s.breakForce = in.readFloat();
+                s.broken = in.readBoolean();
+                return s;
+            }
+            case 3 -> {
+                var anchorA = WorldState.readVector(in);
+                var anchorB = WorldState.readVector(in);
+                var axis = WorldState.readVector(in);
+                var h = new Hinge(a, b, anchorA, anchorB, axis);
+                // Both axes start identical. Avoid even one extra normalization.
+                h.axisA.set(axis);
+                h.axisB.set(axis);
+                h.breakForce = in.readFloat();
+                h.broken = in.readBoolean();
+                return h;
+            }
+            default -> throw new IllegalStateException("Unknown joint type");
+        }
+    }
+
     private Constraints() {}
 }

@@ -18,6 +18,13 @@ public final class RigidBody {
         this.position=new Vector3f(position);this.halfSize=new Vector3f(halfSize);inverseMass=mass==0?0:1/mass;
         if(mass>0)inverseInertia.set(3/(mass*(halfSize.y*halfSize.y+halfSize.z*halfSize.z)),3/(mass*(halfSize.x*halfSize.x+halfSize.z*halfSize.z)),3/(mass*(halfSize.x*halfSize.x+halfSize.y*halfSize.y)));
     }
+    // Preserve the exact reciprocal. Reconstructing mass can lose a bit on replay.
+    RigidBody(float inverseMass) {
+        position = new Vector3f();
+        halfSize = new Vector3f();
+        this.inverseMass = inverseMass;
+    }
+
     public Aabb bounds() {
         Matrix3f m=new Matrix3f().set(rotation);
         float x=Math.abs(m.m00())*halfSize.x+Math.abs(m.m10())*halfSize.y+Math.abs(m.m20())*halfSize.z;

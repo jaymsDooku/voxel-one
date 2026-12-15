@@ -1,0 +1,134 @@
+package dev.jayms.physics;
+
+import java.io.*;
+import java.util.*;
+import org.joml.Vector3f;
+
+/** Internal, same-build snapshot encoding, shared with the tick digest. */
+final class WorldState {
+    private WorldState() {}
+
+    record Pair(int a, int b) {}
+
+    static List<Pair> sorted(Set<PhysicsWorld.Overlap> pairs, Map<RigidBody, Integer> ids) {
+        var result = new ArrayList<Pair>(pairs.size());
+        for (var pair : pairs) {
+            if (!ids.containsKey(pair.a()) || !ids.containsKey(pair.b()))
+                throw new IllegalArgumentException("Stale trigger overlap");
+            result.add(new Pair(ids.get(pair.a()), ids.get(pair.b())));
+        }
+        result.sort(Comparator.comparingInt(Pair::a).thenComparingInt(Pair::b));
+        return result;
+    }
+
+    static Map<RigidBody, Integer> ids(PhysicsWorld world) {
+        // Aliasing one joint across slots would change its accumulated load
+        // when decoded as two independent joints.
+        var joints = Collections.newSetFromMap(new IdentityHashMap<Constraints.Joint, Boolean>());
+        for (var joint : world.joints)
+            if (!joints.add(joint)) throw new IllegalArgumentException("Duplicate joint");
+        var result = new IdentityHashMap<RigidBody, Integer>();
+        for (var body : world.bodies) {
+            if (result.put(body, result.size()) != null)
+                throw new IllegalArgumentException("Duplicate body");
+        }
+        return result;
+    }
+
+    static byte[] encode(PhysicsWorld world, Map<RigidBody, Integer> ids) {
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new DataOutputStream(bytes)) {
+            writeVector(out, world.gravity);
+            writeVector(out, world.wind);
+            out.writeInt(world.iterations);
+            out.writeInt(world.bodies.size());
+            for (var body : world.bodies) writeBody(out, body);
+            out.writeInt(world.joints.size());
+            for (var joint : world.joints) Constraints.writeJoint(out, joint, ids);
+            out.writeInt(world.overlaps().size());
+            for (var pair : sorted(world.overlaps(), ids)) {
+                out.writeInt(pair.a());
+                out.writeInt(pair.b());
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return bytes.toByteArray();
+    }
+
+    static PhysicsWorld decode(byte[] bytes) {
+        var world = new PhysicsWorld();
+        try (var in = new DataInputStream(new ByteArrayInputStream(bytes))) {
+            world.gravity.set(readVector(in));
+            world.wind.set(readVector(in));
+            world.iterations = in.readInt();
+            for (int i = in.readInt(); i > 0; i--) world.bodies.add(readBody(in));
+            for (int i = in.readInt(); i > 0; i--) world.joints.add(Constraints.readJoint(in, world.bodies));
+            var pairs = new HashSet<PhysicsWorld.Overlap>();
+            for (int i = in.readInt(); i > 0; i--)
+                pairs.add(new PhysicsWorld.Overlap(world.bodies.get(in.readInt()), world.bodies.get(in.readInt())));
+            world.restoreOverlaps(pairs);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return world;
+    }
+
+    static void writeVector(DataOutput out, Vector3f v) throws IOException {
+        out.writeFloat(v.x);
+        out.writeFloat(v.y);
+        out.writeFloat(v.z);
+    }
+
+    static Vector3f readVector(DataInput in) throws IOException {
+        return new Vector3f(in.readFloat(), in.readFloat(), in.readFloat());
+    }
+
+    private static void writeBody(DataOutput out, RigidBody b) throws IOException {
+        out.writeFloat(b.inverseMass);
+        writeVector(out, b.position);
+        writeVector(out, b.halfSize);
+        writeVector(out, b.velocity);
+        writeVector(out, b.force);
+        writeVector(out, b.angularVelocity);
+        writeVector(out, b.torque);
+        writeVector(out, b.inverseInertia);
+        writeVector(out, b.previous);
+        out.writeFloat(b.rotation.x);
+        out.writeFloat(b.rotation.y);
+        out.writeFloat(b.rotation.z);
+        out.writeFloat(b.rotation.w);
+        out.writeFloat(b.friction);
+        out.writeFloat(b.restitution);
+        out.writeFloat(b.quietTime);
+        out.writeInt(b.layer);
+        out.writeInt(b.mask);
+        out.writeInt(b.material);
+        out.writeBoolean(b.trigger);
+        out.writeBoolean(b.sleeping);
+        out.writeBoolean(b.kinematic);
+    }
+
+    private static RigidBody readBody(DataInput in) throws IOException {
+        var b = new RigidBody(in.readFloat());
+        b.position.set(readVector(in));
+        b.halfSize.set(readVector(in));
+        b.velocity.set(readVector(in));
+        b.force.set(readVector(in));
+        b.angularVelocity.set(readVector(in));
+        b.torque.set(readVector(in));
+        b.inverseInertia.set(readVector(in));
+        b.previous.set(readVector(in));
+        b.rotation.set(in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat());
+        b.friction = in.readFloat();
+        b.restitution = in.readFloat();
+        b.quietTime = in.readFloat();
+        b.layer = in.readInt();
+        b.mask = in.readInt();
+        b.material = in.readInt();
+        b.trigger = in.readBoolean();
+        b.sleeping = in.readBoolean();
+        b.kinematic = in.readBoolean();
+        return b;
+    }
+}

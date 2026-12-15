@@ -13,6 +13,10 @@ public final class PhysicsWorld {
     public record Overlap(RigidBody a,RigidBody b) {}
     private Set<Overlap> overlaps=Set.of(),entered=Set.of(),exited=Set.of();
     public Set<Overlap> overlaps(){return overlaps;}public Set<Overlap> entered(){return entered;}public Set<Overlap> exited(){return exited;}
+    void restoreOverlaps(Set<Overlap> pairs) {
+        overlaps = Set.copyOf(pairs);
+    }
+
     public void step(float dt) {
         if(!Float.isFinite(dt)||dt<0||dt>.25f)throw new IllegalArgumentException("Physics time must be 0..0.25 seconds");
         if(dt==0)return;int steps=Math.max(1,(int)Math.ceil(dt/(1f/120)));float h=dt/steps;
