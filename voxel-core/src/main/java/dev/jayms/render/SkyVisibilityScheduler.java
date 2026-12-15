@@ -273,68 +273,136 @@ public final class SkyVisibilityScheduler implements AutoCloseable {
         return update(world, x, z, nanos, false);
     }
 
-    public Prepared update(World world,float x,float z,long nanos,boolean initial) {
-        int trace=dev.jayms.OwnerTrace.begin("sky.update");try{
-        int batch=initial?BATCH*2:BATCH;
-        long start=System.nanoTime(),deadline=start+Math.max(0,nanos);Prepared ready=null;nearChecks=scanChecks=0;packingChecks=0;workerNanos=finishedWorkerNanos.getAndSet(0);
-        if(closed||world.isClosed())return null;
+    public Prepared update(World world, float x, float z, long nanos, boolean initial) {
+        int trace = OwnerTrace.begin("sky.update");
         try {
-            collectPackedSky(world);
-            if (completed != null) ready = validateAndPublish(world, deadline);
-            collectPreparedTiles(world);
-            long maintenanceDeadline=Math.min(deadline,start+Math.max(0,nanos)/8);
-            long captureDeadline=Math.min(deadline,start+Math.max(0,nanos)*3/4);
-            if(cleaning==null||!cleaning.hasNext())cleaning=cache.entrySet().iterator();
-            while(cleaning.hasNext()&&System.nanoTime()<maintenanceDeadline) {
-                var e=cleaning.next();if(remoteUnloaded(world,e.getKey(),x,z)||!e.getValue().valid(world))remove(e.getKey(),e.getValue());
+            long start = System.nanoTime();
+            long budget = Math.max(0, nanos);
+            long deadline = start + budget;
+            nearChecks = scanChecks = packingChecks = 0;
+            workerNanos = finishedWorkerNanos.getAndSet(0);
+            if (closed || world.isClosed()) return null;
+            Prepared ready = null;
+            try {
+                collectPackedSky(world);
+                if (completed != null) ready = validateAndPublish(world, deadline);
+                collectPreparedTiles(world);
+                long maintenanceDeadline = Math.min(deadline, start + budget / 8);
+                long captureDeadline = Math.min(deadline, start + budget * 3 / 4);
+                cleanCache(world, x, z, maintenanceDeadline);
+                // Continue an existing pack first, leaving the last quarter for publication work.
+                if (packingIterator != null) pack(world, captureDeadline);
+                if (pending == null)
+                    captureBatch(world, x, z, initial ? BATCH * 2 : BATCH, captureDeadline);
+                pack(world, deadline);
+                return ready;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (RejectedExecutionException e) {
+                dirty = true;
+                return ready;
+            } catch (ExecutionException e) {
+                throw new IllegalStateException("Sky visibility preparation failed", e.getCause());
+            } finally {
+                ownerNanos = System.nanoTime() - start;
             }
-            if(packingIterator!=null)pack(world,Math.min(deadline,start+Math.max(0,nanos)*3/4));
-            if(pending==null) {
-                boolean nearExhausted=false;
-                if(scan==null||!scan.hasNext())scan=world.skyColumns().iterator();
-                while((capture!=null||tickets.size()<batch)&&System.nanoTime()<captureDeadline) {
-                    if(capture==null) {
-                        ChunkPos p=null;
-                        // Include the loaded forward edge around the predicted focus, not just GI.
-                        // Reserve all but one batch slot for nearby columns; the last
-                        // follows the persistent scan so distant/edited columns keep progressing.
-                        if(!nearExhausted&&tickets.size()<batch-1) {
-                            int cx=Math.floorDiv((int)Math.floor(x),16),cz=Math.floorDiv((int)Math.floor(z),16);
-                            near:for(int ring=0;ring<=4;ring++)for(int a=-ring;a<=ring;a++)for(int b=-ring;b<=ring;b++) {
-                                if(Math.max(Math.abs(a),Math.abs(b))!=ring)continue;nearChecks++;var candidate=new ChunkPos(cx+a,0,cz+b);
-                                boolean queued=false;for(var t:tickets)if(t.column.equals(candidate)){queued=true;break;}
-                                var previous=cache.get(candidate);
-                                if(!queued&&world.skyColumns().contains(candidate)&&world.skyColumnReady(candidate)&&(previous==null||!previous.valid(world))){p=candidate;break near;}
-                            }
-                        }
-                        if(p==null){nearExhausted=true;if(!scan.hasNext())break;p=scan.next();scanChecks++;}
-                        if(remoteUnloaded(world,p,x,z))continue;
-                        boolean queued=false;for(var t:tickets)if(t.column.equals(p)){queued=true;break;}if(queued)continue;
-                        var old=cache.get(p);
-                        if(old!=null&&old.valid(world))continue;
-                        // Partial terrain columns keep distant-parent coverage and do not need sky tiles yet.
-                        if(!world.skyColumnReady(p))continue;
-                        if(modelWorld!=world||modelRevision!=world.models().revision()){models=world.models().copy();modelRevision=world.models().revision();modelWorld=world;}
-                        capture=new Capture(world,p,models);
-                    }
-                    if(!capture.ticket.valid(world)){capture=null;rejected++;continue;}
-                    if(!capture.pump(world,captureDeadline))break;
-                    tickets.add(capture.ticket);inputs.add(capture.input());capture=null;
-                }
-                if(!inputs.isEmpty()) {
-                    var work=List.copyOf(inputs);var timings=finishedWorkerNanos;
-                    pending=world.prepareTerrainTask(()->{long then=System.nanoTime();var result=new ArrayList<WorldSkyVisibility>();for(var input:work)result.add(WorldSkyVisibility.build(input));timings.addAndGet(System.nanoTime()-then);return result;});
-                }
-            }
-            pack(world,deadline);
-            return ready;
-        }catch(InterruptedException e){Thread.currentThread().interrupt();return null;}
-        catch(RejectedExecutionException e){dirty=true;return ready;}
-        catch(ExecutionException e){throw new IllegalStateException("Sky visibility preparation failed",e.getCause());}
-        finally{ownerNanos=System.nanoTime()-start;}
-
-        }finally{dev.jayms.OwnerTrace.end(trace,0);}
+        } finally {
+            OwnerTrace.end(trace, 0);
+        }
     }
+
+    private void cleanCache(World world, float x, float z, long deadline) {
+        if (cleaning == null || !cleaning.hasNext()) cleaning = cache.entrySet().iterator();
+        while (cleaning.hasNext() && System.nanoTime() < deadline) {
+            var entry = cleaning.next();
+            if (remoteUnloaded(world, entry.getKey(), x, z) || !entry.getValue().valid(world))
+                remove(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private void captureBatch(World world, float x, float z, int batch, long deadline) {
+        boolean nearExhausted = false;
+        if (scan == null || !scan.hasNext()) scan = world.skyColumns().iterator();
+        while ((capture != null || tickets.size() < batch) && System.nanoTime() < deadline) {
+            if (capture == null) {
+                // Reserve the last slot for the persistent scan so distant edits make progress.
+                ChunkPos column = null;
+                if (!nearExhausted && tickets.size() < batch - 1)
+                    column = nearestPendingColumn(world, x, z);
+                if (column == null) {
+                    nearExhausted = true;
+                    if (!scan.hasNext()) break;
+                    column = scan.next();
+                    scanChecks++;
+                    if (remoteUnloaded(world, column, x, z) || !needsCapture(world, column))
+                        continue;
+                }
+                capture = beginCapture(world, column);
+            }
+            if (!capture.ticket.valid(world)) {
+                capture = null;
+                rejected++;
+                continue;
+            }
+            if (!capture.pump(world, deadline)) break;
+            tickets.add(capture.ticket);
+            inputs.add(capture.input());
+            capture = null;
+        }
+        // A partially captured column stays on the owner thread until the next update.
+        if (!inputs.isEmpty()) submitBatch(world);
+    }
+
+    private ChunkPos nearestPendingColumn(World world, float x, float z) {
+        int cx = Math.floorDiv((int) Math.floor(x), 16);
+        int cz = Math.floorDiv((int) Math.floor(z), 16);
+        // Four rings include the loaded edge ahead of the predicted camera focus.
+        for (int ring = 0; ring <= 4; ring++) {
+            for (int dx = -ring; dx <= ring; dx++) {
+                for (int dz = -ring; dz <= ring; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) continue;
+                    nearChecks++;
+                    var candidate = new ChunkPos(cx + dx, 0, cz + dz);
+                    if (world.skyColumns().contains(candidate) && needsCapture(world, candidate))
+                        return candidate;
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean needsCapture(World world, ChunkPos column) {
+        for (var ticket : tickets) if (ticket.column.equals(column)) return false;
+        var previous = cache.get(column);
+        if (previous != null && previous.valid(world)) return false;
+        // Partial terrain columns still use distant-parent coverage.
+        return world.skyColumnReady(column);
+    }
+
+    private Capture beginCapture(World world, ChunkPos column) {
+        if (modelWorld != world || modelRevision != world.models().revision()) {
+            models = world.models().copy();
+            modelRevision = world.models().revision();
+            modelWorld = world;
+        }
+        return new Capture(world, column, models);
+    }
+
+    private void submitBatch(World world) {
+        var work = List.copyOf(inputs);
+        var timings = finishedWorkerNanos;
+        pending =
+                world.prepareTerrainTask(
+                        () -> {
+                            long then = System.nanoTime();
+                            var result = new ArrayList<WorldSkyVisibility>(work.size());
+                            for (var input : work) result.add(WorldSkyVisibility.build(input));
+                            timings.addAndGet(System.nanoTime() - then);
+                            return result;
+                        });
+    }
+
     /** A continued atlas pack gets first service; at most256 tile checks per owner frame. */
     private void pack(World world,long deadline){
         if(packed!=null||completed!=null||!dirty||System.nanoTime()>=deadline)return;
