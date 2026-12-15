@@ -1,0 +1,6 @@
+PASS exact history RGBA16F/R32F and final pixels frames=25 renderer=llvmpipe (LLVM 19.1.7, 256 bits) GL=4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+full 640x360 isolated post wall ms/frame, 16 alternating batches of 4, p50 4.0221 p95 14.5643
+simple 640x360 isolated post wall ms/frame, 16 alternating batches of 4, p50 1.5570 p95 6.2113
+PASS exact history RGBA16F/R32F and final pixels frames=25 renderer=llvmpipe (LLVM 19.1.7, 256 bits) GL=3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+full 640x360 isolated post wall ms/frame, 16 alternating batches of 4, p50 3.4839 p95 6.2867
+simple 640x360 isolated post wall ms/frame, 16 alternating batches of 4, p50 1.3885 p95 4.2910
