@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T13:27:29+00:00",
+  "updatedAt": "2026-12-15T13:42:27+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7699,11 +7699,46 @@
           "kind": "link",
           "label": "Atmosphere epic",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/352"
+        },
+        {
+          "kind": "link",
+          "label": "FT-009 \u00b7 Accelerate exact point-light voxel traversal",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/355"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 vector comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-vector-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 vector hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-vector-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 vector activity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-vector-activity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 vector parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-vector-parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 vector checks.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-vector-checks.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft9 screen summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-screen-summary.csv"
         }
       ],
       "status": "in_progress",
-      "note": "FT-009 and FT-010 continue from #339. Compare actual rendered frame times and exact image parity at fixed density. Hardware qualification remains open.",
-      "updatedAt": "2026-12-15T13:27:29+00:00"
+      "note": "FT-009 first experiment at bffd94fa. Vector stepping matched all 117 frames but raised median p95 10.8% at 360p and 5.2% at 1080p over three pairs each. Removing the variant. Testing a narrower existing texture for the same blockers.",
+      "updatedAt": "2026-12-15T13:42:27+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
