@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:17:13+00:00",
+  "updatedAt": "2026-12-15T03:25:07+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6229,11 +6229,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/225"
+        },
+        {
+          "kind": "link",
+          "label": "Trial and reproduction",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/a6b468e8a191b9a8a4f415cbbe10d36003033ad9/dashboard/evidence/net-05-delivery.md"
+        },
+        {
+          "kind": "link",
+          "label": "Pull request",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/282"
         }
       ],
       "status": "in_progress",
-      "note": "Planning ordered receipts, replaceable movement, bounded queues and flush deadlines with a controlled slow-reader comparison.",
-      "updatedAt": "2026-12-15T03:15:26+00:00"
+      "note": "PR #282 under independent review. 49 regression tests passed. Median flushes fell 90.8% while median p99 queue age rose 0.81 ms in short local eight-client trials. Healthy peers decoded 50 receipts in order during a separate stalled-reader test.",
+      "updatedAt": "2026-12-15T03:25:07+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
