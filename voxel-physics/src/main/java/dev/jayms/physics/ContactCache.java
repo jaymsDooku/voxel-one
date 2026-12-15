@@ -39,6 +39,13 @@ final class ContactCache {
     }
 
     void remove(RigidBody body) {
+        var wake = new HashSet<RigidBody>();
+        for (var pair : patches.keySet()) {
+            if (pair.a == body && dynamic(pair.b)) wake.add(pair.b);
+            if (pair.b == body && dynamic(pair.a)) wake.add(pair.a);
+        }
+        includeConnected(wake);
+        wake.forEach(RigidBody::wake);
         poses.remove(body);
         patches.keySet().removeIf(pair -> pair.a == body || pair.b == body);
         solved.removeIf(pair -> pair.a == body || pair.b == body);

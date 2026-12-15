@@ -8,7 +8,8 @@ import org.joml.Vector3f;
 /** Resettable isolated playground. No account, network, terrain save or city state is touched. */
 public final class PhysicsScene implements AutoCloseable {
     public final World voxels=new World();public final PhysicsWorld physics=new PhysicsWorld();
-    public final Destruction destruction=new Destruction(voxels,physics);
+    public final Destruction destruction=new Destruction(voxels, physics, PhysicalMaterials.DEFAULTS,
+            Destruction.Boundaries.ISOLATED, 8192);
     public final FluidGrid fluid=new FluidGrid(12,6,8);public final ShallowWater shallow=new ShallowWater(12,8);
     public final Deformable cloth=Deformable.cloth(8,6,.5f,new Vector3f(2,6,4),.0001f);
     public final Deformable soft=Deformable.softBody(new Vector3f(8,5,4),1.4f,.0002f);

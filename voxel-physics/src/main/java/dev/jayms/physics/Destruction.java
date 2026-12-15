@@ -1,6 +1,7 @@
 package dev.jayms.physics;
 
 import dev.jayms.World;
+import dev.jayms.ChunkPos;
 import dev.jayms.net.Blocks;
 import dev.jayms.net.Protocol;
 import java.util.*;
@@ -13,20 +14,61 @@ public final class Destruction {
 
     private final Map<VoxelStructures.Cell, VoxelCompound.Cell> placed = new HashMap<>();
     private final PhysicalMaterials materials;
+    private final StructuralIndex index;
+    private final int budget;
+
+    public enum Boundaries { ISOLATED, STREAMED }
+
+    public record Scan(int visited, boolean budgetExhausted, long overruns, int pendingSeeds,
+                       int deferredComponents, Set<ChunkPos> missing) {}
 
     public Destruction(World world, PhysicsWorld physics) {
         this(world, physics, PhysicalMaterials.DEFAULTS);
     }
 
     public Destruction(World world, PhysicsWorld physics, PhysicalMaterials materials) {
+        this(world, physics, materials, Boundaries.ISOLATED, 8192);
+    }
+
+    public Destruction(World world, PhysicsWorld physics, PhysicalMaterials materials,
+                       Boundaries boundaries, int budget) {
+        if (budget < 1) throw new IllegalArgumentException("Positive cell budget required");
+        this.budget = budget;
+        index = new StructuralIndex(world, Objects.requireNonNull(boundaries) == Boundaries.STREAMED,
+                structure, anchors);
         this.world = world;
         this.physics = physics;
         this.materials = materials;
     }
 
+    /** Mark a loaded chunk ready only after all its structural cells and foundations are registered. */
+    public void setStructuralReady(ChunkPos chunk, boolean ready) { index.setReady(chunk, ready); }
+
+    public Scan lastScan() { return index.report(); }
+
+    public void setFoundation(VoxelStructures.Cell cell, boolean supported) {
+        if (!structure.contains(cell)) throw new IllegalArgumentException("Unknown structural cell");
+        if (supported ? anchors.add(cell) : anchors.remove(cell)) index.changed(cell);
+    }
+
     public Set<VoxelStructures.Cell> cells(){return Set.copyOf(structure);}
 
+    /** Mirror a complete loaded block without rewriting its canonical edit history. */
+    public void registerLoaded(VoxelStructures.Cell c, boolean anchor) {
+        int type = world.getBlock(c.x(), c.y(), c.z());
+        if (type == Blocks.AIR || type == Blocks.WATER) {
+            if (structure.contains(c)) {
+                unregister(c);
+                index.changed(c);
+            }
+        } else register(c, type, anchor, false);
+    }
+
     public void place(VoxelStructures.Cell c, int type, boolean anchor) {
+        register(c, type, anchor, true);
+    }
+
+    private void register(VoxelStructures.Cell c, int type, boolean anchor, boolean edit) {
         var solid = materials.resolve(type, world.models());
         int depth = Blocks.depth(type);
         float half = .5f / (1 << depth);
@@ -34,12 +76,16 @@ public final class Destruction {
         var body = new RigidBody(center, new Vector3f(half), 0);
         configure(body, type, solid.material());
 
-        remove(c);
-        world.apply(new Protocol.Edit(c.x(), c.y(), c.z(), type, depth, 0, 0, 0));
+        unregister(c);
+        if (edit) {
+            if (depth > 0) world.setBlock(c.x(), c.y(), c.z(), Blocks.AIR);
+            world.apply(new Protocol.Edit(c.x(), c.y(), c.z(), type, depth, 0, 0, 0));
+        }
         structure.add(c);
         if (anchor) anchors.add(c);
         placed.put(c, new VoxelCompound.Cell(body, solid));
         physics.bodies.add(body);
+        index.changed(c);
     }
 
     private static void configure(RigidBody body, int type, PhysicalMaterials.Material material) {
@@ -49,13 +95,19 @@ public final class Destruction {
     }
 
     private void remove(VoxelStructures.Cell c) {
+        erase(c);
+        index.changed(c);
+    }
+
+    private void unregister(VoxelStructures.Cell c) {
         structure.remove(c);
         anchors.remove(c);
         var old = placed.remove(c);
-        if (old != null) {
-            physics.removeCollider(old.collider());
-            for (var other : physics.bodies) if (other.inverseMass > 0) other.wake();
-        }
+        if (old != null) physics.removeCollider(old.collider());
+    }
+
+    private void erase(VoxelStructures.Cell c) {
+        unregister(c);
         world.setBlock(c.x(), c.y(), c.z(), Blocks.AIR);
     }
 
@@ -64,16 +116,11 @@ public final class Destruction {
         remove(c);return detach();
     }
     public int detach() {
-        var analysis=VoxelStructures.analyze(structure,structure::contains,anchors::contains,8192);
-        if(analysis.truncated())return 0;
-        var order = Comparator.comparingInt(VoxelStructures.Cell::x)
-                .thenComparingInt(VoxelStructures.Cell::y).thenComparingInt(VoxelStructures.Cell::z);
-        var components = analysis.detached().stream().map(group -> group.stream().sorted(order).toList())
-                .sorted(Comparator.comparing(group -> group.get(0), order)).toList();
+        var components = index.scan(budget);
         int count = 0;
         for (var component : components) {
             var debris = VoxelCompound.build(component.stream().map(placed::get).toList());
-            component.forEach(this::remove);
+            component.forEach(this::erase);
             physics.bodies.add(debris);
             count += component.size();
         }

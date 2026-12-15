@@ -4,7 +4,7 @@ import java.util.*;
 import java.util.function.Predicate;
 import org.joml.Vector3f;
 
-/** Six-neighbour connectivity. Unknown boundaries are anchors: streaming never destroys buildings. */
+/** Full six-neighbour scan and load helpers. StructuralIndex handles incremental streamed scenes. */
 public final class VoxelStructures {
     public record Cell(int x,int y,int z) {
         public Vector3f center() { return new Vector3f(x+.5f,y+.5f,z+.5f); }
