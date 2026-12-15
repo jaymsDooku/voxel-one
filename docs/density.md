@@ -385,7 +385,7 @@ Run `java -cp "$JAR" deploy/LateSkySmoke.java` and repeat with `-Dvoxel.gl33=tru
 
 ### Post-processing with inactive screen effects
 
-With `-Dvoxel.simplePost=true` (default), the renderer can write filtered HDR colour and scene depth into history without reconstructing positions, estimating normals or gathering a neighbourhood for temporal clamping. This applies only when screen-space occlusion, contact shadows, reflections and indirect lighting are off, no decal is active, and no volume or temporal history blend is due. Atmosphere already composed in the scene needs no extra volume pass. TAA can use this path on a reset frame. The next frame with valid history uses the full shader. Upscaling, jitter, history rotation, bloom, automatic exposure, the colour lookup table and tone mapping still run as configured.
+The default renderer uses the full effects shader and skips compilation of the optional shader. With `-Dvoxel.simplePost=true`, the renderer can write filtered HDR colour and scene depth into history without reconstructing positions, estimating normals or gathering a neighbourhood for temporal clamping. This applies only when screen-space occlusion, contact shadows, reflections and indirect lighting are off, no decal is active, and no volume or temporal history blend is due. Atmosphere already composed in the scene needs no extra volume pass. TAA can use this path on a reset frame. The next frame with valid history uses the full shader. Upscaling, jitter, history rotation, bloom, automatic exposure, the colour lookup table and tone mapping still run as configured.
 
 Compare fixed Low runs using the same jar with `-Dvoxel.simplePost=false` and `-Dvoxel.simplePost=true`. Check `simple_post_override` in the run metadata and the actual per-frame `simple_post` column. Use warm wall percentiles for overall performance. The delayed `post_last_ms` query includes scene resolve and other work.
 
@@ -398,7 +398,7 @@ MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 \
   java -Dvoxel.gl33=true -cp "$classes:$JAR" dev.jayms.render.SimplePostSmoke
 ```
 
-The smoke test compares both history attachments and the final framebuffer in one context. It fixes the exposure update interval at 1/60 second for parity. The separate 640×360 measurement runs only the post pipeline with a fixed synthetic input, effects off and no readbacks inside the timed batches. It warms four batches per path, then alternates AB and BA for 16 pairs. Each observation measures wall time for four frames divided by four, synchronizing at batch boundaries. These figures describe throughput on the tested driver. Use `-DskipTiming=true` for correctness alone.
+The smoke test checks that the default skips compilation, enables the optional shader on a second instance and compares both history attachments and the final framebuffer in one context. It fixes the exposure update interval at 1/60 second for parity. The separate 640×360 measurement runs only the post pipeline with a fixed synthetic input, effects off and no readbacks inside the timed batches. It warms four batches per path, then alternates AB and BA for 16 pairs. Each observation measures wall time for four frames divided by four, synchronizing at batch boundaries. These figures describe throughput on the tested driver. Use `-DskipTiming=true` for correctness alone.
 
 ### Counting and checks
 

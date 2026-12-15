@@ -14,7 +14,7 @@ public final class TemporalPost implements AutoCloseable {
     public boolean atmosphereComposed;
     private final ShaderProgram effects =
             new ShaderProgram("shaders/fullscreen.vert", "shaders/effects.frag");
-    private final ShaderProgram simple = Boolean.parseBoolean(System.getProperty("voxel.simplePost","true"))
+    private final ShaderProgram simple = Boolean.getBoolean("voxel.simplePost")
             ? new ShaderProgram("shaders/fullscreen.vert", "shaders/simple-post.frag") : null;
     private boolean usedSimple;
     private final ShaderProgram tone =

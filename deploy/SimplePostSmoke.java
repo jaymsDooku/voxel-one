@@ -44,6 +44,7 @@ public final class SimplePostSmoke {
             var s=new RenderSettings();
             s.ao=s.contactShadows=s.reflections=s.screenGi=s.taa=s.bloom=s.autoExposure=false;
             try (var full=create(s,false); var fast=create(s,true); var scene=scene(W,H)) {
+                check(field("simple").get(full)==null,"Default compiled the optional shader");
                 exercise(s,full,fast,scene);
                 System.out.println("PASS exact history RGBA16F/R32F and final pixels frames="+fast.historyFrames()
                         +" renderer="+glGetString(GL_RENDERER)+" GL="+glGetString(GL_VERSION));
@@ -57,7 +58,8 @@ public final class SimplePostSmoke {
     }
 
     private static TemporalPost create(RenderSettings settings,boolean enabled) {
-        System.setProperty("voxel.simplePost",""+enabled);
+        if (enabled) System.setProperty("voxel.simplePost","true");
+        else System.clearProperty("voxel.simplePost");
         var post=new TemporalPost(settings);
         post.atmosphereComposed=true;
         return post;
