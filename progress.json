@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T05:51:55+00:00",
+  "updatedAt": "2026-12-15T05:58:46+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6599,11 +6599,21 @@
           "kind": "link",
           "label": "Story 199",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/199"
+        },
+        {
+          "kind": "video",
+          "label": "phy014 trailer.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy014-trailer.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "phy014 trailer.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy014-trailer.png"
         }
       ],
       "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #293 merged.",
-      "updatedAt": "2026-12-15T05:51:55+00:00"
+      "note": "Linux X11 loaded trailer crossing onto ice, raising cargo, steering, braking and releasing under overload. All 44 F10 frames decoded.",
+      "updatedAt": "2026-12-15T05:58:46+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
