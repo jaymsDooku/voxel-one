@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:49:42+00:00",
+  "updatedAt": "2026-12-15T03:52:38+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6297,8 +6297,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "Planning a two-hour isolated desktop trial, separate mobile gateway measurement and rollback verification. The live session limit remains unchanged.",
-      "updatedAt": "2026-12-15T03:38:04+00:00"
+      "note": "After reducing redundant writer wake-ups, a one-minute 64-desktop pilot passed with 76,800 moves, 960 edits, p95 edit latency 91 ms and p95 sampled pose age 182 ms. Impaired-client recovery, separate gateway and 32-session restart passed. The full two-hour trial remains outstanding.",
+      "updatedAt": "2026-12-15T03:52:38+00:00"
     },
     {
       "id": "phy-009",
