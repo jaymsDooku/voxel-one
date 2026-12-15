@@ -44,7 +44,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private DistantTerrainRenderer distant;
     private RenderPipeline pipeline;
     // The same source can run against a client predating the experimental shader.
-    private java.lang.reflect.Field opaqueChunks,opaqueQuads;
+    private java.lang.reflect.Field opaqueChunks,opaqueQuads,lateSky;
     private WorldVoxels.History.Undo undo;
     private Player player;
     private long minimumLive=Long.MAX_VALUE;
@@ -126,7 +126,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 +"segment,yaw,pitch,render_width,render_height,gpu_samples,gpu_smoothed_ms,"
                 +"shadows_last_ms,probes_last_ms,terrain_last_ms,water_last_ms,post_last_ms,"
                 +"atmosphere_samples,atmosphere_smoothed_ms,table_smoothed_ms,atmosphere_last_ms,table_last_ms,"
-                +"timing_valid,opaque_detail_chunks,opaque_detail_quads");
+                +"timing_valid,opaque_detail_chunks,opaque_detail_quads,late_sky");
         edits.println("action,operation,elapsed_ns,latency_ns,r,g,b,start_index,visible_index,timing_valid");
         save=dir.resolve("district.dat");
         var state=create(save);
@@ -144,7 +144,9 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 (System.nanoTime()-START)/MS);
         WorldVoxels.remember(state.edits,BLUE);
         expected=digest(state);
+        metadata.setProperty("late_sky_override",System.getProperty("voxel.lateSky","default"));
         GraphicsProfile.preset(GraphicsProfile.Preset.LOW)
+                .with(GraphicsProfile.Key.CLOUDS,Boolean.getBoolean("clouds")?"ON":"OFF")
                 .with(GraphicsProfile.Key.HORIZON,"512").with(GraphicsProfile.Key.AA,"OFF")
                 .with(GraphicsProfile.Key.SHADOWS,"OFF").with(GraphicsProfile.Key.VSYNC,"OFF")
                 .with(GraphicsProfile.Key.DETAIL,"64").with(GraphicsProfile.Key.AUTO_EXPOSURE,"OFF")
@@ -188,6 +190,11 @@ public final class DenseCityReplay implements Main.FrameObserver {
         detail=(DetailedMeshScheduler)get("detailedMeshes");
         distant=(DistantTerrainRenderer)get("distant");
         pipeline=(RenderPipeline)get("rendering");
+        try {
+            lateSky=RenderPipeline.class.getField("lateSky");
+        } catch (NoSuchFieldException previousClient) {
+            if (Boolean.getBoolean("voxel.lateSky")) throw previousClient;
+        }
         boolean requested=Boolean.getBoolean("voxel.opaqueDetail");
         metadata.setProperty("opaque_detail_requested",""+requested);
         try {
@@ -405,7 +412,8 @@ public final class DenseCityReplay implements Main.FrameObserver {
                   ","+pipeline.atmosphereGpuMillis()+","+pipeline.atmosphereTableGpuMillis()
                   +","+pipeline.atmosphereGpuLast()+","+pipeline.atmosphereTableGpuLast())
                 +","+timingValid()+","+(opaqueChunks==null?0:opaqueChunks.getInt(pipeline))
-                +","+(opaqueQuads==null?0:opaqueQuads.getLong(pipeline)));
+                +","+(opaqueQuads==null?0:opaqueQuads.getLong(pipeline))
+                +","+(lateSky!=null && lateSky.getBoolean(pipeline)));
         if ((cold+durations.size())%100==0) frames.flush();
     }
 

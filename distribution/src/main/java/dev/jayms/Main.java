@@ -1400,7 +1400,7 @@ public class Main {
         long ownerAllowance=rendering.ownerBudgetNanos;
         rendering.update(world, location.x, location.z,Math.max(0,ownerAllowance-streamNanos-detailedMeshes.totalNanos-rendering.focusNanos));
         rendering.renderShadows(world, modelRenderer, location, distant);
-        rendering.begin(
+        rendering.beginWorld(
                 framebufferWidth,
                 framebufferHeight,
                 projection,
@@ -1414,6 +1414,7 @@ public class Main {
         var density = AlpineScenery.Density.valueOf(graphics.transaction.effective().get(GraphicsProfile.Key.SCENERY));
         rendering.detail(world, detailed, frustum, shader,
                 c -> scenery.submit(c,location.x,location.z,density));
+        rendering.completeSky(shader);
         scenery.render(shader);
         modelRenderer.render(world, frustum, shader);
         if (jeep != null) jeepModel.render(jeep, shader);
