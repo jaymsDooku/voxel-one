@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T18:30:26+00:00",
+  "updatedAt": "2026-12-15T18:48:05+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8542,8 +8542,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "Build 138c6fb7 passed native simulator, Linux and Windows checks. Verified native report and both media checksums. All 256 Sandbox sessions active after warm-up. Two-hour measurement in progress.",
-      "updatedAt": "2026-12-15T18:30:26+00:00"
+      "note": "First sustained Sandbox attempt stopped around 22 minutes into steady play. One mobile pickup was unconfirmed at 934 ms. Investigating the delay and inventory state before retesting. This run does not establish capacity.",
+      "updatedAt": "2026-12-15T18:48:05+00:00"
     },
     {
       "id": "perf-09",
