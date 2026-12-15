@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:29:01+00:00",
+  "updatedAt": "2026-12-15T03:38:01+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6244,11 +6244,21 @@
           "kind": "link",
           "label": "Pull request",
           "url": "https://github.com/jaymsDooku/voxel-one/pull/282"
+        },
+        {
+          "kind": "link",
+          "label": "Review and merged changes",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/282"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49454766314"
         }
       ],
-      "status": "in_progress",
-      "note": "PR #282 under independent review. 49 regression tests passed. Median flushes fell 90.8% while median p99 queue age rose 0.81 ms in short local eight-client trials. Healthy peers decoded 50 receipts in order during a separate stalled-reader test.",
-      "updatedAt": "2026-12-15T03:25:07+00:00"
+      "status": "complete",
+      "note": "PR #282 merged at 97dfd4e after review and passing CI. In three repeat trials the reviewer verified all receipts in order with median 1,871 flushes. The paused client disconnected and rejoined without affecting either healthy reader.",
+      "updatedAt": "2026-12-15T03:38:01+00:00"
     },
     {
       "id": "phy-008",
