@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T05:51:24+00:00",
+  "updatedAt": "2026-12-15T05:51:52+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6579,11 +6579,16 @@
           "kind": "image",
           "label": "phy013 vehicle.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy013-vehicle.png"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/293"
         }
       ],
-      "status": "in_progress",
-      "note": "Linux X11 native route with loaded truck driving onto ice, steering and braking. F10 decoded all 19 frames.",
-      "updatedAt": "2026-12-15T05:37:08+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #293 merged at c71164f. 505 tests passed. Native loaded truck run verified with 19 decoded frames.",
+      "updatedAt": "2026-12-15T05:51:52+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
