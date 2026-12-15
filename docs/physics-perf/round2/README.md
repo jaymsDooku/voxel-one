@@ -1,0 +1,101 @@
+# Round two · sustained 120 Hz updates
+
+The first suite remains a short control. Each sustained sample covers the same work,
+but repeated fixtures let the JVM warm up without leaving water and bodies settled.
+
+## Roadmap and acceptance
+
+1. [Water and timing #372](https://github.com/jaymsDooku/voxel-one/issues/372)
+   starts with [PERF-06 #374](https://github.com/jaymsDooku/voxel-one/issues/374),
+   this baseline. [PERF-07 #375](https://github.com/jaymsDooku/voxel-one/issues/375)
+   must improve water p95 and meet the limits below, including ≤4,000 median bytes
+   for four channels. Check evolving arrays, conservation, wet/dry boundaries,
+   moving hulls, obstructions, heat, smoke, flooding and mixed controls.
+2. [Sparse and end-to-end updates #373](https://github.com/jaymsDooku/voxel-one/issues/373)
+   continues with [PERF-08 #376](https://github.com/jaymsDooku/voxel-one/issues/376).
+   Improve sparse p95, with p50 ≤200 µs and ≤614,400 median bytes. Verify arbitrary
+   coordinates, immutable snapshots, shared regions, freezing and serialization.
+   Include randomized equivalence and short 64/256 controls.
+3. [PERF-09 #377](https://github.com/jaymsDooku/voxel-one/issues/377) covers retained
+   grid and mixed updates. Preserve candidate order, corrections, CCD, triggers
+   and solver behavior. Publish all raw runs and both sets of controls, investigate
+   misses and disclose trade-offs.
+
+## Baseline
+
+Harness `0967ba876d5d9a941492566743f944a8e2446512` adds only a test to production
+`9c6e255ec90ea6b802260b6667209eac2294b1f6`. Three separate JVMs ran sequentially
+on Linux 6.18.64 amd64, AMD EPYC 9V74, four available processors,
+OpenJDK 21.0.13+9 Debian, 768 MiB heap. [Raw 1](base-1.json),
+[2](base-2.json), [3](base-3.json) include run IDs, counts and checks.
+[Full report](base.report) includes the first window for each task. Later tasks
+can share compiled code with earlier ones, so “early” describes the task's first
+episode in this order.
+
+Warm medians across JVMs, in µs per tick or batch and bytes per tick or batch.
+All seven baseline p95s exceed the future limits. Sparse meets its allocation
+ceiling exactly. Water allocation and sparse p50 miss their respective limits.
+
+| Task | p50 | p95 | p99 | p95 min–max | p50 B | p95 limit |
+|---|---:|---:|---:|---:|---:|---:|
+| Water 1 | 5.959 | 6.380 | 21.723 | 6.240–9.233 | 1960 | 6 |
+| Water 2 | 11.818 | 16.825 | 43.856 | 12.969–23.786 | 3920 | 12 |
+| Water 4 | 23.646 | 36.355 | 92.009 | 26.119–40.551 | 7840 | 24 |
+| Sparse 1024 batch | 253.934 | 407.296 | 707.129 | 394.566–417.701 | 614400 | 275 |
+| Retained grid 1024 batch | 433.254 | 616.301 | 863.856 | 515.579–828.522 | 706640 | 550 |
+| Mixed full 4 | 106.711 | 187.684 | 247.193 | 171.980–188.064 | 122176 | 150 |
+| Mixed scheduled 4 | 120.272 | 217.529 | 336.238 | 206.952–227.894 | 130408 | 175 |
+
+Grid p95 spans both sides of the goal. A single fork can be misleading.
+The fixed protocol retains all runs, including slow tails.
+
+## Reproduction
+
+Use a clean worktree and the same JVM, heap and processor availability.
+Run from the repository root without other benchmark or test jobs.
+
+```sh
+python3 -m unittest discover -s tools -p 'test_physics*.py'
+python3 tools/physics_sustained.py docs/physics-perf/round2/base
+python3 tools/physics_sustained.py /tmp/candidate --run
+python3 tools/physics_sustained.py /tmp/candidate --gate
+python3 tools/physics_perf.py docs/physics-perf/round2/short
+python3 tools/physics_perf.py /tmp/control --run --base docs/physics-perf/round2/short
+```
+
+Python 3.10+ and Maven are required for capture. Use an unused output prefix.
+Each sustained invocation with `--run` starts Maven three times with
+`-pl voxel-physics -am test -Dtest=PhysicsSustainedBenchmark -Dsurefire.failIfNoSpecifiedTests=false -DargLine=-Xmx768m`.
+The comparator rejects incompatible settings, host, evidence or incomplete
+runs. Only `--gate` exits 1 for a timing or allocation miss. All limits are
+inclusive and apply only to warmed rows. Improvement is a separate requirement
+for water and sparse, shown by negative p95 deltas against the sustained base.
+
+Each fresh seed-208 episode starts at tick 0, runs 120 lead ticks and measures
+ticks 120–239. Save one early episode, discard 192 more for water, 12 for
+sparse/grid or 48 for mixed, then pool 12 fresh windows (1,440 samples per
+task per JVM). A pilot with 48 water episodes showed a late drop in per-channel
+cost, so the longer water warmup was fixed before capture. Use nearest rank
+within each JVM and take the median of the three values independently for
+each column. The timer surrounds the step alone. The current-thread allocation
+counter brackets that timer. Setup, teardown and replay checks are excluded.
+
+* Water steps every coupled channel and checks matching final ledgers and
+  conservation each episode. Sparse writes 1,024 alternating colors and checks
+  every read and empty neighbor. Retained grid rebuilds and performs 1,024
+  queries with shared scratch, checking self membership and 15,618 total visits.
+  Sparse probes and grid membership checks are part of the timed batches.
+* Mixed runs four districts with and without scheduling. A separate 240-tick
+  paired replay checks particles, work bands, water and route agreement.
+  Maximum displacement difference was 0.0043212 m (rounded up), below 1 cm,
+  with 960 collider visits, zero exhaustions and peak water error below 0.000004 m³.
+
+## Short controls
+
+The [short report](short.report) compares the original roadmap base with
+`9c6e255`. The three short JSON reports and matching log extracts retain
+scaling, crossing, replay and island evidence. Five of seven checks passed.
+Retained grid measured 676.523 µs against 650 and mixed full 325.352 µs
+against 250. Scheduled measured 159.241 µs, sparse 350.409 µs and water
+24.658/46.661/228.495 µs. These p95s belong to a separate warmup and sampling
+protocol. Calculate sustained improvements only against the sustained baseline.
