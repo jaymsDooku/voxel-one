@@ -66,3 +66,17 @@ mvn -pl voxel-physics -am -Dtest=ChangedColliderBenchmark -Dsurefire.failIfNoSpe
 ```
 
 One JVM alternating stone and wood across all 1,024 cells measured 1623.824 µs p50, 5396.186 µs p95 and 1171456 bytes p50 after 120 warm-up batches and 120 measured batches. Chunk writes and checks of replacement identity, position, count and material ran outside the timing window. The unchanged-input target applies only to the original workload.
+
+### Follow-up material check
+
+A separate changed-input comparison observed 1105920 → 1228800 bytes p50 and approximately 2057 → 3065 µs p95 after adding reuse. To isolate the cost of comparing resolved materials, we repeated the control with three versions, running one JVM at a time in the order below for three rounds. Use the same ChangedColliderBenchmark test source for each, including the pre-reuse checkout.
+
+| Version | Changed p50 bytes by round | Changed p95 µs by round | Median p95 µs |
+| --- | --- | --- | ---: |
+| Before reuse (6164828) | 1163264, 1105920, 1105920 | 5326.754, 3538.742, 3072.938 | 3538.742 |
+| Original reuse (9bbbb06) | 1171456, 1171456, 1171456 | 3438.680, 4384.878, 4641.428 | 4384.878 |
+| Check type first (1e9c325) | 1105920, 1163264, 1105920 | 4627.826, 5535.872, 1969.709 | 4627.826 |
+
+Checking the integer type before comparing resolved solids saved 65536 bytes per changed batch at the median versus original reuse. Every round verified all replacements. The p95 ranges overlap and the new median is higher, so these runs do not establish a changed-input speedup.
+
+The official unchanged workload at clean revision `1e9c3256739008cd8cd4211dd789f50c58aabe88` recorded p95 values of 226.503, 286.844 and 256.718 µs. Median p50/p95/p99 were 200.823/256.718/260.774 µs. Each run recorded 24576 bytes p50 and 15618 candidates. All scaling checks, island diagnostics and crossing hashes matched. Collider and islands route passed their budgets. Grid, both mixed and both budgeted crossing workloads missed.
