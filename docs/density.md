@@ -507,3 +507,11 @@ Beyond the volume, the same shader uses constant integer arithmetic to locate sk
 Both changes apply to the surface and all eight aerial samples. Positions, extinction, shadows, multiple scattering and the atmosphere shell are unchanged. Use `-Dvoxel.coarseLight=false` to compile the original root-first lookup and dynamic atlas addressing for comparison.
 
 Run `java -cp "$JAR" deploy/LightingParitySmoke.java` for same-frame HDR and depth checks. For a direct comparison of both lookups with CPU lighting across the atlas, buffer prefix and uniform paths, compile `javac -cp "$JAR" -d target/ft-tests deploy/StreamingUploadSmoke.java` and run `java -cp "target/ft-tests:$JAR" dev.jayms.render.StreamingUploadSmoke /tmp/lighting-check`. Repeat on modern GL and capped GL 3.3. Time the district replay separately from these synchronous checks.
+
+### Axis-aligned chunk materials
+
+Use `-Dvoxel.axisMaterial=true` to sample the single contributing projection on textured chunk faces. Set it to `false` for the original three-projection shader. At an exact axis normal, either sign gives one unit weight and two zero weights. X uses ZY, Y uses XZ and Z uses XY. Layer selection, wrapping, filtering and the height-derived lighting normal stay unchanged.
+
+This optimization relies on each generated quad having identical normals at every vertex, including fractional pieces. The whole primitive therefore selects the same coordinates for implicit texture derivatives. Explicit gradients produced different mipmapped pixels on Mesa and were rejected. Mixed normals, custom chunk meshes, scenery and brick traversal keep the original sampling path. Keep the generated-mesh guarantee in mind when changing either mesher.
+
+Run `java -cp "$JAR" deploy/AxisMaterialSmoke.java` on modern GL and repeat with `-Dvoxel.gl33=true` on a capped GL 3.3 context. This synchronous test compares pre-postprocessing HDR and depth across six signed axes, rotated and near-axis controls, negative coordinates, two layers, varying scale, both filters, mipmaps and anisotropy. A separate instrumented shader checks which branch ran for generated and custom geometry. Use the district replay separately for timing.

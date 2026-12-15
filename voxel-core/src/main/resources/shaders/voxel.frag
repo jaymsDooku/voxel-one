@@ -133,6 +133,9 @@ vec3 probeIrradiance(vec3 p,vec3 N){
     }
     return total/max(.1,weight);
 }
+#if defined(AXIS_MATERIAL) && !defined(BRICK_TRAVERSAL)
+uniform int uFlatMaterials;
+#endif
 void main(){
 #ifdef BRICK_TRAVERSAL
     uint material;
@@ -146,10 +149,23 @@ void main(){
     if(uLightingEnabled==0){fragColor=vec4(albedo*(.35+.65*max(dot(N,L),0.)),1.-uTransparency);return;}
     if(uVertexColor==1&&vSurface.z>=0.){
         vec3 weight=pow(abs(N),vec3(4));weight/=max(.0001,weight.x+weight.y+weight.z);
-        vec3 tx=texture(uMaterials,vec3(vWorldPosition.zy,vSurface.z)).rgb;
-        vec3 ty=texture(uMaterials,vec3(vWorldPosition.xz,vSurface.z)).rgb;
-        vec3 tz=texture(uMaterials,vec3(vWorldPosition.xy,vSurface.z)).rgb;
-        vec3 tex=tx*weight.x+ty*weight.y+tz*weight.z;
+        vec3 tex;
+#if defined(AXIS_MATERIAL) && !defined(BRICK_TRAVERSAL)
+        // Chunk normals are constant per face, so every lane (including helpers)
+        // selects the same projection. Keep implicit gradients for exact mip filtering.
+        bvec3 axes=notEqual(vNormal,vec3(0));
+        if(uFlatMaterials==1&&int(axes.x)+int(axes.y)+int(axes.z)==1){
+            vec2 uv=axes.x?vWorldPosition.zy:axes.y?vWorldPosition.xz:vWorldPosition.xy;
+            // Preserve the original weight rounding even for unit projections.
+            tex=texture(uMaterials,vec3(uv,vSurface.z)).rgb*(axes.x?weight.x:axes.y?weight.y:weight.z);
+        }else
+#endif
+        {
+            vec3 tx=texture(uMaterials,vec3(vWorldPosition.zy,vSurface.z)).rgb;
+            vec3 ty=texture(uMaterials,vec3(vWorldPosition.xz,vSurface.z)).rgb;
+            vec3 tz=texture(uMaterials,vec3(vWorldPosition.xy,vSurface.z)).rgb;
+            tex=tx*weight.x+ty*weight.y+tz*weight.z;
+        }
         albedo*=tex;
         // Cotangent-frame detail normal from the material's height variation.
         float h=dot(tex,vec3(.2126,.7152,.0722));
