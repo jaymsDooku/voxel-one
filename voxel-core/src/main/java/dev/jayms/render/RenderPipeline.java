@@ -896,7 +896,7 @@ public final class RenderPipeline implements AutoCloseable {
         if (chunk.getMesh() == null) return;
         float x=p.chunkX()*16,y=p.chunkY()*16,z=p.chunkZ()*16;
         if (!hiZ.visible(viewProjection,x,y,z)) { occludedChunks++; return; }
-        gpuDraw.draw(chunk.getMesh(),viewProjection,x,y,z);
+        for (var page : chunk.meshPages()) gpuDraw.draw(page,viewProjection,x,y,z);
         visibleChunks++;
         submittedDetailQuads += chunk.installedQuads();
         submittedDetailBytes += chunk.installedBytes();

@@ -18,7 +18,8 @@ public class DensityReplay implements Main.FrameObserver {
     private final boolean bridge;
     private final int width, height;
     private long handle;
-    private int frame;
+    private int frame, waited;
+    private final boolean settle = Boolean.getBoolean("density.settle");
 
     public static void main(String[] args) throws Exception {
         if ((args.length != 2 && args.length != 4) || !List.of("bridge", "fragment").contains(args[1]))
@@ -78,7 +79,9 @@ public class DensityReplay implements Main.FrameObserver {
                 w.apply(new Protocol.Edit(x, y, z, Blocks.AIR));
         } else {
             Chunk chunk = new Chunk();
-            for (int block = 0; block < 14; block++)
+            int count = Integer.getInteger("density.blocks", 14);
+            if (count < 1 || count > 28) throw new IllegalArgumentException("Expected 1 to 28 blocks");
+            for (int block = 0; block < count; block++)
                 for (int a = 0; a < 16; a++) for (int b = 0; b < 16; b++) for (int d = 0; d < 16; d++)
                     if ((a + b + d) % 2 == 0)
                         chunk.apply(new Protocol.Edit(-510 + block % 7, 76 + block / 7, -649,
@@ -109,6 +112,21 @@ public class DensityReplay implements Main.FrameObserver {
     public void afterFrame(Main g) throws Exception {
         if (glGetError() != GL_NO_ERROR) throw new AssertionError("GL error at " + frame);
         int i = frame - WARMUP;
+        if (i == -1 && !bridge && settle) {
+            var world = (World) get("world");
+            var pos = ChunkPos.fromBlock(-510, 76, -649);
+            var chunk = world.getLoadedChunks().get(pos);
+            var column = new ChunkPos(pos.chunkX(), 0, pos.chunkZ());
+            var pipeline = (dev.jayms.render.RenderPipeline) get("rendering");
+            if (chunk == null || chunk.dirty() || chunk.getMesh() == null
+                    || !world.renderedColumns().contains(column)
+                    || pipeline.submittedDetailQuads < chunk.installedQuads()) {
+                if (++waited > 1200) throw new AssertionError("Fragment column did not settle");
+                return;
+            }
+            System.out.println("Extra warmup " + waited + ", fragment pages " + chunk.meshPages().size()
+                    + ", quads " + chunk.installedQuads() + ", coarse " + chunk.coarseMesh());
+        }
         if (i == 12 || i == 26) {
             RenderDebug expected = i == 12 ? RenderDebug.STATS : RenderDebug.LOD;
             if (get("renderDebug") != expected) throw new AssertionError("F3 mode");

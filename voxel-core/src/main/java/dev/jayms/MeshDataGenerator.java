@@ -12,17 +12,21 @@ import dev.jayms.render.MaterialTextures;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.function.Consumer;
 import java.util.concurrent.CancellationException;
 
 /** Builds indexed quads for a cubic chunk, preserving the order of fractional and full faces. */
 public final class MeshDataGenerator {
-    enum Limit { VERTEX, INDEX }
+    static final int PAGE_QUADS = 32_768;
+    static final int QUAD_BYTES = (4 * (VERTEX_FLOATS + SURFACE_FLOATS) + 6) * 4;
+    static final long MAX_STAGED_BYTES = 64L << 20;
+    enum Limit { VERTEX, INDEX, PAYLOAD }
 
     static final class BudgetExceeded extends IllegalStateException {
         final Limit limit;
 
         BudgetExceeded(Limit limit) {
-            super("Chunk mesh exceeds bounded " + (limit == Limit.VERTEX ? "vertex" : "index") + " budget");
+            super("Chunk mesh exceeds bounded " + limit.name().toLowerCase(java.util.Locale.ROOT) + " budget");
             this.limit = limit;
         }
     }
@@ -39,6 +43,51 @@ public final class MeshDataGenerator {
     public static MeshData generate(Chunk chunk) {
         Scratch out = SCRATCH.get();
         out.reset();
+        emit(chunk, out);
+        return out.page(chunk);
+    }
+
+    /** Streaming output in original draw order. The consumer owns each trimmed page. */
+    public static void pages(Chunk chunk, Consumer<MeshData> sink) {
+        pages(chunk, PAGE_QUADS, MAX_STAGED_BYTES, sink);
+    }
+
+    static void pages(Chunk chunk, int pageQuads, long maxBytes, Consumer<MeshData> sink) {
+        if (pageQuads <= 0 || pageQuads > PAGE_QUADS || maxBytes > MAX_STAGED_BYTES)
+            throw new IllegalArgumentException("Invalid detail page budget");
+        // Keep the callback and chunk out of thread-local storage.
+        Scratch out = new Scratch();
+        out.chunk = chunk;
+        out.sink = java.util.Objects.requireNonNull(sink);
+        out.pageQuads = pageQuads;
+        out.maxBytes = maxBytes;
+        emit(chunk, out);
+        // A non-air chunk with no exposed faces still completes its column,
+        // just as the original zero-index Mesh did.
+        if (out.indices.count != 0 || !chunk.isEmpty()) out.flush();
+    }
+
+    /** A first-load proxy only. Use one representative occupied material per partial block. */
+    static Chunk coarse(Chunk source) {
+        Chunk proxy = new Chunk();
+        proxy.terrainVersion = source.terrainVersion;
+        for (int y = 0; y < SIDE; y++) for (int z = 0; z < SIDE; z++) for (int x = 0; x < SIDE; x++) {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+            int type = source.getBlock(x, y, z);
+            if (type == Blocks.PARTIAL) {
+                for (int i = 0; i < 4096; i++) {
+                    int raw = source.value(x * 16 + (i & 15), y * 16 + (i >> 8), z * 16 + (i >> 4 & 15));
+                    if (raw == 0) continue;
+                    type = WorldVoxels.decode(raw);
+                    break;
+                }
+            }
+            if (isFullBlock(type)) proxy.setBlock(x, y, z, type);
+        }
+        return proxy;
+    }
+
+    private static void emit(Chunk chunk, Scratch out) {
         out.detailed = Terrain.detailedVersion(chunk.terrainVersion);
         if (out.detailed) {
             // Cache one material per whole block, never a dense fine voxel array.
@@ -54,8 +103,6 @@ public final class MeshDataGenerator {
                 mergeFaces(out, face, axis, slice);
             }
         }
-        float[] vertices = out.vertices.array();
-        return new MeshData(vertices, out.indices.array(), buildSurface(chunk, vertices));
     }
 
     // Each slice uses the two remaining axes in cyclic order: X -> YZ, Y -> ZX, Z -> XY.
@@ -154,7 +201,7 @@ public final class MeshDataGenerator {
     }
 
     private static void appendQuad(Scratch out, Face face, int type) {
-        int first = out.vertexCount();
+        int first = out.beginQuad();
         float[] color = Blocks.color(faceMaterial(type, face.dy()));
         float[] corners = face.vertices();
         for (int vertex = 0; vertex < QUAD_VERTICES; vertex++) {
@@ -174,6 +221,7 @@ public final class MeshDataGenerator {
             for (int z = 0; z < SIDE; z++) {
                 for (int x = 0; x < SIDE; x++) {
                     if (chunk.getBlock(x, y, z) == Blocks.PARTIAL) {
+                        if (Thread.currentThread().isInterrupted()) throw new CancellationException();
                         var cell = chunk.generatedAt(x,y,z);
                         if (cell == null) appendPartial(out, chunk, x, y, z);
                         else for (Face face : FACES)
@@ -251,7 +299,6 @@ public final class MeshDataGenerator {
     }
 
     private static void appendPartial(Scratch out, Chunk chunk, int bx, int by, int bz) {
-        int first = out.vertexCount();
         int cellX = bx * CELLS_PER_BLOCK;
         int cellY = by * CELLS_PER_BLOCK;
         int cellZ = bz * CELLS_PER_BLOCK;
@@ -264,13 +311,18 @@ public final class MeshDataGenerator {
                                             chunk.value(cellX + x, cellY + y, cellZ + z)),
                             MAX_PARTIAL_QUADS);
             float[] vertices = geometry.vertices();
-            for (int i = 0; i < vertices.length; i += VERTEX_FLOATS) {
-                out.vertices.add(vertices[i] + bx);
-                out.vertices.add(vertices[i + 1] + by);
-                out.vertices.add(vertices[i + 2] + bz);
-                for (int j = 3; j < VERTEX_FLOATS; j++) out.vertices.add(vertices[i + j]);
+            for (int q = 0; q < geometry.quads(); q++) {
+                int first = out.beginQuad();
+                for (int k = 0; k < QUAD_VERTICES; k++) {
+                    int i = (q * QUAD_VERTICES + k) * VERTEX_FLOATS;
+                    out.vertices.add(vertices[i] + bx);
+                    out.vertices.add(vertices[i + 1] + by);
+                    out.vertices.add(vertices[i + 2] + bz);
+                    for (int j = 3; j < VERTEX_FLOATS; j++) out.vertices.add(vertices[i + j]);
+                }
+                for (int i = 0; i < 6; i++)
+                    out.indices.add(first + geometry.indices()[q * 6 + i] - q * QUAD_VERTICES);
             }
-            for (int index : geometry.indices()) out.indices.add(first + index);
         } catch (IOException e) {
             throw new IllegalStateException("Fractional surface exceeds mesh budget", e);
         }
@@ -337,6 +389,33 @@ public final class MeshDataGenerator {
         final FloatBuilder vertices = new FloatBuilder();
         final IntBuilder indices = new IntBuilder();
         boolean detailed;
+        Chunk chunk;
+        Consumer<MeshData> sink;
+        int pageQuads;
+        long emitted, maxBytes = DetailedMeshScheduler.MAX_RESULT_BYTES;
+
+        int beginQuad() {
+            if (sink != null && indices.count == pageQuads * 6) flush();
+            if (vertices.count + 4L * VERTEX_FLOATS > FloatBuilder.MAX_ELEMENTS)
+                throw new BudgetExceeded(Limit.VERTEX);
+            if (indices.count + 6L > IntBuilder.MAX_ELEMENTS)
+                throw new BudgetExceeded(Limit.INDEX);
+            if (emitted + QUAD_BYTES > maxBytes) throw new BudgetExceeded(Limit.PAYLOAD);
+            emitted += QUAD_BYTES;
+            return vertices.count / VERTEX_FLOATS;
+        }
+
+        MeshData page(Chunk source) {
+            float[] copy = vertices.array();
+            return new MeshData(copy, indices.array(), buildSurface(source, copy));
+        }
+
+        void flush() {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+            sink.accept(page(chunk));
+            vertices.count = indices.count = 0;
+        }
+
         final int[] types = new int[4096];
         final int[] strips = new int[256], local = new int[3], block = new int[3];
         final int[] mask = new int[SIDE * SIDE];
@@ -344,12 +423,9 @@ public final class MeshDataGenerator {
         final float[] scale = new float[3];
 
         void reset() {
+            emitted = 0;
             vertices.reset();
             indices.reset();
-        }
-
-        int vertexCount() {
-            return vertices.count / VERTEX_FLOATS;
         }
     }
 

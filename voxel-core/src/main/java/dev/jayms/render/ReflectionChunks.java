@@ -21,8 +21,7 @@ final class ReflectionChunks {
     void draw(World world, FrustumIntersection frustum, ShaderProgram shader, Layer layer) {
         for (var entry : world.getLoadedChunks().entrySet()) {
             Chunk chunk = entry.getValue();
-            Mesh mesh = chunk.getMesh();
-            if (mesh == null) continue;
+            if (chunk.meshPages().isEmpty()) continue;
             // Dry chunks can appear in a reflection but have no water surface to shade.
             if (layer == Layer.WATER_ONLY && !Float.isFinite(chunk.waterHeight())) continue;
             ChunkPos pos = entry.getKey();
@@ -32,7 +31,7 @@ final class ReflectionChunks {
             if (!frustum.testAab(x, y, z, x + Chunk.WIDTH, y + Chunk.HEIGHT, z + Chunk.LENGTH))
                 continue;
             shader.setMatrix4("uModel", model.translation(x, y, z));
-            mesh.render();
+            for (Mesh page : chunk.meshPages()) page.render();
         }
     }
 }

@@ -180,8 +180,8 @@ final class ShadowMap implements AutoCloseable {
         shadow.setMatrix4("uProjection", projection);
         shadow.setMatrix4("uView", view);
         for (var entry : world.getLoadedChunks().entrySet()) {
-            var mesh = entry.getValue().getMesh();
-            if (mesh == null) continue;
+            var pages = entry.getValue().meshPages();
+            if (pages.isEmpty()) continue;
             var p = entry.getKey();
             int x = p.chunkX() * Chunk.WIDTH;
             int y = p.chunkY() * Chunk.HEIGHT;
@@ -189,7 +189,7 @@ final class ShadowMap implements AutoCloseable {
             if (!frustum.testAab(x, y, z, x + Chunk.WIDTH, y + Chunk.HEIGHT, z + Chunk.LENGTH))
                 continue;
             shadow.setMatrix4("uModel", new Matrix4f().translation(x, y, z));
-            mesh.render();
+            for (var page : pages) page.render();
         }
         models.render(world, frustum, shadow);
     }

@@ -4,34 +4,52 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.function.Function;
+import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import org.junit.jupiter.api.Test;
 
 /** Opt in with -Dtest=DensityBenchmark. Each duration covers one generation attempt. */
 class DensityBenchmark {
-    record Result(long ns, Long quads, Long bytes, Boolean fits, String outcome) {}
+    record Result(long ns, Long quads, Long bytes, Boolean fits, String outcome, Integer pages) {}
 
     static Result measure(Chunk chunk, Function<Chunk, MeshData> generate) {
-        MeshData mesh;
+        return measurePages(chunk, (c, sink) -> sink.accept(generate.apply(c)));
+    }
+
+    private static final class Totals {
+        long bytes, quads;
+        int pages;
+        boolean fits = true;
+
+        void add(MeshData mesh) {
+            if (mesh.indices().length % 6 != 0) throw new AssertionError("Incomplete indexed quad");
+            long size = (long) mesh.vertices().length * Float.BYTES
+                    + (long) mesh.indices().length * Integer.BYTES
+                    + (mesh.surface() == null ? 0 : (long) mesh.surface().length * Float.BYTES);
+            if (size != DetailedMeshScheduler.bytes(mesh)) throw new AssertionError("Payload mismatch");
+            fits &= size <= DetailedMeshScheduler.MAX_RESULT_BYTES;
+            quads += mesh.indices().length / 6L;
+            bytes += size;
+            pages++;
+        }
+    }
+
+    static Result measurePages(Chunk chunk, BiConsumer<Chunk, Consumer<MeshData>> generate) {
+        var totals = new Totals();
+        Consumer<MeshData> sink = totals::add;
         long start = System.nanoTime();
         try {
-            mesh = generate.apply(chunk);
+            generate.accept(chunk, sink);
         } catch (MeshDataGenerator.BudgetExceeded e) {
-            return new Result(System.nanoTime() - start, null, null, null, e.limit + "_LIMIT");
+            return new Result(System.nanoTime() - start, null, null, null, e.limit + "_LIMIT", null);
         }
-        long ns = System.nanoTime() - start;
-        if (mesh.indices().length % 6 != 0) throw new AssertionError("Incomplete indexed quad");
-        long quads = mesh.indices().length / 6L;
-        long bytes = (long) mesh.vertices().length * Float.BYTES
-                + (long) mesh.indices().length * Integer.BYTES
-                + (mesh.surface() == null ? 0 : (long) mesh.surface().length * Float.BYTES);
-        if (bytes != DetailedMeshScheduler.bytes(mesh)) throw new AssertionError("Payload mismatch");
-        boolean fits = bytes <= DetailedMeshScheduler.MAX_RESULT_BYTES;
-        return new Result(ns, quads, bytes, fits, fits ? "OK" : "SCHEDULER_LIMIT");
+        return new Result(System.nanoTime() - start, totals.quads, totals.bytes, totals.fits,
+                totals.fits ? "OK" : "SCHEDULER_LIMIT", totals.pages);
     }
 
     @Test void mesh() throws Exception {
         StringBuilder csv = new StringBuilder("revision,jvm,max_heap_bytes,seed,version,case,"
-                + "occupied_fine_cells,generate_ns,quads,mesh_bytes,fits_scheduler,outcome\n");
+                + "occupied_fine_cells,generate_ns,quads,mesh_bytes,fits_scheduler,outcome,pages\n");
         String metadata = metadata();
         for (int version : new int[]{3, 6}) {
             append(csv, metadata, DensityFixtures.solid(version));
@@ -43,11 +61,11 @@ class DensityBenchmark {
     }
 
     private static void append(StringBuilder csv, String metadata, DensityFixtures.Scene scene) {
-        Result r = measure(scene.chunk(), MeshDataGenerator::generate);
+        Result r = measurePages(scene.chunk(), MeshDataGenerator::pages);
         csv.append(metadata).append(DensityFixtures.SEED).append(",V").append(scene.chunk().terrainVersion)
                 .append(',').append(scene.name()).append(',').append(scene.occupied()).append(',')
                 .append(r.ns()).append(',').append(r.quads()).append(',').append(r.bytes()).append(',')
-                .append(r.fits()).append(',').append(r.outcome()).append('\n');
+                .append(r.fits()).append(',').append(r.outcome()).append(',').append(r.pages()).append('\n');
     }
 
     @Test void packed() throws Exception {
