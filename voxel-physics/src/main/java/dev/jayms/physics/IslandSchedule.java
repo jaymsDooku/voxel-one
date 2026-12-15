@@ -34,6 +34,7 @@ final class IslandSchedule {
         }
     }
 
+    private final LinkedHashSet<RigidBody> candidates = new LinkedHashSet<>();
     private final Map<RigidBody, Node> nodes = new IdentityHashMap<>();
     private final Map<Constraints.Joint, Node> owners = new IdentityHashMap<>();
     // Previous strength belongs to the last solve, even if the owner edits a limit
@@ -103,7 +104,7 @@ final class IslandSchedule {
         for (var body : world.bodies) {
             var n = nodes.get(body);
             if (!n.dynamic() || body.trigger) continue;
-            for (var other : grid.query(n.sweep)) {
+            for (var other : grid.query(n.sweep, candidates)) {
                 var m = nodes.get(other);
                 if (body == other || other.trigger || !body.interacts(other)
                         || (m.dynamic() && m.index < n.index) || !n.sweep.overlaps(m.sweep)) continue;
@@ -114,6 +115,7 @@ final class IslandSchedule {
                 link(n, m);
             }
         }
+        candidates.clear();
         for (var n : nodes.values()) if (n.dynamic()) {
             var island = n.find();
             island.awake |= n.awake;
