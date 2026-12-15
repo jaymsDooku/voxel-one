@@ -22,9 +22,9 @@ vec3 atmosphereExtinction(vec3 density){return uRayleigh*density.x+uMieExtinctio
 vec2 atmospherePath(vec3 p,vec3 d,float distance){if(length(p)<uPlanetRadius-.001)return vec2(1.,0.);vec2 shell=atmosphereSphere(p,d,uPlanetRadius+uAtmosphereHeight);
     float a=max(0.,shell.x),b=min(distance,shell.y);vec2 ground=atmosphereSphere(p,d,uPlanetRadius);
     if(ground.y>0.&&ground.x>=-.001)b=min(b,max(0.,ground.x));return vec2(a,b);}
-// The sky march and direct-light branch can skip individual samples.
+// The sky march can skip individual samples, so implicit derivatives are unsafe.
 // Both atmosphere tables are linear filtered and have only level zero.
-#if defined(SKIP_EMPTY_CLOUDS) || defined(SKIP_DARK_SUN)
+#ifdef SKIP_EMPTY_CLOUDS
 #define ATM_TABLE(table,uv) textureLod(table,uv,0.)
 #else
 #define ATM_TABLE(table,uv) texture(table,uv)

@@ -252,16 +252,33 @@ public class StreamingUploadSmoke {
         int vs=shader(GL_VERTEX_SHADER,"#version 330 core\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}");
         int fs=shader(GL_FRAGMENT_SHADER,"#version 330 core\nuniform int uPlanetLighting;\n"+(coarse?"#define COARSE_LIGHT 1\n":"")+shared+
                 "\nuniform vec3 uTest;uniform int uIndex,uExpected;out vec4 color;"+
-                "void main(){color=vec4(worldSkyVisibility(uTest),skyInt(uIndex)==uExpected?1.:0.,0,1);}");
+                "void main(){color=vec4(worldSkyVisibility(uTest),skyInt(uIndex)==uExpected?1.:0.,float(skyHeader(ivec2(floor(uTest.xz)))),1);}");
         int program=glCreateProgram(),fbo=glGenFramebuffers(),texture=glGenTextures(),vao=glGenVertexArrays();
         try{
             glAttachShader(program,vs);glAttachShader(program,fs);glLinkProgram(program);check(glGetProgrami(program,GL_LINK_STATUS)==GL_TRUE,"Sky lookup linked");glUseProgram(program);
             glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,texture);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA32F,1,1,0,GL_RGBA,GL_FLOAT,(ByteBuffer)null);glBindFramebuffer(GL_FRAMEBUFFER,fbo);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);check(glCheckFramebufferStatus(GL_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE,"Sky lookup framebuffer");glViewport(0,0,1,1);glBindVertexArray(vao);
             glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_3D,atlas);
-            for(var e:Map.of("uFineRoots",4,"uSkyColumns",sky.columns,"uSkyOffset",offset,"uSkyIndexOrigin",sky.indexOrigin,"uSkyIndexSpan",sky.indexSpan,"uSkyIndexOffset",sky.indexOffset).entrySet())glUniform1i(glGetUniformLocation(program,e.getKey()),e.getValue());
+            for(var e:Map.of("uFineRoots",4,"uSkyColumns",sky.columns,"uSkyOffset",offset,"uSkyIndexOrigin",sky.indexOrigin,"uSkyIndexZOrigin",sky.indexZOrigin,"uSkyIndexSpan",sky.indexSpan,"uSkyIndexOffset",sky.indexOffset).entrySet())glUniform1i(glGetUniformLocation(program,e.getKey()),e.getValue());
             for(float[] point:new float[][]{{-.5f,9,-.5f},{-.5f,11,-.5f},{1.5f,9,1.5f},{-1.99f,11,-1.99f},{-1.8f,11,-1.8f},{-.5f,9,8.5f},{24.5f,9,1.5f},{2.5f,9,2.5f},{-100,9,0},{640.5f,9,.5f},{640.5f,11,.5f}}){
                 glUniform3f(glGetUniformLocation(program,"uTest"),point[0],point[1],point[2]);glDrawArrays(GL_TRIANGLES,0,3);float[] actual=new float[4];glReadPixels(0,0,1,1,GL_RGBA,GL_FLOAT,actual);
                 check(Math.abs(actual[0]-sky.sampleKnown(point[0],point[1],point[2],0))<.00002f,"GPU row/dense/sparse/far sky lookup equals independent CPU binary reference");
+            }
+            // Check both edges and adjacent misses for every dense row, including
+            // ordinary offsets in a directory that also contains tagged words.
+            int first=0;
+            for(int row=0;row<sky.indexSpan;row++){
+                int p=sky.indexOffset+row*3,x=sky.indexOrigin+row;
+                while(first<sky.columns && sky.data[first*4]<x)first++;
+                int count=sky.data[p+1];
+                if(count<=0)continue;
+                for(int dz:new int[]{-1,0,count-1,count}){
+                    glUniform3f(glGetUniformLocation(program,"uTest"),x+.5f,11,sky.data[p]+dz+.5f);
+                    glDrawArrays(GL_TRIANGLES,0,3);
+                    float[] actual=new float[4];
+                    glReadPixels(0,0,1,1,GL_RGBA,GL_FLOAT,actual);
+                    int expected=dz<0||dz>=count?-1:offset+4*(first+dz);
+                    check(actual[2]==expected,"Sky header x="+x+" dz="+dz+" prefix="+offset);
+                }
             }
             if(words!=null){
                 int width=glGetTexLevelParameteri(GL_TEXTURE_3D,0,GL_TEXTURE_WIDTH),layer=words.length/3;
@@ -279,13 +296,13 @@ public class StreamingUploadSmoke {
     }
     static void skyDirectory()throws Exception{
         try(var world=new World(42);var scheduler=new SkyVisibilityScheduler()){
-            for(var p:new ChunkPos[]{new ChunkPos(-1,0,-1),new ChunkPos(-1,0,1),new ChunkPos(0,0,0),new ChunkPos(2,0,0)})world.addChunk(p,new Chunk());
+            for(var p:new ChunkPos[]{new ChunkPos(-1,0,-1),new ChunkPos(-1,0,1),new ChunkPos(0,0,0),new ChunkPos(2,0,0),new ChunkPos(3,0,-12)})world.addChunk(p,new Chunk());
             world.apply(new Protocol.Edit(-1,10,-1,Blocks.STONE));world.apply(new Protocol.Edit(1,10,1,Blocks.GLASS));world.apply(new Protocol.Edit(-2,12,-2,Blocks.STONE,4,0,0,0));
             for(int phase=0;phase<2;phase++){
                 if(phase==1){world.addChunk(new ChunkPos(40,0,0),new Chunk());world.apply(new Protocol.Edit(640,10,0,Blocks.STONE));}
                 SkyVisibilityScheduler.Prepared ready=null;long end=System.nanoTime()+10_000_000_000L;
-                while(System.nanoTime()<end){var next=scheduler.update(world,0,0,1_000_000L);if(next!=null)ready=next;if(ready!=null&&ready.valid(world)&&ready.data.columns==(phase==0?4:5)*256)break;Thread.sleep(1);}
-                check(ready!=null&&ready.valid(world)&&ready.data.columns==(phase==0?4:5)*256,"Sky fixture complete");check((ready.data.indexSpan>0)==(phase==0),"Bounded directory or wide-world binary fallback selected");
+                while(System.nanoTime()<end){var next=scheduler.update(world,0,0,1_000_000L);if(next!=null)ready=next;if(ready!=null&&ready.valid(world)&&ready.data.columns==(phase==0?5:6)*256)break;Thread.sleep(1);}
+                check(ready!=null&&ready.valid(world)&&ready.data.columns==(phase==0?5:6)*256,"Sky fixture complete");check((ready.data.indexSpan>0)==(phase==0),"Bounded directory or wide-world binary fallback selected");
                 skyLayout(ready.data,96,128);
                 skyLayout(ready.data,97,128);
                 skyLayout(ready.data,96,127);

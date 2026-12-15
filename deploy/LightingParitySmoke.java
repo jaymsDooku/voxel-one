@@ -56,21 +56,18 @@ public final class LightingParitySmoke {
 
     // Force the one-ULP dot-product overshoot observed on district frame 93.
     // Run both production Fresnel expressions even where reflection would mask a NaN.
-    private static ShaderProgram probe(boolean skipDark) throws Exception {
-        System.setProperty("voxel.skipDarkSun",Boolean.toString(skipDark));
+    private static ShaderProgram fresnelProbe() throws Exception {
         var read=ShaderProgram.class.getDeclaredMethod("readFile",String.class);
         read.setAccessible(true);
         String vertex=(String)read.invoke(null,"shaders/voxel.vert");
         String shader=(String)read.invoke(null,"shaders/voxel.frag");
         String fragment=shader.substring(0,shader.indexOf("void main(){"))+"""
                 uniform float uCosine;
-                uniform vec3 uPoint;
                 void main(){
                     vec3 N=vec3(uCosine,0,0),V=vec3(1,0,0),H=N;
                 """+shader.lines().filter(line->line.contains("vec3 F=")||line.contains("vec3 Fs="))
                     .collect(java.util.stream.Collectors.joining("\n"))+"""
-                    if(uCosine>=0.)fragColor=vec4(F.r,Fs.r,0,1);
-                    else fragColor=vec4(atmosphereSunlight(uPoint,uAtmosphereSun),1);
+                    fragColor=vec4(F.r,Fs.r,0,1);
                 }
                 """;
         var ctor=ShaderProgram.class.getDeclaredConstructor(String.class,String.class,String[].class);
@@ -78,69 +75,23 @@ public final class LightingParitySmoke {
         return ctor.newInstance(vertex,fragment,null);
     }
 
-    private static void boundaries(ShaderProgram original,ShaderProgram fast,Chunk receiver) {
+    private static void checkFresnel(ShaderProgram probe,Chunk receiver) {
         var model=new Matrix4f().translation(0,64,0);
         for (float cosine:new float[]{0,.5f,1,Math.nextUp(1f)}) {
-            fast.bind();
-            fast.setFloat("uCosine",cosine);
-            float[] image=draw(fast,receiver,model,false);
+            probe.bind();
+            probe.setFloat("uCosine",cosine);
+            float[] image=draw(probe,receiver,model,false);
             double expected=.04+.96*Math.pow(1-Math.min(1,cosine),5);
             for (int channel=0;channel<2;channel++)
                 check(Math.abs(image[4*(N/2)+channel]-expected)<.0005,"Schlick "+cosine+" channel "+channel);
-        }
-        int id=glGetInteger(GL_CURRENT_PROGRAM);
-        float radius=glGetUniformf(id,glGetUniformLocation(id,"uPlanetRadius"));
-        float top=radius+glGetUniformf(id,glGetUniformLocation(id,"uAtmosphereHeight"));
-        check(top>radius && radius>0,"Planet uniforms");
-        for (int air:new int[]{0,1}) for (float r:new float[]{radius-.002f,Math.nextDown(radius),radius,
-                Math.nextUp(radius),top-1,top-.5f,top,top+1}) {
-            for (float y:new float[]{-1,-.00001f,0,.00001f,1}) {
-                for (var shader:new ShaderProgram[]{original,fast}) {
-                    shader.bind();
-                    shader.setFloat("uCosine",-1);
-                    shader.setInt("uAtmosphereEnabled",air);
-                    shader.setVector3("uPoint",0,r,0);
-                    shader.setVector3("uAtmosphereSun",(float)Math.sqrt(1-y*y),y,0);
-                }
-                compare(draw(original,receiver,model,false),draw(fast,receiver,model,false),
-                        "Sunlight air="+air+" radius="+r+" y="+y);
-            }
-        }
-    }
-
-    private static void directCases(Chunk receiver,ShaderProgram reference,ShaderProgram trial) {
-        var model=new Matrix4f().translation(0,64,3);
-        float[] lit=null;
-        for (String mode:new String[]{"lit","back","grazing","no sky","contact","held","unlit"}) {
-            for (var shader:new ShaderProgram[]{reference,trial}) {
-                shader.bind();
-                shader.setInt("uLightingEnabled",mode.equals("unlit")?0:1);
-                shader.setInt("uHeld",mode.equals("held")?1:0);
-                shader.setInt("uContactTransport",mode.equals("contact")?1:0);
-                shader.setInt("uPlanetLighting",mode.equals("no sky")?1:0);
-                shader.setInt("uHasIrradiance",0);
-                shader.setInt("uSkyColumns",0);
-                shader.setInt("uFog",0);
-                shader.setFloat("uDaylight",1);
-                shader.setFloat("uModelEmission",.2f);
-                shader.setVector3("uLightDirection",mode.equals("grazing")?1:0,0,
-                        mode.equals("back")?1:mode.equals("grazing")?0:-1);
-            }
-            float[] expected=draw(reference,receiver,model,false);
-            compare(expected,draw(trial,receiver,model,false),mode);
-            if (mode.equals("lit")) lit=expected;
-            if (mode.equals("back")) check(!Arrays.equals(lit,expected),"No direct sun");
         }
     }
 
     private static void exercise() throws Exception {
         var profile=GraphicsProfile.preset(GraphicsProfile.Preset.LOW)
                 .with(GraphicsProfile.Key.AA,"OFF").with(GraphicsProfile.Key.SHADOWS,"LOW");
-        System.setProperty("voxel.skipDarkSun","false");
         try (var baseline=program(false,false); var reference=program(true,false);
-             var candidate=program(true,true); var coarse=coarseLight();
-             var original=probe(false); var fast=probe(true);
-             var sun=program(true,false);
+             var candidate=program(true,true); var coarse=coarseLight(); var probe=fresnelProbe();
              var world=new World(7); var models=new VoxelModelRenderer(world.models());
              var renderer=new RenderPipeline(profile); var receiver=new Chunk()) {
             // The receiver can move independently of the fixed shadow casters and light volume.
@@ -172,9 +123,10 @@ public final class LightingParitySmoke {
             for (boolean shadows:new boolean[]{false,true}) {
                 renderer.settings.shadows=shadows;
                 renderer.beginWorld(W,H,PROJECTION,VIEW,EYE,true,reference);
-                for (var shader:new ShaderProgram[]{original,fast,sun})
-                    bind.invoke(renderer,shader,PROJECTION,VIEW,EYE,0f,0f);
-                if (!shadows) boundaries(original,fast,receiver);
+                if (!shadows) {
+                    bind.invoke(renderer,probe,PROJECTION,VIEW,EYE,0f,0f);
+                    checkFresnel(probe,receiver);
+                }
                 bind.invoke(renderer,baseline,PROJECTION,VIEW,EYE,0f,0f);
                 bind.invoke(renderer,coarse,PROJECTION,VIEW,EYE,0f,0f);
                 bind.invoke(renderer,candidate,PROJECTION,VIEW,EYE,0f,0f);
@@ -189,7 +141,6 @@ public final class LightingParitySmoke {
                     compare(expected,draw(baseline,receiver,transform,true),"Zero-light guard z="+face);
                     compare(expected,draw(coarse,receiver,transform,true),"Coarse light z="+face);
                     compare(expected,draw(candidate,receiver,transform,true),"z="+face+" shadows="+shadows);
-                    compare(expected,draw(sun,receiver,transform,true),"Sun z="+face+" shadows="+shadows);
                     if (face==4 || face==10) {
                         float[] dark=draw(reference,receiver,transform,false);
                         check(!Arrays.equals(expected,dark),"No active lights");
@@ -202,11 +153,8 @@ public final class LightingParitySmoke {
                 compare(terrain,draw(baseline,scene,transform,true),"Zero-light guard terrain");
                 compare(terrain,draw(coarse,scene,transform,true),"Coarse light terrain");
                 compare(terrain,draw(candidate,scene,transform,true),"Fractional and open");
-                compare(terrain,draw(sun,scene,transform,true),"Sun fractional");
                 if (shadows) check(!Arrays.equals(noShadows,terrain),"Sun shadows had no effect");
                 else noShadows=terrain;
-                if (!shadows) directCases(receiver,reference,sun);
-                candidate.bind();
                 renderer.completeSky(candidate);
                 renderer.finish();
             }

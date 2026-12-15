@@ -122,6 +122,43 @@ class WorldSkyVisibilityTest {
         }
     }
 
+    @Test void denseDirectoryBoundsSurviveMergeAndFallback() throws Exception {
+        try (var world = new World()) {
+            // Row zero establishes the Z origin. Rows 1..4 exercise both limits.
+            int firstZ = -200;
+            for (int x = 0; x < 5; x++) {
+                int z = firstZ + new int[]{0,-128,127,-129,128}[x];
+                world.apply(new Protocol.Edit(x,10,z,Blocks.STONE));
+            }
+            for (int z = firstZ; z < firstZ + 255; z++)
+                world.apply(new Protocol.Edit(5,10,z,Blocks.GLASS));
+            var sky = WorldSkyVisibility.build(world);
+            assertEquals(firstZ, sky.indexZOrigin);
+            boolean packed = Boolean.parseBoolean(System.getProperty("voxel.packedSkyRows", "true"));
+            int p = sky.indexOffset;
+            assertEquals(packed ? 0x80010100 : 1, sky.data[p+5]);
+            assertEquals(packed ? 0x800201ff : 2, sky.data[p+8]);
+            assertEquals(3, sky.data[p+11]);
+            assertEquals(4, sky.data[p+14]);
+            assertEquals(packed ? 0x8005ff80 : 5, sky.data[p+17]);
+            assertEquals(-1L, sky.knownColumnMask(5,firstZ,64));
+            assertArrayEquals(sky.data, WorldSkyVisibility.merge(java.util.List.of(sky)).data);
+        }
+    }
+
+    @Test void oversizedRowsAndHeaderIndicesRetainFullOffsets() throws Exception {
+        try (var world = new World()) {
+            for (int x = 0; x < 8; x++) for (int z = 0; z < 16; z++)
+                world.addChunk(new ChunkPos(x,0,z),new Chunk());
+            world.addChunk(new ChunkPos(8,0,0),new Chunk());
+            var sky = WorldSkyVisibility.build(world);
+            assertEquals(256, sky.data[sky.indexOffset+1]);
+            assertEquals(256, sky.data[sky.indexOffset+5]);
+            assertEquals(32768, sky.data[sky.indexOffset+128*3+2]);
+            assertEquals(1, sky.sample(128.5f,40,.5f));
+        }
+    }
+
     @Test void boundedRowDirectoryKeepsSparseAndNegativeColumnsExact()throws Exception{
         try(var world=new World()){
             for(int[] p:new int[][]{{-2,-3},{-2,-2},{-1,-3},{-1,-1},{1,4}})world.apply(new Protocol.Edit(p[0],10,p[1],Blocks.GLASS));

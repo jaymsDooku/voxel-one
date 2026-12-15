@@ -31,23 +31,15 @@ uniform samplerBuffer uLights;
 uniform sampler3D uVoxelRadiance,uDistanceField,uCascadeProbes[3];
 const float PI=3.14159265;
 vec2 disk(int i,int count){float angle=float(i)*2.39996323;return vec2(cos(angle),sin(angle))*sqrt((float(i)+.5)/float(count));}
-float shadowDepth(vec3 uv){
-#ifdef SKIP_DARK_SUN
-    // Single-level depth array. No implicit derivatives in the direct-light branch.
-    return textureLod(uShadow,uv,0.).r;
-#else
-    return texture(uShadow,uv).r;
-#endif
-}
 float cascadeShadow(int layer,vec3 q,float bias){
     vec2 texel=1./vec2(textureSize(uShadow,0).xy);float blocker=0.,count=0.;
-    for(int i=0;i<8;i++){float z=shadowDepth(vec3(q.xy+disk(i,8)*texel*5.,layer));
+    for(int i=0;i<8;i++){float z=texture(uShadow,vec3(q.xy+disk(i,8)*texel*5.,layer)).r;
         if(z<q.z-bias){blocker+=z;count++;}}
     if(count==0.)return 1.;
     blocker/=count;
     float radius=clamp((q.z-blocker)/max(.001,blocker)*70.,1.,8.);
     float visible=0.;for(int i=0;i<16;i++)
-        visible+=q.z-bias<=shadowDepth(vec3(q.xy+disk(i,16)*texel*radius,layer))?1.:0.;
+        visible+=q.z-bias<=texture(uShadow,vec3(q.xy+disk(i,16)*texel*radius,layer)).r?1.:0.;
     return visible/16.;
 }
 float shadowAt(vec3 worldPoint,vec3 N,vec3 L){
@@ -202,25 +194,16 @@ void main(){
     }
 #endif
     float emission=uModelEmission+(uVertexColor==1?vSurface.x:0.);
-    rough=clamp(rough,.08,1.);
-    float NoL=max(dot(N,L),0.);
-    vec3 direct=vec3(0);
-#ifdef SKIP_DARK_SUN
-    if(NoL!=0.&&skyVisibility!=0.&&sdfVisibility!=0.)
-#endif
-    {
-        vec3 H=normalize(V+L);
-        float NoV=max(dot(N,V),.001),NoH=max(dot(N,H),0.);
-        float alpha=rough*rough,a2=alpha*alpha;
-        float denom=NoH*NoH*(a2-1.)+1.;float D=a2/(PI*denom*denom);
-        float k=(rough+1.)*(rough+1.)/8.;
-        float G=NoV/(NoV*(1.-k)+k)*NoL/(NoL*(1.-k)+k);
-        vec3 Fs=vec3(.04)+vec3(.96)*pow(1.-clamp(dot(H,V),0.,1.),5.);
-        vec3 brdf=(1.-Fs)*albedo/PI+D*G*Fs/max(.001,4.*NoL*NoV);
-        vec3 solar=uPlanetLighting==1&&uHeld==0?atmosphereDirect(vWorldPosition-uAtmosphereWorldCamera):vec3(4.5,4.14,3.45)*uDaylight;
-        direct=brdf*solar*NoL*shadow(N,L)*sdfVisibility*skyVisibility;
-    }
-    vec3 color=albedo*indirect+direct
+    rough=clamp(rough,.08,1.);vec3 H=normalize(V+L);
+    float NoL=max(dot(N,L),0.),NoV=max(dot(N,V),.001),NoH=max(dot(N,H),0.);
+    float alpha=rough*rough,a2=alpha*alpha;
+    float denom=NoH*NoH*(a2-1.)+1.;float D=a2/(PI*denom*denom);
+    float k=(rough+1.)*(rough+1.)/8.;
+    float G=NoV/(NoV*(1.-k)+k)*NoL/(NoL*(1.-k)+k);
+    vec3 Fs=vec3(.04)+vec3(.96)*pow(1.-clamp(dot(H,V),0.,1.),5.);
+    vec3 brdf=(1.-Fs)*albedo/PI+D*G*Fs/max(.001,4.*NoL*NoV);
+    vec3 solar=uPlanetLighting==1&&uHeld==0?atmosphereDirect(vWorldPosition-uAtmosphereWorldCamera):vec3(4.5,4.14,3.45)*uDaylight;
+    vec3 color=albedo*indirect+brdf*solar*NoL*shadow(N,L)*sdfVisibility*skyVisibility
         +reflection*F*(1.-rough*.65)*(uPlanetLighting==1&&uHeld==0?1.:skyVisibility)+albedo*emission;
     if(uClusterReady==1&&uHeld==0){
         ivec3 cluster=ivec3(floor((vWorldPosition-uClusterOrigin)/8.));

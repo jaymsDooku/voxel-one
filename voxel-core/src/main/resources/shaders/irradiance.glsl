@@ -18,13 +18,24 @@ int skyInt(int index){
 #endif
     return texelFetch(uFineRoots,ivec3(index%size.x,(index/size.x)%size.y,index/(size.x*size.y)),0).r;
 }
-uniform int uSkyIndexOrigin,uSkyIndexSpan,uSkyIndexOffset;
+uniform int uSkyIndexOrigin,uSkyIndexSpan,uSkyIndexOffset,uSkyIndexZOrigin;
+int denseSkyHeader(int columnZ,int startZ,int count,int first){
+    uint z=uint(columnZ)-uint(startZ);
+    return z>=uint(count)?-1:uSkyOffset+4*(first+int(z));
+}
 int skyHeader(ivec2 column){
     if(uSkyIndexSpan>0){
-        int row=column.x-uSkyIndexOrigin;if(row<0||row>=uSkyIndexSpan)return -1;
-        int p=uSkyOffset+uSkyIndexOffset+row*3,count=skyInt(p+1);
+        uint row=uint(column.x)-uint(uSkyIndexOrigin);
+        if(row>=uint(uSkyIndexSpan))return -1;
+        int p=uSkyOffset+uSkyIndexOffset+int(row)*3,word=skyInt(p+2);
+        if(word<0){
+            // WorldSkyVisibility.directoryWord stores the entire dense row here.
+            int startZ=uSkyIndexZOrigin+((word&255)-128);
+            return denseSkyHeader(column.y,startZ,(word>>8)&255,(word>>16)&32767);
+        }
+        int count=skyInt(p+1);
         if(count==0)return -1;
-        if(count>0){int z=column.y-skyInt(p);return z<0||z>=count?-1:uSkyOffset+4*(skyInt(p+2)+z);}
+        if(count>0)return denseSkyHeader(column.y,skyInt(p),count,word);
     }
     int low=0,high=uSkyColumns-1;
     for(int search=0;search<32&&low<=high;search++){
