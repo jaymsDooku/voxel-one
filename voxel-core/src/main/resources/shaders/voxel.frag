@@ -181,7 +181,8 @@ void main(){
     }
     vec3 V=uHeld==1?normalize(-vWorldPosition):normalize(uCameraPosition-vWorldPosition);
     float rough=uVertexColor==1?vSurface.y:.85;
-    vec3 F=vec3(.04)+(1.-vec3(.04))*pow(1.-max(dot(N,V),0.),5.);
+    // Normalized dot products can exceed one by one ULP. A negative pow base is undefined.
+    vec3 F=vec3(.04)+(1.-vec3(.04))*pow(1.-clamp(dot(N,V),0.,1.),5.);
     vec3 reflection=uLocalReflection==1?textureLod(uEnvironment,reflect(-V,N),rough*7.).rgb*(uPlanetLighting==1&&uHeld==0?skyVisibility:1.):vec3(0);
 #ifndef BRICK_TRAVERSAL
     if(uLocalReflection==1&&uProbeReady==1&&uHeld==0&&all(lessThan(abs(vWorldPosition-uProbeCenter),vec3(32)))){
@@ -199,7 +200,7 @@ void main(){
     float denom=NoH*NoH*(a2-1.)+1.;float D=a2/(PI*denom*denom);
     float k=(rough+1.)*(rough+1.)/8.;
     float G=NoV/(NoV*(1.-k)+k)*NoL/(NoL*(1.-k)+k);
-    vec3 Fs=vec3(.04)+vec3(.96)*pow(1.-max(dot(H,V),0.),5.);
+    vec3 Fs=vec3(.04)+vec3(.96)*pow(1.-clamp(dot(H,V),0.,1.),5.);
     vec3 brdf=(1.-Fs)*albedo/PI+D*G*Fs/max(.001,4.*NoL*NoV);
     vec3 solar=uPlanetLighting==1&&uHeld==0?atmosphereDirect(vWorldPosition-uAtmosphereWorldCamera):vec3(4.5,4.14,3.45)*uDaylight;
     vec3 color=albedo*indirect+brdf*solar*NoL*shadow(N,L)*sdfVisibility*skyVisibility

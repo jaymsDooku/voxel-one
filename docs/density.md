@@ -525,3 +525,30 @@ Build the two revisions separately and use the frame-indexed district commands a
 Separate same-state replay checks found identical raw HDR and depth. One pixel on frame 93 had invalid RGB values with either shader. Those three channels also appeared with the trial disabled.
 
 Run `java -cp "$JAR" deploy/AxisMaterialSmoke.java` on modern GL and repeat with `-Dvoxel.gl33=true` on a capped GL 3.3 context. This standalone test injects the trial into an in-memory copy of the shader and checks the selected branch. It compares HDR and depth before post-processing across six signed axes, rotated and near-axis controls, negative coordinates, two layers, varying scale, both filters, mipmaps and anisotropy. Keep its synchronous readbacks separate from timings.
+
+### FT-014 · Finite Fresnel terms
+
+A dot product of two normalized vectors reached the next representable float above one on district frame 93. Subtracting that value from one gave GLSL `pow` a negative base and invalidated all three HDR colour channels at one pixel. The voxel shader now clamps both Schlick cosines to [0, 1] before computing the fifth power.
+
+Run `java -cp "$JAR" deploy/LightingParitySmoke.java` on modern GL and repeat with `-Dvoxel.gl33=true` on capped GL 3.3. The probe runs both production Fresnel expressions on negative, grazing and intermediate inputs, plus one and the adjacent floats on either side. The scene checks compare HDR and depth across fractional geometry, shadows, fog and LED lighting.
+
+#### Performance trials
+
+Neither trial gave a reliable frame-time improvement, so the renderer retains only the Fresnel repair. Trial `54f39772` skipped direct sunlight calculations when a visibility factor or lighting cosine was exactly zero. Trial `c75fed22` replaced that experiment with a single directory fetch for dense sky rows that fit in one word. The table shows median warm-frame p95 in milliseconds on Mesa 25.0.7 llvmpipe, GL 4.5.
+
+| Experiment | Route | Resolution | Pairs | Baseline | Trial |
+| --- | --- | --- | ---: | ---: | ---: |
+| Direct sunlight | District | 640×360 | 6 | 159.3 | 176.7 |
+| Direct sunlight | District | 1920×1080 | 3 | 608.6 | 712.4 |
+| Packed sky rows | District | 640×360 | 6 | 146.5 | 146.3 |
+| Packed sky rows | District | 1920×1080 | 3 | 597.4 | 572.4 |
+| Packed sky rows | Independent district comparison | 1920×1080 | 3 | 551.2 | 564.8 |
+| Packed sky rows | High flyover | 1920×1080 | 3 | 612.2 | 593.6 |
+
+Build the named trial revisions with their defaults. Use `101f6549` as the baseline except for the independent comparison, which used `aa3a30c3`. Alternate the order of paired runs with the frame-indexed district replay above, `-Dframes=100 -Dactions=3` and matching `-Dwidth` and `-Dheight`. For the flyover, modify both copies of `DenseCityReplay.camera` immediately after the call to `DenseDistrict.camera(time)` to raise the view by up to 64 blocks and angle it toward the ground.
+
+```java
+float lift = Math.max(0f, Math.min(1f, Math.min((time-.62f)/.13f, (1f-time)/.03f)));
+if (lift > 0) point = new View(new org.joml.Vector3f(point.position()).add(0,64*lift,0),
+        point.yaw(), point.pitch()+(-65-point.pitch())*lift, point.segment());
+```

@@ -54,11 +54,44 @@ public final class LightingParitySmoke {
         return new ShaderProgram("shaders/voxel.vert","shaders/voxel.frag");
     }
 
+    // Force the one-ULP dot-product overshoot observed on district frame 93.
+    // Run both production Fresnel expressions even where reflection would mask a NaN.
+    private static ShaderProgram fresnelProbe() throws Exception {
+        var read=ShaderProgram.class.getDeclaredMethod("readFile",String.class);
+        read.setAccessible(true);
+        String vertex=(String)read.invoke(null,"shaders/voxel.vert");
+        String shader=(String)read.invoke(null,"shaders/voxel.frag");
+        String fragment=shader.substring(0,shader.indexOf("void main(){"))+"""
+                uniform float uCosine;
+                void main(){
+                    vec3 N=vec3(uCosine,0,0),V=vec3(1,0,0),H=N;
+                """+shader.lines().filter(line->line.contains("vec3 F=")||line.contains("vec3 Fs="))
+                    .collect(java.util.stream.Collectors.joining("\n"))+"""
+                    fragColor=vec4(F.r,Fs.r,0,1);
+                }
+                """;
+        var ctor=ShaderProgram.class.getDeclaredConstructor(String.class,String.class,String[].class);
+        ctor.setAccessible(true);
+        return ctor.newInstance(vertex,fragment,null);
+    }
+
+    private static void checkFresnel(ShaderProgram probe,Chunk receiver) {
+        var model=new Matrix4f().translation(0,64,0);
+        for (float cosine:new float[]{-1,0,.5f,Math.nextDown(1f),1,Math.nextUp(1f)}) {
+            probe.bind();
+            probe.setFloat("uCosine",cosine);
+            float[] image=draw(probe,receiver,model,false);
+            double expected=.04+.96*Math.pow(1-Math.max(0,Math.min(1,cosine)),5);
+            for (int channel=0;channel<2;channel++)
+                check(Math.abs(image[4*(N/2)+channel]-expected)<.0005,"Schlick "+cosine+" channel "+channel);
+        }
+    }
+
     private static void exercise() throws Exception {
         var profile=GraphicsProfile.preset(GraphicsProfile.Preset.LOW)
                 .with(GraphicsProfile.Key.AA,"OFF").with(GraphicsProfile.Key.SHADOWS,"LOW");
         try (var baseline=program(false,false); var reference=program(true,false);
-             var candidate=program(true,true); var coarse=coarseLight();
+             var candidate=program(true,true); var coarse=coarseLight(); var probe=fresnelProbe();
              var world=new World(7); var models=new VoxelModelRenderer(world.models());
              var renderer=new RenderPipeline(profile); var receiver=new Chunk()) {
             // The receiver can move independently of the fixed shadow casters and light volume.
@@ -90,6 +123,10 @@ public final class LightingParitySmoke {
             for (boolean shadows:new boolean[]{false,true}) {
                 renderer.settings.shadows=shadows;
                 renderer.beginWorld(W,H,PROJECTION,VIEW,EYE,true,reference);
+                if (!shadows) {
+                    bind.invoke(renderer,probe,PROJECTION,VIEW,EYE,0f,0f);
+                    checkFresnel(probe,receiver);
+                }
                 bind.invoke(renderer,baseline,PROJECTION,VIEW,EYE,0f,0f);
                 bind.invoke(renderer,coarse,PROJECTION,VIEW,EYE,0f,0f);
                 bind.invoke(renderer,candidate,PROJECTION,VIEW,EYE,0f,0f);
