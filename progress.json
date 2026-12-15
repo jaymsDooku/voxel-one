@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T04:08:41+00:00",
+  "updatedAt": "2026-12-15T04:08:45+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6334,6 +6334,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #285 merged at 15f6e7f. 466 tests passed and native lab failure location verified.",
       "updatedAt": "2026-12-15T04:08:41+00:00"
+    },
+    {
+      "id": "phy-010",
+      "title": "PHY-010 \u00b7 Persist a sandbox collapse through world edits",
+      "description": "Planning and testing in isolated feature worktree after PR #285 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 195",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/195"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #285 merged.",
+      "updatedAt": "2026-12-15T04:08:45+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
