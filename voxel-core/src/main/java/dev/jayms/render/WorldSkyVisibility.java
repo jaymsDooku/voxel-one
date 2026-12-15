@@ -9,7 +9,6 @@ import dev.jayms.net.model.*;
  * Exact leaf footprints block roofs without allocating a planet-wide light grid. */
 public final class WorldSkyVisibility {
     public static final int MAX_COLUMN_SEGMENTS=128,MAX_INTS=8_000_000;
-    static final boolean PACKED_ROWS = Boolean.parseBoolean(System.getProperty("voxel.packedSkyRows", "true"));
     private static final int HEADER_INTS = 4;
     private static final int SEGMENT_INTS = 7;
     private static void cancelled(){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();}
@@ -24,10 +23,8 @@ public final class WorldSkyVisibility {
     public final int columns;
     /** Optional bounded GPU directory; headers/segments keep their reference encoding. */
     public final int indexOrigin,indexSpan,indexOffset;
-    public final int indexZOrigin;
     private WorldSkyVisibility(int[] payload,int columns){
         cancelled();this.columns=columns;
-        indexZOrigin = columns == 0 ? 0 : payload[1];
         long span=columns==0?0:(long)payload[(columns-1) * HEADER_INTS]-payload[0]+1;
         if(span<=0||span>512||payload.length+span*3>MAX_INTS){data=payload;indexOrigin=indexSpan=indexOffset=0;return;}
         indexOrigin=payload[0];indexSpan=(int)span;indexOffset=payload.length;
@@ -37,20 +34,9 @@ public final class WorldSkyVisibility {
             int first=cursor,x=payload[cursor * HEADER_INTS],z=payload[cursor * HEADER_INTS+1];
             while(cursor<columns&&payload[cursor * HEADER_INTS]==x){cancelled();cursor++;}
             int count=cursor-first,lastZ=payload[(cursor-1) * HEADER_INTS+1],p=indexOffset+(x-indexOrigin)*3;
-            data[p] = z;
-            data[p+1] = (long) lastZ - z + 1 == count ? count : -1;
-            data[p+2] = directoryWord(first, data[p+1], (long) z - indexZOrigin);
+            data[p]=z;data[p+1]=(long)lastZ-z+1==count?count:-1;data[p+2]=first;
         }
     }
-
-    // The CPU mask keeps using the full Z and length. The shader can read a dense
-    // row in one fetch: tag | first header (15) | length (8) | biased Z delta (8).
-    private static int directoryWord(int first, int length, long delta) {
-        if (!PACKED_ROWS || first >= 32768 || length <= 0 || length > 255
-                || delta < -128 || delta > 127) return first;
-        return Integer.MIN_VALUE | (first << 16) | (length << 8) | (int) (delta + 128);
-    }
-
     /** Bit i indicates whether (x, minZ + i) is known without sampling geometry. */
     public long knownColumnMask(int x, int minZ, int count) {
         if (count < 0 || count > Long.SIZE) throw new IllegalArgumentException("Sky query width");

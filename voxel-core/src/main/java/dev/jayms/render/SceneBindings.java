@@ -83,7 +83,6 @@ final class SceneBindings {
         shader.setInt("uSkyColumns", sky == null ? 0 : sky.columns);
         shader.setInt("uSkyOffset", offset);
         shader.setInt("uSkyIndexOrigin", sky == null ? 0 : sky.indexOrigin);
-        shader.setInt("uSkyIndexZOrigin", sky == null ? 0 : sky.indexZOrigin);
         shader.setInt("uSkyIndexSpan", sky == null ? 0 : sky.indexSpan);
         shader.setInt("uSkyIndexOffset", sky == null ? 0 : sky.indexOffset);
     }

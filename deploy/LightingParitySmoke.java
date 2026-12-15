@@ -77,11 +77,11 @@ public final class LightingParitySmoke {
 
     private static void checkFresnel(ShaderProgram probe,Chunk receiver) {
         var model=new Matrix4f().translation(0,64,0);
-        for (float cosine:new float[]{0,.5f,1,Math.nextUp(1f)}) {
+        for (float cosine:new float[]{-1,0,.5f,Math.nextDown(1f),1,Math.nextUp(1f)}) {
             probe.bind();
             probe.setFloat("uCosine",cosine);
             float[] image=draw(probe,receiver,model,false);
-            double expected=.04+.96*Math.pow(1-Math.min(1,cosine),5);
+            double expected=.04+.96*Math.pow(1-Math.max(0,Math.min(1,cosine)),5);
             for (int channel=0;channel<2;channel++)
                 check(Math.abs(image[4*(N/2)+channel]-expected)<.0005,"Schlick "+cosine+" channel "+channel);
         }
