@@ -106,6 +106,8 @@ public class World implements AutoCloseable {
     public int terrainPending() { return (terrainScheduler==null?0:terrainScheduler.pending())+(preparing==null?0:1); }
     public long terrainOldestMillis() { return Math.max(terrainScheduler==null?0:terrainScheduler.oldestMillis(),preparing==null?0:(System.nanoTime()-preparing.requestedNanos())/1_000_000); }
 
+    final dev.jayms.net.model.BrickVolume.Pool bricks=Boolean.getBoolean("voxel.shareBricks")
+            ? new dev.jayms.net.model.BrickVolume.Pool() : null;
     private final WorldVoxels voxels;
     private long editsVersion;
     private final ModelLibrary models;
@@ -399,6 +401,7 @@ public class World implements AutoCloseable {
 
     @Override
     public void close() throws Exception {
+        if (bricks!=null) bricks.close();
         closed=true;skyStamp++;Arrays.fill(skyChanges,null);
         var cleanup=new CloseSequence();
         cleanup.run(()->{if(terrainScheduler!=null)terrainScheduler.close();});

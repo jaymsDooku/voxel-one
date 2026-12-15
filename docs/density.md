@@ -259,3 +259,64 @@ Local Linux trial with Mesa 25.0.7 llvmpipe (LLVM 19.1.7, GL 4.5). Both runs had
 | V6 | 893 / 3,479 | 7,989 / 17,173 | 58,005,280 / 62,892,792 | 366,552 | 1,225 / 137 |
 
 V6 spent up to 1,342 ms waiting for the worker, 264 ms building one tile and 549 ms waiting after a result was ready. Peak ordinary upload work per update was 2.17 ms. Temporary coverage took up to 89 ms synchronously, including cold startup. V3 maxima for those same stages were 24, 21, 23, 1.72 and 18 ms. These runs point to generation latency and immediate coverage costs as priorities before adding GPU feedback. They do not predict player frame rates or physical GPU performance.
+
+## Exact brick sharing and cosmetic window detail
+
+Both experiments default to off. Enable each independently as a JVM property before `-jar`. Remove the property or set it to `false` and restart to disable it.
+
+### Sharing identical leaves
+
+`-Dvoxel.shareBricks=true` enables one pool per world for the lazy 16³ edited-block read cache. Detached mesh snapshots can populate the same synchronized pool. The authoritative octree, save and wire formats stay unchanged. The pool hashes the edge and all raw cell values. A hash match also requires equal edges and exact equality of the deterministic encoding, including sparse positions, palettes, indices and every colour bit. The maximum is 32 probes per lookup, 1,024 canonical leaves or 4 MiB of encoded leaves. Overflow stores a private leaf. The pool holds canonical leaves until world close, including leaves since edited away. Closing releases the entries and prevents late snapshot reads from refilling them.
+
+`BrickVolume.with` clones the directory, the affected row and one leaf. Tests force identical hashes for distinct sparse, palette and direct contents, edit a shared row, exhaust capacity and read detached snapshots across world close. The optional grouped builder compares ordered identities of eight canonical children for aligned 2×2×2 groups. It is a benchmark alternative. Each live cache entry covers only one block.
+
+Run `mvn -pl voxel-core -Dtest=SharingBenchmark test` and inspect `voxel-core/target/sharing.csv`. A 128³ volume contains 512 copies of the 16³ window. The unique scene applies a different reversible RGB mask per leaf, preserving occupancy and palette cardinality. Each configuration verifies 2,097,152 positions, compares checksums and times five builds and full scans after two warmups. The table shows one local run, with median milliseconds. The size estimate counts reachable leaf and directory identities once, using compressed references and eight-byte alignment. The pool index charge includes an 80-byte object allowance and its arrays. All pool entries in these fresh scenes are reachable from the volume. Figures exclude transient encoding scratch, the authoritative octree and world object graphs. Live per-block wrapper overhead differs from this single-volume benchmark.
+
+| Scene | Sharing | Distinct leaves | Index bytes | Total bytes | Build ms | Scan ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Repeated | Off | 512 | 0 | 1,091,792 | 12.98 | 13.95 |
+| Repeated | Leaf | 1 | 18,560 | 22,944 | 14.30 | 13.18 |
+| Repeated | Leaf and group | 1 | 19,600 | 22,080 | 11.67 | 16.25 |
+| Unique | Off | 512 | 0 | 1,091,792 | 11.55 | 13.19 |
+| Unique | Leaf | 512 | 18,560 | 1,110,352 | 12.00 | 13.33 |
+| Unique | Leaf and group | 512 | 19,600 | 1,112,512 | 9.12 | 16.35 |
+
+One repeated group saved another 864 bytes over leaf sharing. Unique data paid for both indexes and the extra group rows. These results support measuring each scene before enabling sharing.
+
+### Try the window
+
+Build the client with `mvn -DskipTests package`. From the repository root export the ordinary 16³ model without starting the game.
+
+```sh
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+java -DexportOnly=true -cp "$JAR" deploy/ArchitectureReplay.java target/window
+java -Dvoxel.cosmetic32=true -jar "$JAR"
+```
+
+Back up any existing editor draft first. Copy `target/window/arcade.vxm` to `~/.voxel-one/models/draft.vxm`. In the game open Models (F7), load the draft and create the item unchanged. Place it and look at its positive-Z side. The matching window gains narrow mortar lines, arch joints and coloured metal trim. The editor still displays the base model. A rename or repaint changes the SHA-256 fingerprint and disables the substitution. Native 32³ models remain untouched.
+
+The renderer checks all 32,768 child occupancy values against their parents and limits the companion to 1 MiB within the normal 64 MiB model mesh cache. A mismatch, excessive cost or failed companion page upload falls back to the original. Only the render mesh survives staging. No companion enters the model library, physics, saves or network. Tests compare 1,024 front rays through the openings and frame with gameplay picking and collision queries. They also cold-load and re-save the authoritative model and placement with both selections.
+
+### Matched production replay
+
+Use fresh output directories. The optional `-Drecord=true` toggles F10 during the camera sequence. Leave it off for measurements.
+
+```sh
+mvn -pl voxel-core,voxel-sandbox -am -Dtest=BrickSharingTest,BrickVolumeTest,SharingBenchmark,CosmeticFacadeTest,FacadeSaveTest,VoxelModelTest,BrickSaveTest -Dsurefire.failIfNoSpecifiedTests=false test
+mvn -DskipTests package
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+for mode in false true; do
+  java -Xmx2g -Drevision="$(git rev-parse HEAD)" -Dvoxel.cosmetic32="$mode" -cp "$JAR" deploy/ArchitectureReplay.java "target/arches-$mode"
+done
+java -cp "$JAR" deploy/ArchitectureReplay.java compare target/arches-false target/arches-true
+```
+
+The replay uses 15 placed windows, seed 748291, generator V3, 960×540, Low, horizon 512, AA, shadows, vsync and auto exposure off. It warms 120 frames and settles 12 after camera changes. Each view records 48 samples in `frames.csv` and a PNG on a separate frame. Wall time runs from the end of camera setup through update, rendering, HUD and GL completion, excluding swap and screenshot transfer. Draw counts cover the whole scene. The local Mesa 25.0.7 llvmpipe GL 4.5 trial below measures software rendering. Streaming and system noise limit timing comparisons.
+
+| View | 1/16 p50 / 95 / 99 ms | 1/32 p50 / 95 / 99 ms | Mean scene draws off / on |
+| --- | --- | --- | --- |
+| Close | 174 / 202 / 242 | 179 / 200 / 230 | 159 / 159 |
+| Oblique | 168 / 180 / 184 | 179 / 200 / 209 | 148 / 149 |
+| Distant | 142 / 247 / 283 | 117 / 153 / 203 | 165 / 166 |
+
+Geometry rose from 214 quads (35,952 bytes) to 391 (65,688 bytes) shared across all 15 instances. These buffer counts exclude instance positions, temporary CPU trees and driver overhead. Both saves matched the original byte for byte. On the brick pier left of the centre window (X 265–324, Y 130–349 from the top left), mean absolute adjacent horizontal and vertical luma difference rose from 0.230 to 1.592 on the 0–255 scale. This local contrast check captures the more distinct mortar pattern. It does not imply better distant readability or finer picking.

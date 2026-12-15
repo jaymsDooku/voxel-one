@@ -38,5 +38,26 @@ public final class ModelGenerators {
         return new ModelDefinition("Flower pot", tree);
     }
 
+    /** Open arch, blue-green ironwork, sandstone voussoirs and projecting sill. */
+    public static ModelDefinition arcadeWindow() {
+        var tree=new SparseVoxelOctree(16);
+        for (int y=0;y<16;y++) for (int x=0;x<16;x++) {
+            int dx=2*x-15,dy=Math.max(0,2*y-17);
+            int radius=dx*dx+dy*dy;
+            if (y>=3 && radius<100) {
+                if (x==7 || x==8 || y==8 || y==5 || radius>=64)
+                    tree.fill(x,y,7,x+1,y+1,10,0xff215152);
+            } else {
+                int clay=(((x+y/2*3)&7)<4) ? 0xffaa4f37 : 0xffbd6041;
+                tree.fill(x,y,3,x+1,y+1,11,clay);
+                if (radius<150 && y>=3)
+                    tree.fill(x,y,10,x+1,y+1,12,y>=13 && Math.abs(dx)<=3 ? 0xffd69b45 : 0xffffd59a);
+                if (y==2 && x>=1 && x<=14)
+                    tree.fill(x,y,10,x+1,y+1,13,0xffffd59a);
+            }
+        }
+        return new ModelDefinition("Arcade window",tree);
+    }
+
     private ModelGenerators() {}
 }
