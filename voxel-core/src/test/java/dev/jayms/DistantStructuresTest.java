@@ -103,6 +103,32 @@ class DistantStructuresTest {
         }
     }
 
+    @Test void floatingHalfBrickSurvivesRefinementAndDisappearsAfterRemoval() {
+        var edit = new Edit(-2,20,-1,piece(BRICKS,1),1,1,0,1);
+        for (int version : new int[]{3,6}) {
+            var terrain = flat(version);
+            for (var tile : List.of(TILE,new Tile(-16,-16,16))) {
+                var placed = new DistantTerrainMesher(terrain,List.of(edit)).build(tile);
+                var removed = new DistantTerrainMesher(terrain,List.of(edit.withType(AIR))).build(tile);
+                var empty = new DistantTerrainMesher(terrain,List.of()).build(tile);
+                assertArrayEquals(empty.indices(),removed.indices());
+                assertArrayEquals(empty.vertices(),removed.vertices(),1e-6f);
+                var corners = new HashSet<List<Float>>();
+                float[] vertices = placed.vertices();
+                for (int i = 0; i < vertices.length; i += 9) {
+                    if (vertices[i+1] <= 13) continue;
+                    float x = vertices[i]+tile.x(), y = vertices[i+1], z = vertices[i+2]+tile.z();
+                    assertTrue(x >= -1.5f && x <= -1 && y >= 20 && y <= 20.5f && z >= -.5f && z <= 0);
+                    corners.add(List.of(x,y,z));
+                }
+                for (float x : new float[]{-1.5f,-1})
+                    for (float y : new float[]{20,20.5f})
+                        for (float z : new float[]{-.5f,0})
+                            assertTrue(corners.contains(List.of(x,y,z)), "version "+version+" step "+tile.step());
+            }
+        }
+    }
+
     @Test void adjacentV6TileSealsCutWithoutDuplicatingRoad() {
         var terrain = flat(6);
         var edits = List.of(new Edit(-1,12,-2,AIR),new Edit(-1,11,-2,ASPHALT));
