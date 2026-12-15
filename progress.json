@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T13:42:27+00:00",
+  "updatedAt": "2026-12-15T13:55:42+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7679,11 +7679,16 @@
           "kind": "link",
           "label": "Story #346",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/346"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/354"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
-      "updatedAt": "2026-12-15T13:27:21+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #354 merged at 6164828. All seven baseline medians reproduced exactly.",
+      "updatedAt": "2026-12-15T13:55:42+00:00"
     },
     {
       "id": "dense-light-time",
