@@ -14,6 +14,9 @@ public final class TemporalPost implements AutoCloseable {
     public boolean atmosphereComposed;
     private final ShaderProgram effects =
             new ShaderProgram("shaders/fullscreen.vert", "shaders/effects.frag");
+    private final ShaderProgram simple = Boolean.getBoolean("voxel.simplePost")
+            ? new ShaderProgram("shaders/fullscreen.vert", "shaders/simple-post.frag") : null;
+    private boolean usedSimple;
     private final ShaderProgram tone =
             new ShaderProgram("shaders/fullscreen.vert", "shaders/tonemap.frag");
     private final int vao = glGenVertexArrays(), lutTexture = glGenTextures();
@@ -160,19 +163,35 @@ public final class TemporalPost implements AutoCloseable {
         glActiveTexture(GL_TEXTURE0);
     }
 
+    public boolean simplePost() {
+        return usedSimple;
+    }
+
+    // Match the effective effects.frag uniforms, including resets and the first TAA frame.
+    static boolean canCopy(RenderSettings settings, boolean composed, boolean valid, boolean hasDecals) {
+        return !settings.ao && !settings.contactShadows && !settings.reflections && !settings.screenGi
+                && !(settings.volumetrics && !composed) && !hasDecals && !(settings.taa && valid);
+    }
+
     private void renderEffects(
             int scene, int sceneDepth, Vector3f sun, float daylight, float ambient) {
         glBindFramebuffer(GL_FRAMEBUFFER, output.framebuffer);
         glViewport(0, 0, width, height);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_CULL_FACE);
-        effects.bind();
+        usedSimple = simple != null && canCopy(settings, atmosphereComposed, valid, !decals.isEmpty());
+        ShaderProgram pass = usedSimple ? simple : effects;
+        pass.bind();
         bind(0, scene);
         bind(1, sceneDepth);
         bind(2, history.color);
         bind(3, history.depth);
-        effects.setInt("uScene", 0);
-        effects.setInt("uDepth", 1);
+        pass.setInt("uScene", 0);
+        pass.setInt("uDepth", 1);
+        if (usedSimple) {
+            draw();
+            return;
+        }
         effects.setInt("uHistory", 2);
         effects.setInt("uHistoryDepth", 3);
         effects.setMatrix4("uInverseVP", new Matrix4f(current).invert());
@@ -278,6 +297,7 @@ public final class TemporalPost implements AutoCloseable {
         }
         glDeleteTextures(lutTexture);
         effects.close();
+        if (simple != null) simple.close();
         tone.close();
         glDeleteVertexArrays(vao);
     }

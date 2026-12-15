@@ -1064,6 +1064,7 @@ public final class RenderPipeline implements AutoCloseable {
     public boolean atmosphereRebuilding() { return atmosphere.rebuilding(); }
     public void resetHistory() { temporal.reset(); }
     public float exposure() { return temporal.exposure(); }
+    public boolean simplePost() { return temporal.simplePost(); }
     public int historyFrames() { return temporal.historyFrames(); }
 
     private void draw() {
