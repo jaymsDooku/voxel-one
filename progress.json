@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T12:05:47+00:00",
+  "updatedAt": "2026-12-15T12:09:24+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7309,10 +7309,41 @@
       "id": "dense-frame-cost",
       "title": "Dense geometry, lighting and edit frame times",
       "description": "Continue after #324. Recheck the clouds-off path at unchanged density, measure complete frame and edit latencies, verify exact rendering and keep unsupported paths gated.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "FT-006 \u00b7 Reject hidden terrain before expensive shading",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/332"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 optin.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-optin.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 optin hd.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-optin-hd.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 off summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-off-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 optin base.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-optin-base.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 optin candidate.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-optin-candidate.zip"
+        }
+      ],
       "status": "in_progress",
-      "note": "Continue after #324. Recheck the clouds-off path at unchanged density, measure complete frame and edit latencies, verify exact rendering and keep unsupported paths gated.",
-      "updatedAt": "2026-12-15T11:54:28+00:00"
+      "note": "PR #332 at 91aef959. Opt-in depth lowered median p95 from 431.9 to 213.2 ms in three 640\u00d7360 pairs and from 2,277 to 1,039 ms in one 1080p pair on Mesa software rendering. Investigating lighting variation before enabling by default.",
+      "updatedAt": "2026-12-15T12:09:24+00:00"
     },
     {
       "id": "net-07",
