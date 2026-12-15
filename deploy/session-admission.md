@@ -26,6 +26,21 @@ so an account created during saturation can log in again. The 15-second
 read timeout and 20 attempts per address per five minutes remain in force.
 The gateway retains four concurrent logins and its own request limits.
 
+An independent 120-second deadline runs from accepting the TCP connection
+through READY handoff. This gives a large snapshot two minutes including
+login, even when the client keeps reading slowly. At expiry the server closes
+the underlying TCP socket to interrupt stalled TLS writes. The deadline
+thread needs neither the world lock nor the save executor. A successful
+handoff removes the connection from deadline tracking and cancels its timer.
+Shutdown also closes connections that have yet to reach READY. The existing
+15-second read timeout still applies to individual reads, including READY.
+
+The ServerMetricsTest regressions fill four TLS send buffers during snapshot
+flush while the clients stop reading. They use a shortened deadline to check
+that blocked writes exit while the world lock is held, reservations return to
+zero and a replacement survives its original deadline. A separate shutdown
+case checks the same writers terminate before the normal deadline.
+
 ## Repeat the isolated trial
 
 Run from the repository root on Linux with IPv4 loopback, Java 21 and Maven.
@@ -57,15 +72,15 @@ Sustained activity, impaired peers and production capacity remain separate
 qualification work.
 
 ```
-9983 ms  Desktop sessions 16
-16395 ms  Desktop sessions 32
-22240 ms  Desktop sessions 48
-27324 ms  Desktop sessions 63
-27731 ms  This account is already playing.
-29272 ms  Concurrent gateway contenders for slot 64 returned 200 and 503 Server full
-29347 ms  64 active, 63 remotes each including gateway state
-29762 ms  Server full or stopping.
-30189 ms  Server full or stopping.
-31026 ms  Logout and replacement succeeded, 64 active with 63 remotes each
-31199 ms  0 active, 0 reserved
+6837 ms  Desktop sessions 16
+11070 ms  Desktop sessions 32
+15931 ms  Desktop sessions 48
+19751 ms  Desktop sessions 63
+19993 ms  This account is already playing.
+20882 ms  Concurrent gateway contenders for slot 64 returned 200 and 503 Server full
+20964 ms  64 active, 63 remotes each including gateway state
+21190 ms  Server full or stopping.
+21414 ms  Server full or stopping.
+21761 ms  Logout and replacement succeeded, 64 active with 63 remotes each
+21883 ms  0 active, 0 reserved
 ```

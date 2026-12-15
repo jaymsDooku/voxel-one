@@ -15,7 +15,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.SSLContext;
-import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocket;
 
 /** Authenticated headless server; world mutations and queued broadcasts have one total order. */
 public final class MultiplayerServer implements AutoCloseable {
@@ -24,11 +24,15 @@ public final class MultiplayerServer implements AutoCloseable {
 
     // Package-private stream boundary for deterministic backpressure and filesystem tests.
     interface Streams {
+        default long admissionTimeoutMillis() { return 120_000; }
         default OutputStream socket(Socket socket) throws IOException { return socket.getOutputStream(); }
         default OutputStream checkpoint(Path path) throws IOException { return Files.newOutputStream(path); }
     }
     private final Streams streams;
     private final ServerSocket listener;
+    private final SSLContext tls;
+    private final Set<Socket> admissions = ConcurrentHashMap.newKeySet();
+    private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1);
     private final AccountStore accounts;
     private final Map<Integer, Peer> peers = new HashMap<>();
     private final Set<String> sessions = new HashSet<>();
@@ -231,8 +235,9 @@ public final class MultiplayerServer implements AutoCloseable {
                         production);
         city.loadHistory(citySave);
         city.collectHistory();
-        listener = tls.getServerSocketFactory().createServerSocket();
-        ((SSLServerSocket) listener).setEnabledProtocols(new String[] {"TLSv1.3", "TLSv1.2"});
+        this.tls = Objects.requireNonNull(tls);
+        deadlines.setRemoveOnCancelPolicy(true);
+        listener = new ServerSocket();
         listener.bind(new InetSocketAddress(bind, port));
         // Leave a command-processing window after slow city ticks. Fixed-rate catch-up can
         // monopolize this server monitor; simulation time already uses actual elapsed time.
@@ -263,13 +268,20 @@ public final class MultiplayerServer implements AutoCloseable {
                     socket.close();
                     continue;
                 }
+                admissions.add(socket);
+                ScheduledFuture<?> timeout = null;
                 try {
+                    if (!running) throw new SocketException("Server stopped");
                     socket.setTcpNoDelay(true);
                     socket.setSoTimeout(15000);
-                    workers.submit(() -> handle(socket));
+                    var deadline = deadlines.schedule(() -> abortAdmission(socket),
+                            streams.admissionTimeoutMillis(), TimeUnit.MILLISECONDS);
+                    timeout = deadline;
+                    workers.submit(() -> handle(socket, deadline));
                 } catch (IOException | RuntimeException e) {
+                    if (timeout != null) timeout.cancel(false);
                     pendingLogins.release();
-                    socket.close();
+                    abortAdmission(socket);
                     throw e;
                 }
             } catch (SocketException e) {
@@ -298,14 +310,32 @@ public final class MultiplayerServer implements AutoCloseable {
         out.flush();
     }
 
-    private void handle(Socket socket) {
+    // Close TCP directly. A graceful SSLSocket close may wait for the very
+    // TLS write that the deadline must interrupt. No server or save lock here.
+    private void abortAdmission(Socket transport) {
+        if (admissions.remove(transport)) {
+            try {
+                transport.close();
+            } catch (IOException ignored) {}
+        }
+    }
+
+    private SSLSocket secure(Socket transport) throws IOException {
+        var socket = (SSLSocket) tls.getSocketFactory().createSocket(transport,
+                transport.getInetAddress().getHostAddress(), transport.getPort(), true);
+        socket.setUseClientMode(false);
+        socket.setEnabledProtocols(new String[] {"TLSv1.3", "TLSv1.2"});
+        return socket;
+    }
+
+    private void handle(Socket transport, ScheduledFuture<?> deadline) {
         Peer peer = null;
         String username = null;
         boolean reserved = false, snapshotHeld = false;
         ServerMetrics.Input input = null;
         ServerMetrics.Output output = null;
         boolean handedOff = false;
-        try (socket) {
+        try (transport; var socket = secure(transport)) {
             input = metrics.new Input(new BufferedInputStream(socket.getInputStream()));
             output = metrics.new Output(new BufferedOutputStream(streams.socket(socket)));
             var in = new DataInputStream(input);
@@ -463,6 +493,10 @@ public final class MultiplayerServer implements AutoCloseable {
                                                 drop.y(),
                                                 drop.z()),
                                         0));
+                // Only the deadline or the handoff can claim this transport.
+                if (!running || !admissions.remove(transport))
+                    throw new SocketException("Admission expired");
+                deadline.cancel(false);
                 peers.put(peer.pose.id(), peer);
                 broadcast(new Event(Protocol.JOIN, peer.pose, null, peer.name, 0, true));
                 peer.enqueue(cityState());
@@ -755,6 +789,8 @@ public final class MultiplayerServer implements AutoCloseable {
             if (running && !(e instanceof EOFException))
                 System.out.println("Connection closed: " + e.getMessage());
         } finally {
+            admissions.remove(transport);
+            deadline.cancel(false);
             if (!reserved) pendingLogins.release();
             if (snapshotHeld) snapshots.release();
             if (input != null) input.fail();
@@ -1230,6 +1266,8 @@ public final class MultiplayerServer implements AutoCloseable {
         if (!running) return;
         running = false;
         listener.close();
+        admissions.forEach(this::abortAdmission);
+        deadlines.shutdownNow();
         for (var p : peers.values()) p.disconnect();
         workers.shutdownNow();
         saves.shutdownNow();
