@@ -18,7 +18,8 @@ public final class ChunkSnapshot extends Chunk {
     private final Map<Cell,SparseVoxelOctree> borders = new HashMap<>();
     private final Map<ChunkPos,ReadView> neighbors = new HashMap<>();
     private final boolean empty,sealed,fractional;
-    private int captured;
+    private Face[] fallback;
+    private int fallbackFaces, captured;
     private static final Face[] FACES=Face.values();
 
     public ChunkSnapshot(World world,ChunkPos pos,Chunk chunk){this(world,pos,chunk,false);}
@@ -29,20 +30,25 @@ public final class ChunkSnapshot extends Chunk {
         terrainVersion = chunk.terrainVersion;
         generated = Map.copyOf(chunk.generated);
         this.sealed=sealed;root=new ReadView(chunk);empty=chunk.isEmpty();fractional=chunk.hasFractional();
+        boolean fineBorders=fractional && !dev.jayms.net.Terrain.detailedVersion(terrainVersion);
         for(Face face:FACES) {
             Chunk adjacent=world.getLoadedChunks().get(new ChunkPos(pos.chunkX()+face.dx(),pos.chunkY()+face.dy(),pos.chunkZ()+face.dz()));
             if(adjacent!=null)neighbors.put(new ChunkPos(face.dx(),face.dy(),face.dz()),new ReadView(adjacent));
+            // Loaded faces already have an immutable view, preferred by value() for every leaf.
+            else if (fineBorders) {
+                if (fallback == null) fallback = new Face[FACES.length];
+                fallback[fallbackFaces++] = face;
+            }
         }
-        if(!fractional || dev.jayms.net.Terrain.detailedVersion(terrainVersion))captured=1536;
         if(!deferred)pump(world,pos,Long.MAX_VALUE,1536);
     }
     static ChunkSnapshot begin(World world,ChunkPos pos,Chunk chunk,boolean sealed){return new ChunkSnapshot(world,pos,chunk,sealed,true);}
-    boolean complete(){return captured==1536;}
+    boolean complete(){return captured==fallbackFaces*256;}
     /** Only partial cells on an outer face can sample a fine border. Check each unit's deadline. */
     boolean pump(World world,ChunkPos pos,long deadline,int cells) {
-        int end=Math.min(1536,captured+cells);
+        int end=captured+Math.min(fallbackFaces*256-captured,cells);
         while(captured<end&&System.nanoTime()<deadline) {
-            int i=captured++,a=(i%256)/16,b=i%16;Face face=FACES[i/256];
+            int i=captured++,a=(i%256)/16,b=i%16;Face face=fallback[i/256];
             int x=face.dx()==0?a:face.dx()<0?-1:16;
             int y=face.dy()==0?(face.dx()==0?b:a):face.dy()<0?-1:16;
             int z=face.dz()==0?b:face.dz()<0?-1:16;
