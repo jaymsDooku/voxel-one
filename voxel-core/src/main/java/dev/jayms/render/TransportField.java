@@ -79,24 +79,48 @@ public final class TransportField {
         return signed;
     }
 
-    static short half(float value){
-        int bits=Float.floatToRawIntBits(value),sign=bits>>>16&0x8000,e=(bits>>>23&255)-127,m=bits&0x7fffff;
-        if(e==128)return (short)(sign|0x7c00|(m==0?0:0x200));
-        if(e>15)return (short)(sign|0x7c00);
-        if(e< -25)return (short)sign;
-        int shift=e< -14?-e-1:13;
-        int significand=e< -14?m|0x800000:m;
-        int result=e< -14?significand>>>shift:((e+15)<<10)|(m>>>shift);
-        int remainder=significand&((1<<shift)-1),midpoint=1<<(shift-1);
-        if(remainder>midpoint||(remainder==midpoint&&(result&1)!=0))result++;
-        return (short)(sign|result);
+    /** Convert binary32 to binary16, rounding to nearest with ties to even. */
+    static short half(float value) {
+        int bits = Float.floatToRawIntBits(value);
+        int sign = (bits >>> 16) & 0x8000;
+        int exponent = ((bits >>> 23) & 0xff) - 127;
+        int fraction = bits & 0x7fffff;
+
+        // Preserve the sign of infinities, canonical quiet NaNs and underflowed zeros.
+        if (exponent == 128 && fraction != 0) return (short) (sign | 0x7e00);
+        if (exponent > 15) return (short) (sign | 0x7c00);
+        if (exponent < -25) return (short) sign;
+
+        if (exponent < -14) {
+            // Half subnormals store the leading one explicitly in the fraction.
+            int significand = fraction | 0x800000;
+            int shift = -exponent - 1;
+            return (short) (sign | roundedShift(significand, shift));
+        }
+
+        int biasedExponent = (exponent + 15) << 10;
+        // Addition lets a rounded fraction of 1024 carry into the exponent.
+        return (short) (sign | (biasedExponent + roundedShift(fraction, 13)));
     }
-    private static short[] half(float[] values){
-        short[] result=new short[values.length];for(int i=0;i<values.length;i++){
-            if((i&8191)==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-            result[i]=half(values[i]);
-        }return result;
+
+    private static int roundedShift(int value, int shift) {
+        int retained = value >>> shift;
+        int remainder = value & ((1 << shift) - 1);
+        int midpoint = 1 << (shift - 1);
+        if (remainder > midpoint || (remainder == midpoint && (retained & 1) != 0)) retained++;
+        return retained;
     }
+
+    private static short[] half(float[] values) {
+        short[] result = new short[values.length];
+        for (int i = 0; i < values.length; i++) {
+            if ((i & 8191) == 0 && Thread.currentThread().isInterrupted())
+                throw new java.util.concurrent.CancellationException();
+            result[i] = half(values[i]);
+        }
+        return result;
+    }
+
     static float[][] mipmaps(int width,int height,int length,float[] base) {
         var levels=new java.util.ArrayList<float[]>();levels.add(base);
         int w=width,h=height,l=length;float[] previous=base;
