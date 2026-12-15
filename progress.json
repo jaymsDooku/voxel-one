@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:41:47+00:00",
+  "updatedAt": "2026-12-15T01:53:30+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5859,11 +5859,16 @@
           "kind": "link",
           "label": "Story 187",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/187"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/245"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning ordered commands, bounded catch-up and headless replay after PHY-001 merged.",
-      "updatedAt": "2026-12-15T01:35:51+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #245 merged at f9cc788. 397 local tests passed. Replays matched all 360 ticks for both fixtures.",
+      "updatedAt": "2026-12-15T01:53:30+00:00"
     },
     {
       "id": "voxel-density",
