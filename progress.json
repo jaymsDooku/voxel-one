@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T00:47:13+00:00",
+  "updatedAt": "2026-12-15T00:57:15+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5734,6 +5734,15 @@
       "status": "in_progress",
       "note": "Merged F3, cache management and adaptive geometry after independent review and CI. Forest refresh regression checked locally. Material and shading checks passed with a software GL forest scene and a separate V6 ridge run on Linux. Structure work underway.",
       "updatedAt": "2026-12-15T00:47:13+00:00"
+    },
+    {
+      "id": "multiplayer-architecture",
+      "title": "Networking and multiplayer architecture guide",
+      "description": "Tracing desktop and mobile sessions, server decisions and world replication at c55a7bc.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Tracing desktop and mobile sessions, server decisions and world replication at c55a7bc.",
+      "updatedAt": "2026-12-15T00:57:15+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
