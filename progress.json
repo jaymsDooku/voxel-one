@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T18:11:13+00:00",
+  "updatedAt": "2026-12-15T18:30:26+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8529,11 +8529,21 @@
           "kind": "link",
           "label": "Trial contract",
           "url": "https://github.com/jaymsDooku/voxel-one/blob/343336431dc7d1f9ee59534115e81ac3dd88ed42/deploy/mixed/README.md"
+        },
+        {
+          "kind": "link",
+          "label": "Native iPhone simulator",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49612382009"
+        },
+        {
+          "kind": "link",
+          "label": "Build and test",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49612365862"
         }
       ],
       "status": "in_progress",
-      "note": "PR #390 in source review. All three 30-second pilots passed measured latency and mobile recovery checks. Cold-start p95 pose age exceeded 200 ms at 256. Sustained trials pending. No production capacity change.",
-      "updatedAt": "2026-12-15T18:11:13+00:00"
+      "note": "Build 138c6fb7 passed native simulator, Linux and Windows checks. Verified native report and both media checksums. All 256 Sandbox sessions active after warm-up. Two-hour measurement in progress.",
+      "updatedAt": "2026-12-15T18:30:26+00:00"
     },
     {
       "id": "perf-09",
