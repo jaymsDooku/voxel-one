@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:34:40+00:00",
+  "updatedAt": "2026-12-15T01:35:30+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5814,11 +5814,26 @@
           "kind": "link",
           "label": "Story 186",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/186"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/211"
+        },
+        {
+          "kind": "report",
+          "label": "phy001 1.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy001-1.json"
+        },
+        {
+          "kind": "report",
+          "label": "phy001 2.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy001-2.json"
         }
       ],
-      "status": "in_progress",
-      "note": "Planned deterministic stack, bridge and basin fixtures. Implementation underway in isolated worktree.",
-      "updatedAt": "2026-12-15T01:20:45+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #211 merged at 2e8ee3b. 391 local tests passed, including the intentional basin breach.",
+      "updatedAt": "2026-12-15T01:35:30+00:00"
     },
     {
       "id": "net-01",
