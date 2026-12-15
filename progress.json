@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T06:49:24+00:00",
+  "updatedAt": "2026-12-15T06:58:40+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6739,11 +6739,16 @@
           "kind": "image",
           "label": "phy016 timber.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy016-timber.png"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/298"
         }
       ],
-      "status": "in_progress",
-      "note": "Linux X11 flood cooling, burning timber and sealed freeze and thaw. F10 decoded 57 frames on e133066.",
-      "updatedAt": "2026-12-15T06:47:03+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #298 merged at 6cc6b9a. 541 tests passed including timber failure and sealed freeze and thaw.",
+      "updatedAt": "2026-12-15T06:58:40+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
