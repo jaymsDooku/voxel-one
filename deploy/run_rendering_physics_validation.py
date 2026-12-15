@@ -28,5 +28,5 @@ for phase in (['lab','walker'] if a.phase=='all' else [a.phase]):
     if phase=='lab':
         clips=sorted((home/'.voxel-one/recordings').glob('*.mp4'));assert clips,'F10 clip missing'
         clip=clips[-1];assert clip.stat().st_size<6_000_000,'F10 clip exceeds 6 MB'
-        destination=root/'dashboard/evidence/rendering-restored-physics-water.mp4';shutil.copyfile(clip,destination)
+        destination=root/'dashboard/evidence/rendering-restored-physics-thermal.mp4';shutil.copyfile(clip,destination)
         subprocess.run(['java','-Djava.io.tmpdir='+str(root/'target/tmp'),'-cp',cp,'VerifyPhysicsMedia',str(destination),str(root/'dashboard/evidence/rendering-restored-physics-media-check.json')],check=True)

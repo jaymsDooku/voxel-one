@@ -14,7 +14,7 @@ public class PhysicsSmoke {
     static Path out;static volatile String capture;static volatile String captured;static volatile PhysicsLab active;
     static volatile Throwable failure;static volatile int debris,tab,broken;static volatile float vehicleX,waterMass,smoke;
     static volatile float speed, steer;
-    static volatile double flow;
+    static volatile double flow, iceKg, dryK, wetK, dryStrength, wetStrength;
     static volatile boolean gate;
     static volatile boolean loaded, braking, ice, trailerIce, attached;
     static volatile float hitchGap, liftHeight;
@@ -50,17 +50,21 @@ public class PhysicsSmoke {
             require(waterMass>121.59f&&waterMass<121.61f,"Cellular water conserves 121.6 units");
             require(smoke>0,"Fire emits rising smoke");
             shot("physics-fluid-fire.png");
+            require(Math.abs(dryK-wetK)<1,"Matched timber starts equally hot");
             key(window,"F10");
+            key(window,"n");
             Thread.sleep(500);
             key(window,"v");
             waitFor(()->gate && waterMass>123 && flow>0,"Raised channel floods basin");
+            waitFor(()->wetK<500 && dryK>560 && wetStrength>dryStrength,"Flood quenches exposed timber");
+            waitFor(()->iceKg>.999,"Sealed water freezes");
             shot("physics-water-flood.png");
-            Thread.sleep(1600);
+            key(window,"n");
             float flooded=waterMass;
             key(window,"h");
             waitFor(()->waterMass<flooded-2 && flow<0,"Lowered channel drains basin");
+            waitFor(()->iceKg<.001,"Sealed water thaws");
             shot("physics-water-drain.png");
-            Thread.sleep(1600);
             key(window,"v");
             waitFor(()->!gate && flow==0,"Gate stops exchange");
             key(window,"F10");
@@ -104,7 +108,7 @@ public class PhysicsSmoke {
             forceSetup=true;for(int i=0;i<300&&!forceChecked;i++)Thread.sleep(20);require(forceChecked,"Sleeping loads and rotated inertia native checks");shot("physics-force-inertia.png");
             contactSetup=true;for(int i=0;i<300&&!contactChecked;i++)Thread.sleep(20);require(contactChecked,"Floor and diagonal wall sliding preserve remaining time");shot("physics-contact-sliding.png");
             key(window,"r");require(debris==0&&tower==3,"Reset regression preserves anchored content");shot("physics-reset.png");
-            Files.writeString(out.resolve("results.json"),"{\n  \"Playtest\": \"Production PhysicsLab; Linux X11; inherited assigned DISPLAY/XAUTHORITY; Mesa software rendering; isolated synthetic profile\",\n  \"steps\": [\"D removes support: 28 debris voxels fall; independent anchored tower stays intact\",\"D repeated: no change; R restores scene\",\"X/F: explosion and stress fracture detach structures; pause freezes time\",\"2 B: loaded ropes break\",\"3 V/H/V: closed basin holds 121.6 m3, then floods, drains and closes with conserved total; fire emits smoke\",\"4 W G: cloth/soft body/SPH finite; GPU integration matches CPU and pinned particles stay fixed\",\"5 Up/C/T/L/Left/Shift/B/R: drive empty and loaded, tow and lift cargo on ice, steer, brake, overload and reconnect\",\"Synthetic contact fixtures in production world: floor travel 10 blocks/s and wall tangent travel 6 blocks/s for at least one second\",\"R: reset regression restores original cells\",\"F10: flood and drain clip recorded\"],\n  \"expected\": \"All listed assertions pass\",\n  \"observed\": \"All listed assertions passed\",\n  \"gpuCompute\": "+gpu+"\n}\n");
+            Files.writeString(out.resolve("results.json"),"{\n  \"Playtest\": \"Production PhysicsLab; Linux X11; inherited assigned DISPLAY/XAUTHORITY; Mesa software rendering; isolated synthetic profile\",\n  \"steps\": [\"D removes support: 28 debris voxels fall; independent anchored tower stays intact\",\"D repeated: no change; R restores scene\",\"X/F: explosion and stress fracture detach structures; pause freezes time\",\"2 B: loaded ropes break\",\"3 N/V/N/H/V: closed basin holds 121.6 m3, floods and cools timber, drains and closes; dry timber emits smoke, sealed sample freezes and thaws; water and heat accounted\",\"4 W G: cloth/soft body/SPH finite; GPU integration matches CPU and pinned particles stay fixed\",\"5 Up/C/T/L/Left/Shift/B/R: drive empty and loaded, tow and lift cargo on ice, steer, brake, overload and reconnect\",\"Synthetic contact fixtures in production world: floor travel 10 blocks/s and wall tangent travel 6 blocks/s for at least one second\",\"R: reset regression restores original cells\",\"F10: timber cooling and freeze-thaw clip recorded\"],\n  \"expected\": \"All listed assertions pass\",\n  \"observed\": \"All listed assertions passed\",\n  \"gpuCompute\": "+gpu+"\n}\n");
         }catch(Throwable e){failure=e;try{Files.writeString(out.resolve("failure.txt"),e.getClass().getSimpleName()+": "+e.getMessage());}catch(Exception ignored){}}finally{if(active!=null)glfwSetWindowShouldClose(active.window,true);}},"physics-native-input");input.start();
         lab.run(l->{active=l;
             if(wheelSetup&&!wheelChecked){
@@ -233,9 +237,15 @@ public class PhysicsSmoke {
                 waterMass=(float)water.totals().basin();
                 flow=water.toBasin();
                 gate=water.open;
-                float sum=0;
-                for (float f:l.scene.fluid.smoke) sum+=f;
-                smoke=sum;
+                var t=l.scene.thermal;
+                require(Math.abs(t.energy().errorJ())<.001,"Thermal ledger balances");
+                require(Math.abs(t.waterErrorKg())<1e-6,"Water and ice conserved");
+                dryK=t.dry.timber.kelvin();
+                wetK=t.exposed.timber.kelvin();
+                dryStrength=t.dry.strengthFraction();
+                wetStrength=t.exposed.strengthFraction();
+                iceKg=t.sample.iceKg();
+                smoke=(float)t.dry.upper.smokeKg();
             }
             if (l.scene.scene==5) {
                 var route=l.scene.route();
