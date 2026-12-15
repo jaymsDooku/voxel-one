@@ -194,15 +194,68 @@ public final class PlanetAtmosphere implements AutoCloseable {
         scheduleRebuild(camera, worldSun);
         if (job == null || (initialized() && frame % requestedQuality.interval != 0)) return;
 
-        long start=System.nanoTime();int oldFbo=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING),oldRead=glGetInteger(GL_READ_FRAMEBUFFER_BINDING),oldVao=glGetInteger(GL_VERTEX_ARRAY_BINDING);
-        int[] viewport=new int[4];glGetIntegerv(GL_VIEWPORT,viewport);boolean depth=glIsEnabled(GL_DEPTH_TEST),blend=glIsEnabled(GL_BLEND),cull=glIsEnabled(GL_CULL_FACE),scissor=glIsEnabled(GL_SCISSOR_TEST);
-        int[] box=new int[4];glGetIntegerv(GL_SCISSOR_BOX,box);
-        glDisable(GL_DEPTH_TEST);glDisable(GL_BLEND);glDisable(GL_CULL_FACE);glEnable(GL_SCISSOR_TEST);glBindVertexArray(vao);glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+        long start = System.nanoTime();
+        rasterState.capture(true);
         try {
+            beginPass();
             renderRows(camera, worldSun);
-        }catch(RuntimeException failure){if(job!=null){job.discard();job=null;}throw failure;}
-        finally{glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldFbo);glBindFramebuffer(GL_READ_FRAMEBUFFER,oldRead);glViewport(viewport[0],viewport[1],viewport[2],viewport[3]);glBindVertexArray(oldVao);glScissor(box[0],box[1],box[2],box[3]);if(!scissor)glDisable(GL_SCISSOR_TEST);if(depth)glEnable(GL_DEPTH_TEST);if(blend)glEnable(GL_BLEND);if(cull)glEnable(GL_CULL_FACE);glActiveTexture(GL_TEXTURE0);}
-        rebuildCpuMillis=(System.nanoTime()-start)/1e6;
+        } catch (RuntimeException failure) {
+            if (job != null) {
+                job.discard();
+                job = null;
+            }
+            throw failure;
+        } finally {
+            rasterState.restore();
+        }
+        rebuildCpuMillis = (System.nanoTime() - start) / 1e6;
+    }
+
+    private void beginPass() {
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+        if (rasterState.changesBox) glEnable(GL_SCISSOR_TEST);
+        else glDisable(GL_SCISSOR_TEST);
+        glBindVertexArray(vao);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    }
+
+    // Both passes run sequentially on the GL thread. Reuse the query buffers across frames.
+    private final RasterState rasterState = new RasterState();
+
+    private static final class RasterState {
+        private final int[] viewport = new int[4];
+        private final int[] box = new int[4];
+        private int drawFramebuffer, readFramebuffer, vertexArray;
+        private boolean depth, blend, cull, scissor, changesBox;
+
+        void capture(boolean changesBox) {
+            drawFramebuffer = glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING);
+            readFramebuffer = glGetInteger(GL_READ_FRAMEBUFFER_BINDING);
+            vertexArray = glGetInteger(GL_VERTEX_ARRAY_BINDING);
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            depth = glIsEnabled(GL_DEPTH_TEST);
+            blend = glIsEnabled(GL_BLEND);
+            cull = glIsEnabled(GL_CULL_FACE);
+            scissor = glIsEnabled(GL_SCISSOR_TEST);
+            this.changesBox = changesBox;
+            if (changesBox) glGetIntegerv(GL_SCISSOR_BOX, box);
+        }
+
+        void restore() {
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFramebuffer);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer);
+            glBindVertexArray(vertexArray);
+            glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            if (changesBox) glScissor(box[0], box[1], box[2], box[3]);
+            if (scissor) glEnable(GL_SCISSOR_TEST);
+            else glDisable(GL_SCISSOR_TEST);
+            if (depth) glEnable(GL_DEPTH_TEST);
+            if (blend) glEnable(GL_BLEND);
+            if (cull) glEnable(GL_CULL_FACE);
+            glActiveTexture(GL_TEXTURE0);
+        }
     }
 
     private void renderRows(Vector3f camera, Vector3f worldSun) {
@@ -300,20 +353,39 @@ public final class PlanetAtmosphere implements AutoCloseable {
     }
     public void bind(ShaderProgram s){uniforms(s);s.setInt("uPlanetLighting",1);s.setInt("uAtmosphereOrtho",orthographic?1:0);s.setFloat("uOverviewHaze",overviewHaze);s.setVector3("uAtmosphereViewDirection",viewDirection.x,viewDirection.y,viewDirection.z);s.setVector3("uAtmosphereWorldCamera",worldCamera.x,worldCamera.y,worldCamera.z);s.setVector3("uAtmosphereRayOrigin",worldCamera.x,worldCamera.y,worldCamera.z);glActiveTexture(GL_TEXTURE15);glBindTexture(GL_TEXTURE_2D,trans);s.setInt("uTransmittance",15);
         glActiveTexture(GL_TEXTURE14);glBindTexture(GL_TEXTURE_2D,sky);s.setInt("uSkyView",14);glActiveTexture(GL_TEXTURE0);}
+
     public void environment(int cube) {
-        int oldFbo=glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING),oldRead=glGetInteger(GL_READ_FRAMEBUFFER_BINDING),oldVao=glGetInteger(GL_VERTEX_ARRAY_BINDING);int[] vp=new int[4];glGetIntegerv(GL_VIEWPORT,vp);
-        boolean depth=glIsEnabled(GL_DEPTH_TEST),cull=glIsEnabled(GL_CULL_FACE),blend=glIsEnabled(GL_BLEND),scissor=glIsEnabled(GL_SCISSOR_TEST);glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);
-        glBindFramebuffer(GL_FRAMEBUFFER,fbo);glBindVertexArray(vao);environmentPass.bind();bind(environmentPass);
-        glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_CUBE_MAP,cube);
-        // Match local probes and the HDR target; the extra alpha channel is unused.
-        for(int face=0;face<6;face++) {
-            glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X+face,0,GL_RGBA16F,128,128,0,GL_RGBA,GL_FLOAT,(java.nio.ByteBuffer)null);
-            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_CUBE_MAP_POSITIVE_X+face,cube,0);
-            glViewport(0,0,128,128);environmentPass.setInt("uFace",face);glDrawArrays(GL_TRIANGLES,0,3);
+        rasterState.capture(false);
+        try {
+            beginPass();
+            environmentPass.bind();
+            bind(environmentPass);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_CUBE_MAP, cube);
+            drawEnvironmentFaces(cube);
+            glGenerateMipmap(GL_TEXTURE_CUBE_MAP);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+        } finally {
+            rasterState.restore();
         }
-        glGenerateMipmap(GL_TEXTURE_CUBE_MAP);glTexParameteri(GL_TEXTURE_CUBE_MAP,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);glTexParameteri(GL_TEXTURE_CUBE_MAP,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_CUBE_MAP,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_CUBE_MAP,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_CUBE_MAP,GL_TEXTURE_WRAP_R,GL_CLAMP_TO_EDGE);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,oldFbo);glBindFramebuffer(GL_READ_FRAMEBUFFER,oldRead);glBindVertexArray(oldVao);glViewport(vp[0],vp[1],vp[2],vp[3]);if(depth)glEnable(GL_DEPTH_TEST);if(cull)glEnable(GL_CULL_FACE);if(blend)glEnable(GL_BLEND);if(scissor)glEnable(GL_SCISSOR_TEST);
     }
+
+    private void drawEnvironmentFaces(int cube) {
+        int size = 128;
+        glViewport(0, 0, size, size);
+        for (int face = 0; face < 6; face++) {
+            int target = GL_TEXTURE_CUBE_MAP_POSITIVE_X + face;
+            // Match the local probes and HDR target. The extra alpha channel is unused.
+            glTexImage2D(target, 0, GL_RGBA16F, size, size, 0, GL_RGBA, GL_FLOAT, (java.nio.ByteBuffer) null);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, cube, 0);
+            environmentPass.setInt("uFace", face);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
+    }
+
     @Override public void close(){if(job!=null){job.discard();job=null;}multiplePass.close();glDeleteTextures(trans);glDeleteTextures(sky);glDeleteFramebuffers(fbo);glDeleteVertexArrays(vao);transPass.close();skyPass.close();environmentPass.close();}
 }
