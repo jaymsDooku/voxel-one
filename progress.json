@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T18:48:05+00:00",
+  "updatedAt": "2026-12-15T19:44:13+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8539,11 +8539,16 @@
           "kind": "link",
           "label": "Build and test",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49612365862"
+        },
+        {
+          "kind": "link",
+          "label": "Build 5c2f6f2d",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49620416196"
         }
       ],
       "status": "in_progress",
-      "note": "First sustained Sandbox attempt stopped around 22 minutes into steady play. One mobile pickup was unconfirmed at 934 ms. Investigating the delay and inventory state before retesting. This run does not establish capacity.",
-      "updatedAt": "2026-12-15T18:48:05+00:00"
+      "note": "Second Sandbox attempt at 5c2f6f2d reached 39 minutes at all 256 sessions. No rejects or HTTP errors. Scheduled mobile pickup timing includes dispatch lag. Observing long-tail delays and checking restart after steady play.",
+      "updatedAt": "2026-12-15T19:44:13+00:00"
     },
     {
       "id": "perf-09",
