@@ -1,0 +1,44 @@
+paired frames=168
+coverage=0.00 rays=90792 primary=1452672 unitAttenuation=1452672 zeroShape=0 fbm=1452672 lightingSkipped=100.00% fbmSkipped=80.00%
+coverage=0.45 rays=90792 primary=1452672 unitAttenuation=1068984 zeroShape=450663 fbm=2536761 lightingSkipped=73.59% fbmSkipped=65.07%
+coverage=1.00 rays=90792 primary=1452672 unitAttenuation=0 zeroShape=1929330 fbm=5334030 lightingSkipped=0.00% fbmSkipped=26.56%
+PASS exact cloud HDR/depth 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+paired frames=456
+coverage=0.00 rays=449592 primary=7193472 unitAttenuation=7193472 zeroShape=0 fbm=7193472 lightingSkipped=100.00% fbmSkipped=80.00%
+coverage=0.45 rays=449592 primary=7193472 unitAttenuation=5176328 zeroShape=2636306 fbm=12625742 lightingSkipped=71.96% fbmSkipped=64.90%
+coverage=1.00 rays=449592 primary=7193472 unitAttenuation=0 zeroShape=9553830 fbm=26475624 lightingSkipped=0.00% fbmSkipped=26.39%
+PASS exact cloud HDR/depth 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+late=false clouds=false ortho=false open=9494 near=981 distant=8684
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9475 near=981 distant=8703
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+PASS exact HDR/depth, jitter, clouds, ortho, water discard, blending, depth ties, fallback 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+late=false clouds=false ortho=false open=9494 near=981 distant=8684
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9475 near=981 distant=8703
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+PASS exact HDR/depth, jitter, clouds, ortho, water discard, blending, depth ties, fallback 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+paired frames=168
+coverage=0.00 rays=90792 primary=1452672 unitAttenuation=1452672 zeroShape=0 fbm=1452672 lightingSkipped=100.00% fbmSkipped=80.00%
+coverage=0.45 rays=90792 primary=1452672 unitAttenuation=1068984 zeroShape=450663 fbm=2536761 lightingSkipped=73.59% fbmSkipped=65.07%
+coverage=1.00 rays=90792 primary=1452672 unitAttenuation=0 zeroShape=1929330 fbm=5334030 lightingSkipped=0.00% fbmSkipped=26.56%
+PASS exact cloud HDR/depth 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+paired frames=456
+coverage=0.00 rays=449592 primary=7193472 unitAttenuation=7193472 zeroShape=0 fbm=7193472 lightingSkipped=100.00% fbmSkipped=80.00%
+coverage=0.45 rays=449592 primary=7193472 unitAttenuation=5176328 zeroShape=2636306 fbm=12625742 lightingSkipped=71.96% fbmSkipped=64.90%
+coverage=1.00 rays=449592 primary=7193472 unitAttenuation=0 zeroShape=9553830 fbm=26475624 lightingSkipped=0.00% fbmSkipped=26.39%
+PASS exact cloud HDR/depth 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+late=false clouds=false ortho=false open=9494 near=981 distant=8684
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9475 near=981 distant=8703
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+PASS exact HDR/depth, jitter, clouds, ortho, water discard, blending, depth ties, fallback 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+late=false clouds=false ortho=false open=9494 near=981 distant=8684
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9475 near=981 distant=8703
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+PASS exact HDR/depth, jitter, clouds, ortho, water discard, blending, depth ties, fallback 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
