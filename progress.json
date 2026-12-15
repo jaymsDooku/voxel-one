@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T12:26:32+00:00",
+  "updatedAt": "2026-12-15T12:38:22+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7449,11 +7449,16 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/228"
+        },
+        {
+          "kind": "link",
+          "label": "Pull request",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/337"
         }
       ],
       "status": "in_progress",
-      "note": "Planning visibility boundaries, ordered initial state, removals and interaction coverage, with a shadow comparison and 100 crossings.",
-      "updatedAt": "2026-12-15T12:26:32+00:00"
+      "note": "Independent review of #337 reproduced a healthy reader disconnect when entering 2,000 dropped items. Returning to the developer for bounded item delivery and a dense entry/exit regression. Existing 60 tests, three shadow traces and 100 crossing cycles passed.",
+      "updatedAt": "2026-12-15T12:38:22+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
