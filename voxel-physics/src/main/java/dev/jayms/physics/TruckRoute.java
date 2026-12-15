@@ -12,6 +12,7 @@ public final class TruckRoute {
     public final TruckController truck;
     public final TrailerRig rig;
     public boolean braking;
+    RegionalWeather.Frame weather;
     private final List<RigidBody> roads = new ArrayList<>();
 
     public TruckRoute(boolean loaded) { this(loaded,false); }
@@ -59,10 +60,16 @@ public final class TruckRoute {
     public boolean offRoad() { return truck.body.position.y < -4; }
 
     public void step(float dt, float throttle, float steer, float brake, PhysicsDiagnostics d, long tick) {
+        step(dt,throttle,steer,brake,d,tick,null);
+    }
+
+    public void step(float dt,float throttle,float steer,float brake,PhysicsDiagnostics d,long tick,
+                     RegionalWeather.Frame weather) {
+        this.weather=weather;
         if (offRoad()) return;
         braking = brake > 0;
-        truck.apply(physics,dt,throttle,steer,brake);
-        if (rig!=null) rig.apply(physics,dt);
+        truck.apply(physics,dt,throttle,steer,brake,weather);
+        if (rig!=null) rig.apply(physics,dt,weather);
         physics.step(dt,d,tick);
         if (rig!=null) rig.record();
     }

@@ -14,7 +14,14 @@ public final class PhysicsScene implements AutoCloseable {
     public final WaterCoupler water;
     public final FloodThermal thermal;
     public boolean highChannel = true;
-    public final Deformable cloth=Deformable.cloth(8,6,.5f,new Vector3f(2,6,4),.0001f);
+    public final WindRig windRig=new WindRig();
+    public final Deformable cloth=windRig.cloth;
+    private final RegionalWeather weather=new RegionalWeather(RegionalWeather.LAB_SEED);
+    public RegionalWeather.Frame front;
+
+    public void toggleWeather() {
+        front=front==null || front.tick==RegionalWeather.TICKS ? weather.frame(0) : null;
+    }
     public final Deformable soft=Deformable.softBody(new Vector3f(8,5,4),1.4f,.0002f);
     public final ParticleFluid particles=new ParticleFluid();
     public final CharacterController character=new CharacterController(new Vector3f(3,1.01f,10));
@@ -112,8 +119,10 @@ public final class PhysicsScene implements AutoCloseable {
             storm.step(dt,diagnostics,tick);
             return;
         }
+        if ((scene==4 || scene==5) && front!=null && front.tick<RegionalWeather.TICKS)
+            front=weather.frame(front.tick+1);
         if (scene == 5) {
-            route().step(dt,drive,steer,brake,diagnostics,tick);
+            route().step(dt,drive,steer,brake,diagnostics,tick,front);
             return;
         }
         platform.velocity.set(0,(float)Math.cos(time)*.8f,0);
@@ -135,9 +144,13 @@ public final class PhysicsScene implements AutoCloseable {
             thermal.step(dt);
             boat.force.fma(-2400,boat.velocity);
         }
-        physics.step(dt, diagnostics, tick);character.step(physics,dt,walking,jump);
+        physics.step(dt, diagnostics, tick);character.step(physics,dt,walking,jump,scene==4 ? front : null);
         if(scene==3) {FluidGrid.erode(erosionHeight,erosionWater,sediment,12,dt,.6f);}
-        if(scene==4) {cloth.step(dt,new Vector3f(physics.wind).add(0,-9.81f,0),8,1,xpbd);soft.step(dt,new Vector3f(0,-9.81f,0),8,1,xpbd);particles.step(dt,new Vector3f(0,-9.81f,0),1);}
+        if (scene==4) {
+            windRig.step(dt,xpbd,front,physics.wind);
+            soft.step(dt,new Vector3f(0,-9.81f,0),8,1,xpbd);
+            particles.step(dt,new Vector3f(0,-9.81f,0),1);
+        }
     }
     @Override public void close() throws Exception {
         try { if (storm!=null) storm.close(); }

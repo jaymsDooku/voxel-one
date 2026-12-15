@@ -19,9 +19,14 @@ public final class CharacterController {
     }
 
     public void step(PhysicsWorld world,float dt,Vector3f desired,boolean jump) {
+        step(world,dt,desired,jump,null);
+    }
+
+    public void step(PhysicsWorld world,float dt,Vector3f desired,boolean jump,RegionalWeather.Frame weather) {
         if(dt<=0||dt>.1f||!Float.isFinite(dt)||!desired.isFinite())throw new IllegalArgumentException("Invalid character step");
         if(platform!=null&&world.bodies.contains(platform))move(world,new Vector3f(platform.position).sub(platformPosition),false,platform);
-        float response=1-(float)Math.exp(-20*dt);velocity.x+=(desired.x-velocity.x)*response;velocity.z+=(desired.z-velocity.z)*response;
+        float grip=weather!=null && grounded && !jump ? weather.surface(position.x,position.z).traction() : 1;
+        float response=1-(float)Math.exp(-20*dt*grip);velocity.x+=(desired.x-velocity.x)*response;velocity.z+=(desired.z-velocity.z)*response;
         if(jump&&grounded){velocity.y=8;grounded=false;platform=null;}
         velocity.y+=world.gravity.y*dt;
         move(world,new Vector3f(velocity.x*dt,0,velocity.z*dt),grounded);
