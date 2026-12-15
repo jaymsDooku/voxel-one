@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import dev.jayms.net.ServerMetrics.*;
 import java.io.*;
 import java.util.*;
+import java.util.concurrent.*;
 import org.junit.jupiter.api.Test;
 
 class OutboxTest {
@@ -31,6 +32,32 @@ class OutboxTest {
         assertTrue(box.expired(MAX_AGE));
         box.complete();
         assertFalse(box.expired(MAX_AGE));
+    }
+
+    @Test void waitingWriterWakesOnBothBatchThresholds() throws Exception {
+        // Synthetic enqueue times hold the delay timer open so a missing signal cannot pass.
+        for (boolean byCount : List.of(false, true)) {
+            long future = System.nanoTime() + TimeUnit.MINUTES.toNanos(1);
+            assertTrue(box.offer(move(1), future));
+            var first = new FutureTask<>(box::take);
+            Thread writer = new Thread(first);
+            writer.setDaemon(true);
+            writer.start();
+            try {
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+                while (writer.getState() != Thread.State.TIMED_WAITING) {
+                    assertTrue(System.nanoTime() < deadline);
+                    Thread.sleep(1);
+                }
+                if (byCount) {
+                    for (int id = 2; id <= BATCH_COUNT; id++) assertTrue(box.offer(move(id), future));
+                } else assertTrue(box.offer(new Frame(BLOCK, 0, false, new byte[BATCH_BYTES - 4]), future));
+                assertEquals(byCount ? BATCH_COUNT : 2, first.get(3, TimeUnit.SECONDS).size());
+                box.complete();
+            } finally {
+                writer.interrupt();
+            }
+        }
     }
 
     @Test void dependenciesAndFairness() {

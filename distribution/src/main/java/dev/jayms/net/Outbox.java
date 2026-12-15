@@ -46,6 +46,8 @@ final class Outbox {
     // false means the caller owns cancellation. In-flight work stays charged until flush.
     synchronized boolean offer(Frame frame, long now) {
         if (stopped) return true;
+        int before = queued();
+        int waitingBytes = bytes - inFlightBytes;
         var prior = poses.get(frame.entity);
         if (prior != null) {
             bytes -= prior.frame.bytes.length;
@@ -69,7 +71,11 @@ final class Outbox {
             events.add(new Pending(frame, now, ++offered));
             if (frame.family == Family.MODEL_DEFINE) modelFence = offered;
         }
-        notifyAll();
+        // The sole writer already has a timed wait for the oldest frame. Replacing a pose
+        // keeps that deadline. Only wake it for new work or an early flush threshold.
+        if (before == 0 || frame.family == Family.READY
+                || before < BATCH_COUNT && queued() >= BATCH_COUNT
+                || waitingBytes < BATCH_BYTES && bytes - inFlightBytes >= BATCH_BYTES) notifyAll();
         return true;
     }
 
