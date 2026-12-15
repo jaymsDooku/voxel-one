@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T00:22:35+00:00",
+  "updatedAt": "2026-12-15T00:31:39+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5684,10 +5684,31 @@
       "id": "voxel-renderer-lod",
       "title": "Renderer capacity and distant terrain",
       "description": "Preparing the renderer capacity overlay and LOD diagnostics before terrain refinements.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Renderer capacity panel",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/164"
+        },
+        {
+          "kind": "link",
+          "label": "Budgeted cache",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/165"
+        },
+        {
+          "kind": "video",
+          "label": "render capacity f3.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-capacity-f3.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "render capacity lod.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-capacity-lod.png"
+        }
+      ],
       "status": "in_progress",
-      "note": "Preparing the renderer capacity overlay and LOD diagnostics before terrain refinements.",
-      "updatedAt": "2026-12-15T00:22:35+00:00"
+      "note": "F3 panel and cache changes independently reviewed. 17 debug and 24 cache tests passed locally. Sandbox GL smoke at 960\u00d7540 on Linux software OpenGL, with the F10 recorder and F6 overview. Retrying unrelated multiplayer CI failure before merge.",
+      "updatedAt": "2026-12-15T00:31:39+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
