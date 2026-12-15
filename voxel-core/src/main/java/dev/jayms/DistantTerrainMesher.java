@@ -26,7 +26,6 @@ public final class DistantTerrainMesher {
             structures.index(edit);
             Position p = new Position(edit.x(),edit.y(),edit.z());
             if (edit.depth() != 0) {
-                if (!Terrain.detailedVersion(terrain.version)) continue;
                 var group = pieces.computeIfAbsent(p,k -> new ArrayList<>());
                 if (group.isEmpty() && edits.containsKey(p)) group.add(edits.get(p));
                 group.add(edit);
