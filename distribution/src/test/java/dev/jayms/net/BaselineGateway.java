@@ -29,10 +29,14 @@ final class BaselineGateway implements AutoCloseable {
     }
 
     BaselineGateway(Baseline b, int port) throws Exception {
+        this(b, port, "benchphone", "synthetic-only-phone");
+    }
+
+    BaselineGateway(Baseline b, int port, String username, String password) throws Exception {
         base = "http://127.0.0.1:" + port + "/mobile/v1/";
         long start = nanoTime();
-        var login = post("login", Map.of("game","sandbox", "username","benchphone",
-                "password","synthetic-only-phone", "register",true));
+        var login = post("login", Map.of("game","sandbox", "username",username,
+                "password",password, "register",true));
         b.joins.add(nanoTime() - start);
         var key = Pattern.compile("\"token\":\"([A-Za-z0-9_-]+)\"").matcher(login);
         if (!key.find()) throw new IOException("Missing session");
@@ -42,13 +46,17 @@ final class BaselineGateway implements AutoCloseable {
     }
 
     void run(Baseline b) throws Exception {
+        run(b, 0);
+    }
+
+    void run(Baseline b, int player) throws Exception {
         List<Long> states = new ArrayList<>();
         long start = nanoTime();
         int scheduled = Baseline.SECONDS * 4;
         for (int tick = 0; tick < scheduled; tick++) {
             long due = start + tick * 250_000_000L;
             while (nanoTime() < due) Thread.sleep(1);
-            var cell = Baseline.cell(0, tick / 4);
+            var cell = Baseline.cell(player, tick / 4);
             long move = nanoTime();
             b.lag.add(move - due);
             post("move", Map.of("sequence",tick, "x",cell.x()+.5, "y",cell.y()+.01,

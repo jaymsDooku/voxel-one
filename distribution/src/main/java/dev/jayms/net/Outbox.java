@@ -3,6 +3,8 @@ package dev.jayms.net;
 import dev.jayms.net.ServerMetrics.Family;
 import dev.jayms.net.ServerMetrics.Write;
 import java.util.*;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /** One producer monitor per peer. Only the writer takes a batch. No network I/O under this lock. */
@@ -16,7 +18,18 @@ final class Outbox {
     record Pending(Frame frame, long queuedAt, long fence) {}
 
     private final ServerMetrics metrics;
-    Outbox(ServerMetrics metrics) { this.metrics = metrics; }
+    private final ScheduledExecutorService timers;
+    private boolean idle, wakeScheduled;
+
+    Outbox(ServerMetrics metrics, ScheduledExecutorService timers) {
+        this.metrics = metrics;
+        this.timers = timers;
+    }
+
+    private synchronized void wake() {
+        wakeScheduled = false;
+        notifyAll();
+    }
 
     private final Deque<Pending> events = new ArrayDeque<>();
     private final Map<Integer, Pending> poses = new LinkedHashMap<>();
@@ -46,6 +59,8 @@ final class Outbox {
     // false means the caller owns cancellation. In-flight work stays charged until flush.
     synchronized boolean offer(Frame frame, long now) {
         if (stopped) return true;
+        int before = queued();
+        int waitingBytes = bytes - inFlightBytes;
         var prior = poses.get(frame.entity);
         if (prior != null) {
             bytes -= prior.frame.bytes.length;
@@ -69,8 +84,32 @@ final class Outbox {
             events.add(new Pending(frame, now, ++offered));
             if (frame.family == Family.MODEL_DEFINE) modelFence = offered;
         }
-        notifyAll();
+        if (frame.family == Family.READY || before < BATCH_COUNT && queued() >= BATCH_COUNT
+                || waitingBytes < BATCH_BYTES && bytes - inFlightBytes >= BATCH_BYTES) {
+            notifyAll();
+        } else if (before == 0 && idle) {
+            if (frame.replaceable) scheduleWake(now);
+            else notifyAll();
+        }
         return true;
+    }
+
+    // Avoid waking every idle writer just to begin the 1 ms batching wait.
+    // One pending signal per peer. An early signal always rechecks the oldest
+    // deadline in take(), even if the first batch already flushed.
+    private void scheduleWake(long queuedAt) {
+        if (wakeScheduled) return;
+        long remaining = DELAY - (System.nanoTime() - queuedAt);
+        if (remaining <= 0) {
+            notifyAll();
+            return;
+        }
+        try {
+            timers.schedule(this::wake, remaining, TimeUnit.NANOSECONDS);
+            wakeScheduled = true;
+        } catch (RejectedExecutionException closing) {
+            notifyAll();
+        }
     }
 
     synchronized long delay(long now) {
@@ -86,7 +125,12 @@ final class Outbox {
             long now = System.nanoTime();
             long delay = delay(now);
             if (delay == 0) return drain(now);
-            TimeUnit.NANOSECONDS.timedWait(this, delay);
+            idle = delay == Long.MAX_VALUE;
+            try {
+                TimeUnit.NANOSECONDS.timedWait(this, delay);
+            } finally {
+                idle = false;
+            }
         }
         return List.of();
     }
