@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T23:41:12+00:00",
+  "updatedAt": "2026-12-15T23:42:49+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8889,11 +8889,26 @@
           "kind": "image",
           "label": "vista valley 18836e2f.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-valley-18836e2f.png"
+        },
+        {
+          "kind": "link",
+          "label": "Reviewed PR #407",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/407"
+        },
+        {
+          "kind": "image",
+          "label": "vista winter 3f140850.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-winter-3f140850.png"
+        },
+        {
+          "kind": "image",
+          "label": "vista winter 4e829588.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-winter-4e829588.png"
         }
       ],
       "status": "in_progress",
-      "note": "Forest silhouettes merged after 53 independent tests and CI. Matched V6 seed 748291 Linux llvmpipe valley views at 960x600, before the roadmap and after the forest change. The 128 MiB cache stayed within budget. Alpine skyline work underway.",
-      "updatedAt": "2026-12-15T23:18:55+00:00"
+      "note": "Alpine ridge refinement merged. The independent reviewer ran 74 tests with the concurrent scheduling refactor. Year-8 winter V6 views from the same camera on Linux llvmpipe. Step 32 skyline error along Z fell from 10.40 to 7.69 blocks. Cache pressure deferred 24 extra tiles. Material continuity is next.",
+      "updatedAt": "2026-12-15T23:42:49+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
