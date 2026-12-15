@@ -6,13 +6,13 @@ How can we make a climb from the valley floor to a summit feel alpine? Start wit
 
 ## Roadmap
 
-Lessons 01 and 02 are available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
+Lessons 01 through 03 are available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
 
 | Lesson | Learn | Experiment and compare |
 | --- | --- | --- |
 | 01 | Seeds, noise and elevation | Compare V3 terrain at the same coordinates under two seeds. |
 | 02 | [Ridged noise and fractals](02-ridged-noise.md) | Layer ridges at several scales and compare peak silhouettes with V3. |
-| 03 | Domain warping | Bend sampling coordinates and compare range shapes from above. |
+| 03 | [Domain warping](03-domain-warping.md) | Bend sampling coordinates and compare range shapes from above. |
 | 04 | Slope and curvature | Distinguish cliffs, scree, crests and hollows on one mountainside. |
 | 05 | Climate simulation | Compare elevation and temperature rules for alpine zones and snowlines. |
 | 06 | Erosion and drainage | Follow runoff through valleys, streams and waterfalls. |
@@ -52,3 +52,17 @@ echo "$out/ridge-lab.html"
 ```
 
 Open the printed file. The sampler reads V3's private noise method by reflection on the classpath so the exercise requires no engine changes. If its signature changes, review the sampler. At the default settings the browser compares every calculated height to the Java reference. Try both seeds, then select **Zero layers** to verify zero changed columns.
+
+## Build the warp lab
+
+For [Lesson 03](03-domain-warping.md), run these commands from the repository root with JDK 17+ and Bash.
+
+```bash
+cd docs/alpine
+out=$(mktemp -d)
+javac -d "$out" ../../voxel-core/src/main/java/dev/jayms/net/{Blocks,LongLruCache,Geography,Terrain}.java WarpLab.java
+java -cp "$out" WarpLab "$out/warp.html"
+echo "$out/warp.html"
+```
+
+Open the printed HTML file. The Java sampler reads V3 noise by reflection and stores the exact grid corners for two seeds. The browser interpolates between them. It compares checksums of the original and default warped maps with Java after rounding each sample to 0.001 blocks. Choose **Zero warp** to check that every value is unchanged. Select a map with Tab and use the arrow keys to inspect points.
