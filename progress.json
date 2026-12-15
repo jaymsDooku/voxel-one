@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T23:21:53+00:00",
+  "updatedAt": "2026-12-15T23:41:12+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8779,11 +8779,86 @@
           "kind": "report",
           "label": "ft14final check33 Parity.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14final-check33-Parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 final cumulative summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-final-cumulative-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 final cumulative all.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-final-cumulative-all.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 long summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-long-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 long all.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-long-all.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft14 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft14-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "Final #397 removes both experimental paths. GL 4.5 and 3.3 comparisons match every finite value and repair invalid RGB at one pixel on each path. 68 tests passed. Measuring the final default against the starting build.",
-      "updatedAt": "2026-12-15T23:21:53+00:00"
+      "note": "FT-014 repaired invalid lighting on both GL paths. No reliable frame-time gain. Across six 1080p pairs median p95 rose 0.3%. Short 360p runs rose 10.3% and longer 360p runs fell 1.8%. Both experimental shortcuts were removed.",
+      "updatedAt": "2026-12-15T23:41:12+00:00"
     },
     {
       "id": "distant-detail-vista",
