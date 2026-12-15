@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:44:56+00:00",
+  "updatedAt": "2026-12-15T02:46:25+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6074,11 +6074,16 @@
           "kind": "link",
           "label": "Story 190",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/190"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/276"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #272 merged.",
-      "updatedAt": "2026-12-15T02:27:34+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #276 merged at 7d06f35. 424 tests passed. Verified momentum and spin in both contact orders.",
+      "updatedAt": "2026-12-15T02:46:25+00:00"
     },
     {
       "id": "net-04",
