@@ -1,0 +1,34 @@
+# NET-13 mixed clients
+
+This is an isolated, opt-in staging workload. Production defaults stay at 32. A pilot is a diagnostic run only.
+
+## Wire and phone contract
+
+Use `--session-limit mixed128 --subscriptions filter` or `--session-limit mixed256 --subscriptions filter` on the server, and the same named session limit on the loopback gateway. Both games use extended rosters, directed detail, full-height chunk columns and versioned City overviews/local scenes. Mixed senders omit replaceable self echoes, which the receiver ignores, and spread changed near poses over four stripes every 25 ms, retaining 5 Hz distant slots. Readers in the same JVM reuse up to two validated, byte-identical City registries while still inflating each wire delta and applying their own local scene. The version IDs are 0x425204 and 0x425205 respectively. The capability word must be 15 followed by the exact player limit. Legacy numeric limits and protocol layouts retain their meanings. Do not combine mixed profiles with standalone stream flags. The gateway requires matching mixed profiles for streaming worlds because older chunk streams have no coverage acknowledgements.
+
+Coverage is marked on the ordered stream after queued pages, invalidated during a window change or backlog, and withheld during a client repair. A mixed phone waits up to two seconds for coverage. Beyond that it gets a conflict instead of unedited generator terrain. A 33 × 33 view is inside the radius-four subscription for camera offsets up to 48 blocks on each axis. Only mixed sessions advertise that planning camera bound. The iOS client clamps the camera, leaving player pose and entered plan coordinates independent. Phone height support remains −32 to 95.
+
+A client opts in with `terrainCache: true` on login, state and action. Keep the returned opaque `terrainRevision` and validated cells in memory. Only send that revision with a matching baseline. `terrainOmitted: true` requires the same revision, game, seed and bounds with no pose reset. Reassemble before validating or replacing the world. Missing, changed and stale revisions get a full response. Inventory, pose, actors, notices, drops, health and City state always refresh. The default schema-1 reply includes cells. Discard the cache on login, logout or failed reassembly. Never automatically retry an uncertain action. An edit response includes the actual server decision in `editAccepted`.
+
+Each bearer retains one encoded terrain array (≤2,000,000 bytes, at most 512 MB across 256 bearers). Edits including fractional changes and chunk resets evict intersecting entries. A recapture visits at most 49,005 cells, with six recaptures per one-second window per bearer. Responses have an 8,000,000-byte UTF-8 ceiling including escapes and the login envelope. Oversize responses fail intact. A failed login response revokes the session. The HTTP executor has 16 workers and 128 waiting tasks, with six read/login leases and four separate action leases through response close. The backend retains its 15-second read timeout. Pose dispatch runs independently every 250 ms, coalescing unchanged poses for a one-second keepalive. Production still requires a TLS reverse proxy with HTTP size, rate and stalled-reader timeouts. The gateway itself is loopback only.
+
+## Reproduce
+
+Use a clean checkout on Linux with cgroup v2, a four-core CPU quota, 16 GiB memory, file limit 16384, room for 1,500 threads, JDK 21 (Java target 17), Python 3 and Maven. Set MVN if Maven is outside PATH. Use new output names outside the checkout. Each full invocation performs its own clean build. For a short pilot, run the build below first.
+
+```sh
+mvn -pl distribution -am -Dtest='Mixed*Test,MobileGatewayTest,CityStreamTest,ChunkStreamTest,*Detail*Test,*Sustained*Test,AdmissionTest,*ProtocolCompatibilityTest,OutboxTest,SubscriptionTest' -Dsurefire.failIfNoSpecifiedTests=false clean test
+python3 deploy/mixed/run.py pilot /tmp/mixed-pilot.jsonl city 256
+python3 deploy/mixed/run.py full /tmp/mixed-sandbox.jsonl sandbox 256
+python3 deploy/mixed/run.py full /tmp/mixed-city128.jsonl city 128
+python3 deploy/mixed/run.py full /tmp/mixed-city256.jsonl city 256
+python3 deploy/mixed/verify.py /tmp/mixed-sandbox.jsonl /tmp/mixed-city128.jsonl /tmp/mixed-city256.jsonl
+```
+
+Run sequentially. Each trial uses fresh temporary worlds and synthetic accounts, seed 42 and three JVMs capped at 3 GiB each. The single generator includes the opaque TLS relay. It adds 25 ms each way between the game server and each desktop or gateway game client. HTTP uses real loopback sockets without further delay. Loopback source groups and waves of four admissions keep normal authentication, hashing and throttling in force. A ten-second desktop dispatch preflight follows admission. Early idle HTTP sockets reopen without another login after admission.
+
+The workload has 102 desktop and 26 phone sessions at 128, or 204 and 52 at 256 (20.3125% phones). Groups of 16 are separated by 96 blocks, each with a 37 × 33 floor. Each phone sees at least 1,089 cells. Desktop agents send at 20 Hz in four cohorts. Phones send at 10 Hz and request state every 1.5 s. One desktop and one mobile editor per 64 alternate breaking and placing a block each second, including pickup and inventory validation. Other groups have unchanged terrain. City adds one confirmed road extension per phase and a history query every five seconds alongside overview and local scene updates. The simulation retains its 100 ms fixed delay. A pose sample uses a nearby desktop's sequence in the interpolated yaw and the corresponding original send time.
+
+The pilot uses 30 seconds each for warm-up and measurement. A full trial uses 600 and 7,200 seconds. Minute samples are cumulative except interval peak queue age. Times are rounded up to integer ms for percentiles. The service CPU budget covers server and gateway combined. Generator CPU and relay lag are reported separately on the same constrained host. Application bytes exclude TLS headers and IP overhead. The heap samples reflect the last GC for each pool. Inspect their trends and age peaks before interpreting a pass. A three-second stalled desktop reader follows measurement. The phone breaks a block, collects the item, logs out, proves bearer revocation and returns to the site. Its 36 slots, drops and cell must match the authority and the cell and drops of a nearby observer. The run drains all writers and sessions, checkpoints, starts fresh processes on the saved world and repeats the checks.
+
+The verifier rejects partial runs, pilots and dirty full runs. Check each scenario separately and repeat for independent replicates. This headless workload does not measure rendered FPS, real-device decode cost, public HTTPS latency, physical NIC headroom, impaired WAN links, crowded plazas or live rollout readiness.

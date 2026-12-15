@@ -30,6 +30,9 @@ def verify(path):
     run = take("run")
     require(run["mode"] == "full" and source["dirty"] is False, "pilots and dirty trees cannot certify")
     require(re.fullmatch("[0-9a-f]{40}", source["revision"]), "source revision")
+    hardware = source["hardware"]
+    require(hardware["network"] == "loopback" and hardware["heapPerJvm"] == "3g", "host")
+    require(hardware["cpuQuota"] == "400000 100000" and hardware["memory"] == "17179869184", "trial resource budget")
     n, phones, game = run["n"], run["mobile"], run["game"]
     require((game, n) in {("sandbox", 256), ("city", 128), ("city", 256)}, "scenario")
     require(phones*128 == 26*n and run["seed"] == 42 and run["fixture"] == 1222*n//16, "dataset")
@@ -64,7 +67,7 @@ def verify(path):
         require("CITY_STATE" not in end["sentBytes"], "legacy broadcast")
         if game == "city":
             require(end["history"] == seconds//5 and end["roads"] == 1, "city work")
-            require(end["historyId"] == end["history"]+(1000 if phase=="steady" else 0), "history sequence")
+            require(end["newRoadCells"] > 0 and end["historyReplyId"] == end["historyId"] == end["history"]+(1000 if phase=="steady" else 0), "history sequence")
             require(end["sentBytes"]["CITY_RESULT"] > 0 and end["sentBytes"]["HISTORY_REPLY"] > 0, "city replies")
         edits = distribution(end, "desktopEditMs", n//64*seconds)
         mobile = distribution(end, "mobileEditMs", n//64*seconds)
@@ -84,7 +87,7 @@ def verify(path):
         check = take(phase)
         require(check["observer"] is True and check["slots"] == 36, phase)
         if phase == "rejoin":
-            require(check["oldTokenStatus"] == 401 and check["stalledSeconds"] == 3, "fault")
+            require(check["blocked"] is True and check["oldTokenStatus"] == 401 and check["stalledSeconds"] == 3, "fault")
         drain = take("drain")
         require(drain["server"] == {"sessions":0,"writers":0} and drain["gateway"]["http"]["sessions"] == 0, "leaks")
     require(take("complete") == {"game":game,"n":n} and next(rows,None) is None, "completion")

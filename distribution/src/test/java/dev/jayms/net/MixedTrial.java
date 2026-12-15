@@ -137,6 +137,17 @@ public final class MixedTrial {
             for(var f:tasks)f.get();
         }
         waitFor(n);
+        // Spread first movement and JIT compilation before the timed workload.
+        long start=nanoTime();
+        for(int tick=0;tick<200;tick++){
+            for(int stripe=0;stripe<4;stripe++){
+                until(start+tick*50_000_000L+stripe*12_500_000L);
+                for(int i:desks)if(i%4==stripe){
+                    poll(i);
+                    desktop[i].move(pose(i,desktop[i].id,0));
+                }
+            }
+        }
         // Early HTTP connections can age out while later admission waves hash.
         for(int i:mobiles)phones[i].open(port);
         log("admit",Map.of("desktopMs",loginD.report(),"mobileMs",loginM.report()));
@@ -172,7 +183,7 @@ public final class MixedTrial {
                     p.edit(type);
                     if(type==0){
                         while(p.count()!=1){
-                            check(nanoTime()-before<900_000_000L,"pickup timeout");
+                            check(nanoTime()-before<900_000_000L,"pickup timeout "+i+" durationMs="+(nanoTime()-before)/1e6);
                             Thread.sleep(20);
                             p.state();
                         }
@@ -226,7 +237,7 @@ public final class MixedTrial {
                 initialRoads=c.city.roads().size();
                 int z=24,x=warm?44:60;
                 check(c.cityCommand(new CityCommand(CityCommand.ROAD,1,
-                        List.of(new Polygon.Point(x,z),new Polygon.Point(x+16,z))),reply->{roads++;System.err.println("Synthetic road result: "+reply);}),"road");
+                        List.of(new Polygon.Point(x,z),new Polygon.Point(x+16,z))),reply->{check(reply.contains(" built:"),"paving rejected");roads++;}),"road");
             }
             if(tick%100==40){
                 if(history>0)check(c.historyReply!=null && c.historyReply.request()==request,"history receipt");
@@ -295,6 +306,10 @@ public final class MixedTrial {
             data.put("minCells",mobiles.stream().mapToInt(i->phones[i].minCells).min().orElseThrow());
             data.put("minBaselineBytes",mobiles.stream().mapToInt(i->phones[i].minBaseline).min().orElseThrow());
             data.put("roads",roads);
+            if(city){
+                data.put("newRoadCells",desktop[15].city.roads().size()-initialRoads);
+                data.put("historyReplyId",desktop[15].historyReply.request());
+            }
             log(phase,data);
         }
     }
@@ -335,6 +350,7 @@ public final class MixedTrial {
                         long end=nanoTime()+3_000_000_000L;
                         while(nanoTime()<end){keep=0;drain(n);Thread.sleep(50);}
                         waitFor(n);
+                        check(relay.sawStall,"reader never blocked");
                         desktop[63].close();desktop[63]=null;
                         waitFor(n-1);
                         phones[0].edit(0);
@@ -344,7 +360,7 @@ public final class MixedTrial {
                         waitFor(n-2);
                         join(0,false);
                         verify();
-                        log("rejoin",Map.of("oldTokenStatus",401,"stalledSeconds",3,"observer",true,"slots",36));
+                        log("rejoin",Map.of("oldTokenStatus",401,"stalledSeconds",3,"blocked",relay.sawStall,"observer",true,"slots",36));
                     }else{
                         join(15,false);
                         join(0,false);

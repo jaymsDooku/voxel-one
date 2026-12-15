@@ -307,8 +307,8 @@ public final class MultiplayerServer implements AutoCloseable {
         // Leave a command-processing window after slow city ticks. Fixed-rate catch-up can
         // monopolize this server monitor; simulation time already uses actual elapsed time.
         if (profile.mixed())
-            // Keep 20 Hz per receiver while spreading TLS writer wake-ups over the frame.
-            saves.scheduleAtFixedRate(this::sendDetail, 12500, 12500, TimeUnit.MICROSECONDS);
+            // Drain only changed near poses twice per 50 ms input frame. Far slots still run once.
+            saves.scheduleAtFixedRate(this::sendDetail, 6250, 6250, TimeUnit.MICROSECONDS);
         else if (profile.detail())
             saves.scheduleAtFixedRate(this::sendDetail, 50, 50, TimeUnit.MILLISECONDS);
         saves.scheduleWithFixedDelay(this::tickItems, 100, 100, TimeUnit.MILLISECONDS);
@@ -990,8 +990,8 @@ public final class MultiplayerServer implements AutoCloseable {
     private synchronized void sendDetail() {
         if (stripe == 0) detailTick++;
         for (var receiver : peers.values())
-            if (!profile.mixed() || (receiver.pose.id() & 3) == stripe) refresh(receiver, true);
-        if (profile.mixed()) stripe = (stripe+1) & 3;
+            if (!profile.mixed() || (receiver.pose.id() & 3) == (stripe & 3)) refresh(receiver, true);
+        if (profile.mixed()) stripe = (stripe+1) & 7;
     }
 
     // A shared immutable frame doubles as a generation token. Keep the last one
@@ -1017,7 +1017,7 @@ public final class MultiplayerServer implements AutoCloseable {
             if (!sent.containsKey(id)) {
                 receiver.enqueue(joinFrame(actor));
                 sent.put(id, actor.latest);
-            } else if (tick && actor.latest != sent.get(id) && DetailBudget.due(far, id, detailTick)) {
+            } else if (tick && actor.latest != sent.get(id) && (!far || stripe < 4) && DetailBudget.due(far, id, detailTick)) {
                 receiver.enqueue(far ? actor.distant : actor.latest);
                 sent.put(id, actor.latest);
             }
@@ -1035,7 +1035,8 @@ public final class MultiplayerServer implements AutoCloseable {
         var next = plan(peer, old);
         subscriptions.install(id, next);
         if (legacyMove) global += peers.size()-1;
-        if (filtering && legacyMove) peer.enqueue(move);
+        // Mixed readers discard replaceable self poses. Preserve corrections and all legacy echoes.
+        if (filtering && legacyMove && (!profile.mixed() || !replaceable)) peer.enqueue(move);
         if (profile.detail()) {
             peer.latest = move;
             peer.distant = new Frame(move.family(), id, replaceable, move.bytes(), 1, true);

@@ -13,6 +13,26 @@ import static dev.jayms.net.BaselineHost.*;
 class MixedGatewayTest {
     @TempDir Path dir;
 
+    @Test void queuedChangeRevokesCoverageUntilReplacementFlushes()throws Exception{
+        var stream=new ChunkStream(Terrain.CURRENT_VERSION,new dev.jayms.net.model.ModelLibrary(),List.of());
+        var frames=new ArrayList<Outbox.Frame>();
+        var view=stream.new View(frames::add,frame->true,true);
+        view.ready(new Protocol.Pose(1,1,50,1,0,0));
+        assertEquals(Protocol.CHUNK_CENTER,frames.remove(0).bytes()[0]);
+        for(int i=0;i<=ChunkStream.WINDOW;i++)
+            stream.publish(List.of(new Protocol.Edit(i,50,1,Blocks.STONE)),List.of(view));
+        var invalidate=new DataInputStream(new ByteArrayInputStream(frames.get(ChunkStream.WINDOW).bytes()));
+        assertEquals(Protocol.CHUNK_CENTER,invalidate.readByte());
+        assertEquals(Integer.MAX_VALUE,invalidate.readInt());
+        view.ack(1,false);
+        assertEquals(Protocol.CHUNK_PAGE,frames.get(ChunkStream.WINDOW+1).bytes()[0]);
+        view.ack(2,false);
+        var restore=new DataInputStream(new ByteArrayInputStream(frames.get(ChunkStream.WINDOW+2).bytes()));
+        assertEquals(Protocol.CHUNK_CENTER,restore.readByte());
+        assertEquals(0,restore.readInt());
+        assertEquals(0,restore.readInt());
+    }
+
     @Test void cachedStateAndLiveChangesOverPinnedTransport()throws Exception{
         var tls=SecureTransport.server(dir.resolve("tls"));
         var world=dir.resolve("world.dat");
@@ -52,6 +72,21 @@ class MixedGatewayTest {
                     p.post("state",Map.of("focusX",9000,"focusZ",9000),409);
                     p.state();
                     assertEquals(1,p.count());
+                    // Server-originated fractional cells reach the cache through the same
+                    // ordered stream as ordinary player edits, including removal to air.
+                    for (var change : List.of(
+                            new Protocol.Edit(100,HEIGHT,100,Blocks.piece(Blocks.LED,4),4,8,8,8,0x2385fe),
+                            new Protocol.Edit(100,HEIGHT,100,0))) {
+                        var prior=p.previous.get("terrainRevision");
+                        server.applyCityEdits(List.of(change));
+                        long deadline=System.nanoTime()+3_000_000_000L;
+                        do {
+                            Thread.sleep(10);
+                            p.state();
+                            assertTrue(System.nanoTime()<deadline);
+                        } while(prior.equals(p.previous.get("terrainRevision")));
+                        assertEquals(change.type()==0?0:Blocks.LED,p.cell());
+                    }
                     p.logout(true);
                 }
                 assertEquals(0,gateway.metrics().get("sessions"));

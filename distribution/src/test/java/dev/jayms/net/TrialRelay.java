@@ -15,7 +15,7 @@ final class TrialRelay implements AutoCloseable {
     final int groups;
     final int target;
     final Thread worker;
-    volatile boolean prepareFault, stall, done;
+    volatile boolean prepareFault, stall, sawStall, done;
     volatile Throwable failure;
     volatile long maxLag, forwarded;
     volatile TrialStats.Histogram delay=new TrialStats.Histogram();
@@ -79,6 +79,7 @@ final class TrialRelay implements AutoCloseable {
 
     void read(End end) throws IOException {
         if (stall && end.blocked) {
+            sawStall = true;
             end.key.interestOps(0);
             return;
         }
