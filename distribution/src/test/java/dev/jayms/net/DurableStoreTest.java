@@ -142,6 +142,75 @@ class DurableStoreTest {
         }
     }
 
+    @Test void failStopCannotReportSuccessfulCloseOrOverwriteUncertainCommit() throws Exception {
+        var old = server(file(""),11,GameConfig.sandbox(),interrupt(RENAMED));
+        assertThrows(IOException.class, old::persist);
+        assertThrows(IOException.class, old::close);
+        assertThrows(IOException.class, old::close);
+        assertTrue(Files.exists(file(".journal")));
+        new DurableStore(file(""),NORMAL);
+        assertEquals(11,seed(file("")));
+    }
+
+    private static long seed(Path path) throws IOException {
+        try (var in = new DataInputStream(Files.newInputStream(path))) {
+            in.readLong();
+            return in.readLong();
+        }
+    }
+
+    @Test void interruptedCloseDrainsBeforeReplacementOwnerStarts() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var closing = new CountDownLatch(1);
+        var path = directory.resolve("live/world.dat");
+        var streams = new MultiplayerServer.Streams() {
+            public OutputStream checkpoint(Path path) throws IOException {
+                entered.countDown();
+                try {
+                    if (!release.await(10,TimeUnit.SECONDS)) throw new IOException("Gate timeout");
+                } catch (InterruptedException e) { throw new IOException(e); }
+                return Files.newOutputStream(path);
+            }
+        };
+        try (var old = server(path,11,GameConfig.sandbox(),streams)) {
+            var active = new FutureTask<Void>(() -> { old.persist(); return null; });
+            var first = new FutureTask<Boolean>(() -> {
+                Thread.currentThread().interrupt();
+                closing.countDown();
+                old.close();
+                return Thread.currentThread().isInterrupted();
+            });
+            var retry = new FutureTask<Void>(() -> { old.close(); return null; });
+            new Thread(active).start();
+            try {
+                assertTrue(entered.await(5,TimeUnit.SECONDS));
+                var closer = new Thread(first);
+                closer.start();
+                assertTrue(closing.await(5,TimeUnit.SECONDS));
+                assertThrows(TimeoutException.class, () -> first.get(100,TimeUnit.MILLISECONDS));
+                closer.interrupt();
+                new Thread(retry).start();
+                assertThrows(TimeoutException.class, () -> retry.get(100,TimeUnit.MILLISECONDS));
+                assertFalse(first.isDone());
+            } finally {
+                release.countDown();
+            }
+            assertTrue(first.get(5,TimeUnit.SECONDS));
+            retry.get(5,TimeUnit.SECONDS);
+            active.get(5,TimeUnit.SECONDS);
+            assertEquals(2,old.metricsSnapshot().activity().get(ServerMetrics.Operation.CHECKPOINT).work().completed());
+            assertEquals(11,seed(path));
+        }
+        // Move the old generation aside so startup selects the replacement seed.
+        Files.move(path.getParent(),directory.resolve("archived"));
+        try (var replacement = server(path,22,GameConfig.sandbox(),NORMAL)) {
+            replacement.persist();
+        }
+        new DurableStore(path,NORMAL);
+        assertEquals(22,seed(path));
+    }
+
     @Test void boundedAutosavesAndExplicitBarrierDuringShutdown() throws Exception {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);

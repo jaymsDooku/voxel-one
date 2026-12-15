@@ -234,7 +234,9 @@ class ServerMetricsTest {
             public OutputStream checkpoint(Path path) throws IOException { throw new IOException("test"); }
         });
         assertThrows(IOException.class, server::close);
+        assertThrows(IOException.class, server::close);
         var m = server.metricsSnapshot();
+        server = null; // Both close attempts reported the failed final save.
         var work = m.activity().get(CHECKPOINT).work();
         assertEquals(1, work.failures());
         assertEquals(0, work.active());

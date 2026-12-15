@@ -79,6 +79,7 @@ public final class MultiplayerServer implements AutoCloseable {
     // One ordinary capture plus a reserved slot for the one possible pending bridge.
     private int inFlight;
     private final Object closeLock = new Object();
+    private IOException shutdownFailure;
     private final Path save;
     private volatile boolean running = true;
     /** Fixed transport codes for isolated integration diagnostics; never includes account data. */
@@ -1685,7 +1686,8 @@ public final class MultiplayerServer implements AutoCloseable {
                         error = new DurableStore.Uncertain(failure);
                     }
                 }
-                if (error instanceof DurableStore.Uncertain) {
+                if (error instanceof DurableStore.Uncertain uncertain) {
+                    shutdownFailure = uncertain;
                     // Never send a definitive rejection for an operation that could replay.
                     System.err.println(error.getMessage());
                     if (running) stopLocked();
@@ -1772,22 +1774,32 @@ public final class MultiplayerServer implements AutoCloseable {
     @Override
     public void close() throws IOException {
         synchronized (closeLock) {
-            synchronized (this) {
-                if (!running) return;
-                stopLocked();
-            }
+            // Returning transfers ownership of the save path. Even an interrupted caller
+            // must drain every admitted write and wait for the final capture to finish.
+            boolean interrupted = Thread.interrupted();
             try {
-                if (save != null) {
-                    CompletableFuture<Boolean> last;
-                    synchronized (this) {
-                        while (inFlight != 0) awaitChange();
-                        if (writer.isShutdown()) throw new IOException("Journal status unknown");
-                        last = submit(List.of(), false);
+                CompletableFuture<Boolean> last;
+                synchronized (this) {
+                    if (running) stopLocked();
+                    while (inFlight != 0) {
+                        try { wait(); }
+                        catch (InterruptedException e) { interrupted = true; }
                     }
-                    awaitSave(last);
+                    if (shutdownFailure != null) throw new IOException("Save shutdown failed", shutdownFailure);
+                    if (writer.isShutdown() || save == null) return;
+                    last = submit(List.of(), false);
                 }
+                awaitSave(last);
+            } catch (IOException failure) {
+                if (shutdownFailure == null) shutdownFailure = failure;
+                throw failure;
             } finally {
                 writer.shutdown();
+                while (!writer.isTerminated()) {
+                    try { writer.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS); }
+                    catch (InterruptedException e) { interrupted = true; }
+                }
+                if (interrupted) Thread.currentThread().interrupt();
             }
         }
     }
