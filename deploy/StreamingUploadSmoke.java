@@ -318,6 +318,7 @@ public class StreamingUploadSmoke {
             check(glGetTexLevelParameteri(GL_TEXTURE_3D, 0, GL_TEXTURE_DEPTH) == 8, "Atlas depth rounded up");
             stores.texture3D(atlas, 0, GL_R32I, 2, 3, 7, GL_RED_INTEGER, true);
             check(stores.allocations == allocations + 1, "Spare atlas layers reused");
+            check(stores.retainedBytes() == initial + 2 * 3 * 8 * 4, "Spare layers count toward memory");
             stores.texture3D(atlas, 0, GL_R32I, 2, 3, 7, GL_RED_INTEGER, false);
             check(glGetTexLevelParameteri(GL_TEXTURE_3D, 0, GL_TEXTURE_DEPTH) == 7, "Exact depth requested");
 
@@ -328,7 +329,21 @@ public class StreamingUploadSmoke {
             check(stores.allocations == allocations + 3, "Minimum buffer capacity reused");
             stores.bufferData(buffer, 65537);
             check(glGetBufferParameteri(GL_TEXTURE_BUFFER, GL_BUFFER_SIZE) == 131072, "Buffer grew once");
-            check(stores.retainedBytes() == initial + 2 * 3 * 7 * 4 + 131072, "Allocated bytes tracked");
+            long exact = initial + 2 * 3 * 7 * 4 + 131072;
+            check(stores.retainedBytes() == exact, "Allocated bytes tracked");
+
+            int distance = stores.texture("distance");
+            glBindTexture(GL_TEXTURE_3D, distance);
+            stores.texture3D(distance, 0, GL_R16F, 4, 2, 2, GL_RED, false);
+            long withDistance = exact + 4 * 2 * 2 * 2;
+            check(stores.retainedBytes() == withDistance, "Single-channel half floats use two bytes");
+
+            int radiance = stores.texture("radiance");
+            glBindTexture(GL_TEXTURE_3D, radiance);
+            stores.texture3D(radiance, 0, GL_RGBA16F, 4, 2, 2, GL_RGBA, false);
+            stores.texture3D(radiance, 1, GL_RGBA16F, 2, 1, 1, GL_RGBA, false);
+            check(stores.retainedBytes() == withDistance + (4 * 2 * 2 + 2) * 8,
+                    "All half-float RGBA mip levels count toward memory");
         }
     }
 
