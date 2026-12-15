@@ -39,54 +39,105 @@ final class LightingStores implements AutoCloseable {
             glBindBuffer(GL_PIXEL_UNPACK_BUFFER,pixelBuffers[i]);long start=System.nanoTime();glBufferData(GL_PIXEL_UNPACK_BUFFER,PIXEL_UNIT_BYTES,GL_STREAM_DRAW);allocationNanos+=System.nanoTime()-start;allocations++;
         }}catch(RuntimeException failure){close();throw failure;}finally{glBindBuffer(GL_PIXEL_UNPACK_BUFFER,prior);}
     }
-    /** Nonblocking context-owned upload lane. A buffer cannot be rewritten until its copy fence signals. */
-    boolean pixels3D(int level,int x,int y,int z,int w,int h,int d,int format,int type,java.nio.Buffer data,int bytes){
-        int trace=dev.jayms.OwnerTrace.begin("gl.pixels3D");try{
-        if(closed)throw new IllegalStateException("Lighting stores closed");
-        int stride=data instanceof ByteBuffer?1:data instanceof ShortBuffer?2:4;
-        if(!data.isDirect()||bytes<0||bytes>PIXEL_UNIT_BYTES||data.remaining()*(long)stride!=bytes)throw new IllegalArgumentException("Pixel staging byte range");
-        if(directPixels){
-            // Software renderers copy client data before this call returns. Avoid an
-            // extra PBO copy/fence lane; the same bounded transfer and formats apply.
-            int prior=glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,0);
-            try{
-                if(data instanceof ByteBuffer b)glTexSubImage3D(GL_TEXTURE_3D,level,x,y,z,w,h,d,format,type,b);
-                else if(data instanceof ShortBuffer b)glTexSubImage3D(GL_TEXTURE_3D,level,x,y,z,w,h,d,format,type,b);
-                else if(data instanceof IntBuffer b)glTexSubImage3D(GL_TEXTURE_3D,level,x,y,z,w,h,d,format,type,b);
-                else if(data instanceof FloatBuffer b)glTexSubImage3D(GL_TEXTURE_3D,level,x,y,z,w,h,d,format,type,b);
-                else throw new IllegalArgumentException("Pixel staging buffer type");
-                directCopies++;largestPixelCopy=Math.max(largestPixelCopy,bytes);return true;
-            }finally{glBindBuffer(GL_PIXEL_UNPACK_BUFFER,prior);}
-        }
-        int slot=-1;
-        for(int i=0;i<PIXEL_SLOTS;i++){
-            int candidate=(pixelCursor+i)%PIXEL_SLOTS;
-            if(pixelFences[candidate]!=0){int state=glClientWaitSync(pixelFences[candidate],0,0);if(state==GL_WAIT_FAILED)throw new IllegalStateException("Pixel staging fence failed");if(state!=GL_ALREADY_SIGNALED&&state!=GL_CONDITION_SATISFIED)continue;glDeleteSync(pixelFences[candidate]);pixelFences[candidate]=0;}
-            slot=candidate;break;
-        }
-        if(slot<0)return false;pixelCursor=(slot+1)%PIXEL_SLOTS;
-        int prior=glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,pixelBuffers[slot]);
-        try{
-            // The slot fence has signaled. Mapping this bounded range cannot race an earlier copy.
-            if(!data.isDirect())throw new IllegalArgumentException("Pixel staging requires direct memory");
-            long address;
-            if(data instanceof ByteBuffer b)address=MemoryUtil.memAddress(b);
-            else if(data instanceof ShortBuffer b)address=MemoryUtil.memAddress(b);
-            else if(data instanceof IntBuffer b)address=MemoryUtil.memAddress(b);
-            else if(data instanceof FloatBuffer b)address=MemoryUtil.memAddress(b);
-            else throw new IllegalArgumentException("Pixel staging buffer type");
-            ByteBuffer mapped=glMapBufferRange(GL_PIXEL_UNPACK_BUFFER,0,PIXEL_UNIT_BYTES,
-                    GL_MAP_WRITE_BIT|GL_MAP_UNSYNCHRONIZED_BIT,pixelMappings[slot]);
-            if(mapped==null)throw new IllegalStateException("Pixel staging mapping unavailable");
-            pixelMappings[slot]=mapped;
-            try{MemoryUtil.memCopy(address,MemoryUtil.memAddress(mapped),bytes);}
-            finally{if(!glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER))throw new IllegalStateException("Pixel staging mapping invalidated");}
-            glTexSubImage3D(GL_TEXTURE_3D,level,x,y,z,w,h,d,format,type,0L);
-            pixelFences[slot]=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);if(pixelFences[slot]==0)throw new IllegalStateException("Pixel staging fence unavailable");pixelFlush=true;mappedCopies++;largestPixelCopy=Math.max(largestPixelCopy,bytes);return true;
-        }finally{glBindBuffer(GL_PIXEL_UNPACK_BUFFER,prior);}
+    /** Return false without waiting if every staging slot still has a copy in flight. */
+    boolean pixels3D(
+            int level, int x, int y, int z, int w, int h, int d,
+            int format, int type, java.nio.Buffer data, int bytes) {
+        int trace = dev.jayms.OwnerTrace.begin("gl.pixels3D");
+        try {
+            if (closed) throw new IllegalStateException("Lighting stores closed");
+            validatePixelRange(data, bytes);
+            int slot = directPixels ? -1 : nextPixelSlot();
+            if (!directPixels && slot < 0) return false;
 
-        }finally{dev.jayms.OwnerTrace.end(trace,bytes);}
+            int prior = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, directPixels ? 0 : pixelBuffers[slot]);
+            try {
+                if (directPixels) {
+                    // Software renderers can copy directly from client memory.
+                    uploadDirect(level, x, y, z, w, h, d, format, type, data);
+                    directCopies++;
+                } else {
+                    stagePixels(slot, data, bytes);
+                    glTexSubImage3D(GL_TEXTURE_3D, level, x, y, z, w, h, d, format, type, 0L);
+                    fencePixelSlot(slot);
+                    mappedCopies++;
+                }
+                largestPixelCopy = Math.max(largestPixelCopy, bytes);
+                return true;
+            } finally {
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, prior);
+            }
+        } finally {
+            dev.jayms.OwnerTrace.end(trace, bytes);
+        }
     }
+
+    private static void validatePixelRange(java.nio.Buffer data, int bytes) {
+        int stride = data instanceof ByteBuffer ? 1 : data instanceof ShortBuffer ? 2 : 4;
+        if (!data.isDirect() || bytes < 0 || bytes > PIXEL_UNIT_BYTES
+                || data.remaining() * (long) stride != bytes)
+            throw new IllegalArgumentException("Pixel staging byte range");
+    }
+
+    private static void uploadDirect(
+            int level, int x, int y, int z, int w, int h, int d,
+            int format, int type, java.nio.Buffer data) {
+        if (data instanceof ByteBuffer b)
+            glTexSubImage3D(GL_TEXTURE_3D, level, x, y, z, w, h, d, format, type, b);
+        else if (data instanceof ShortBuffer b)
+            glTexSubImage3D(GL_TEXTURE_3D, level, x, y, z, w, h, d, format, type, b);
+        else if (data instanceof IntBuffer b)
+            glTexSubImage3D(GL_TEXTURE_3D, level, x, y, z, w, h, d, format, type, b);
+        else if (data instanceof FloatBuffer b)
+            glTexSubImage3D(GL_TEXTURE_3D, level, x, y, z, w, h, d, format, type, b);
+        else throw new IllegalArgumentException("Pixel staging buffer type");
+    }
+
+    private int nextPixelSlot() {
+        for (int i = 0; i < PIXEL_SLOTS; i++) {
+            int slot = (pixelCursor + i) % PIXEL_SLOTS;
+            long fence = pixelFences[slot];
+            if (fence != 0) {
+                int state = glClientWaitSync(fence, 0, 0);
+                if (state == GL_WAIT_FAILED) throw new IllegalStateException("Pixel staging fence failed");
+                if (state != GL_ALREADY_SIGNALED && state != GL_CONDITION_SATISFIED) continue;
+                glDeleteSync(fence);
+                pixelFences[slot] = 0;
+            }
+            pixelCursor = (slot + 1) % PIXEL_SLOTS;
+            return slot;
+        }
+        return -1;
+    }
+
+    private void stagePixels(int slot, java.nio.Buffer data, int bytes) {
+        long address;
+        if (data instanceof ByteBuffer b) address = MemoryUtil.memAddress(b);
+        else if (data instanceof ShortBuffer b) address = MemoryUtil.memAddress(b);
+        else if (data instanceof IntBuffer b) address = MemoryUtil.memAddress(b);
+        else if (data instanceof FloatBuffer b) address = MemoryUtil.memAddress(b);
+        else throw new IllegalArgumentException("Pixel staging buffer type");
+
+        // The slot fence has signaled, so the previous copy cannot race this write.
+        ByteBuffer mapped = glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, PIXEL_UNIT_BYTES,
+                GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT, pixelMappings[slot]);
+        if (mapped == null) throw new IllegalStateException("Pixel staging mapping unavailable");
+        pixelMappings[slot] = mapped;
+        try {
+            MemoryUtil.memCopy(address, MemoryUtil.memAddress(mapped), bytes);
+        } finally {
+            if (!glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER))
+                throw new IllegalStateException("Pixel staging mapping invalidated");
+        }
+    }
+
+    private void fencePixelSlot(int slot) {
+        pixelFences[slot] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (pixelFences[slot] == 0) throw new IllegalStateException("Pixel staging fence unavailable");
+        pixelFlush = true;
+    }
+
     void flushPixels(){
         int trace=dev.jayms.OwnerTrace.begin("gl.flush");try{if(pixelFlush){glFlush();pixelFlush=false;}
         }finally{dev.jayms.OwnerTrace.end(trace,0);}
