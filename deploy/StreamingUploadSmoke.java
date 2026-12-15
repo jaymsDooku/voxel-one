@@ -308,6 +308,36 @@ public class StreamingUploadSmoke {
         }
     }
 
+    private static void storeLifecycle() {
+        int prior = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+        int callerBuffer = glGenBuffers();
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, callerBuffer);
+        try {
+            var stores = new LightingStores(false);
+            int texture;
+            int buffer;
+            try (stores) {
+                check(glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING) == callerBuffer,
+                        "Store startup restores the caller's unpack buffer");
+                texture = stores.texture("sky");
+                glBindTexture(GL_TEXTURE_3D, texture);
+                buffer = stores.buffer();
+                glBindBuffer(GL_TEXTURE_BUFFER, buffer);
+                stores.releaseTexture(texture);
+                stores.releaseBuffer(buffer);
+            }
+            stores.close();
+            check(!glIsTexture(texture) && !glIsBuffer(buffer), "Retired resources deleted on close");
+            check(glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING) == callerBuffer,
+                    "Closing stores leaves the caller's unpack buffer bound");
+            expectStoreError(stores::buffer, "Lighting stores closed");
+            expectStoreError(() -> stores.texture("sky"), "Lighting stores closed");
+        } finally {
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, prior);
+            glDeleteBuffers(callerBuffer);
+        }
+    }
+
     private static void storeCapacity() {
         try (var stores = new LightingStores()) {
             long initial = stores.retainedBytes();
@@ -375,6 +405,7 @@ public class StreamingUploadSmoke {
         try {
             check(glfwInit(),"GLFW init");glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
             handle=glfwCreateWindow(320,240,"Voxel One staged upload integration",0,0);check(handle!=0,"GL 3.3 window");glfwMakeContextCurrent(handle);GL.createCapabilities();glfwSwapInterval(0);
+            storeLifecycle();
             storeCapacity();
             storeOwnership();
             skyPublication();

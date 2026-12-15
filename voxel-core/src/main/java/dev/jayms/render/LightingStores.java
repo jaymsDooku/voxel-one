@@ -1,5 +1,6 @@
 package dev.jayms.render;
 
+import dev.jayms.OwnerTrace;
 import java.nio.*;
 import java.util.*;
 import org.lwjgl.system.MemoryUtil;
@@ -78,35 +79,69 @@ final class LightingStores implements AutoCloseable {
         }
     }
 
-    private static final String[] VOLUME_ROLES={"sky","irradiance","fine","radiance","distance","probe0","probe1","probe2"},SKY_ROLES={"sky"};
-    private final Map<Integer,Texture> textures=new HashMap<>();
-    private final Map<Integer,Buffer> buffers=new HashMap<>();
-    final IntBuffer integers=MemoryUtil.memAllocInt(512*1024);
-    final ByteBuffer pixels=MemoryUtil.memAlloc(2*1024*1024);
-    long allocations,allocationNanos;
+    private static final String[] VOLUME_ROLES = {
+        "sky", "irradiance", "fine", "radiance", "distance", "probe0", "probe1", "probe2"
+    };
+    private static final String[] SKY_ROLES = {"sky"};
+    private final Map<Integer, Texture> textures = new HashMap<>();
+    private final Map<Integer, Buffer> buffers = new HashMap<>();
     private boolean closed;
+
+    final IntBuffer integers = MemoryUtil.memAllocInt(512 * 1024);
+    final ByteBuffer pixels = MemoryUtil.memAlloc(2 * 1024 * 1024);
+    static final int PIXEL_UNIT_BYTES = 256 * 1024;
+    static final int PIXEL_SLOTS = 64;
     final boolean directPixels;
-    long directCopies,mappedCopies;int largestPixelCopy;
-    static final int PIXEL_UNIT_BYTES=256*1024,PIXEL_SLOTS=64;
-    final int[] pixelBuffers=new int[PIXEL_SLOTS];
-    private final long[] pixelFences=new long[PIXEL_SLOTS];
-    private final ByteBuffer[] pixelMappings=new ByteBuffer[PIXEL_SLOTS];
-    private int pixelCursor;private boolean pixelFlush;
-    LightingStores(){this(softwareRenderer());}
-    private static boolean softwareRenderer(){String renderer=glGetString(GL_RENDERER);return renderer!=null&&(renderer.toLowerCase(java.util.Locale.ROOT).contains("llvmpipe")||renderer.toLowerCase(java.util.Locale.ROOT).contains("softpipe"));}
-    LightingStores(boolean directPixels){
-        this.directPixels=directPixels;
-        int prior=glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
-        try{for(int i=0;i<PIXEL_SLOTS;i++){
-            pixelBuffers[i]=glGenBuffers();if(pixelBuffers[i]==0)throw new IllegalStateException("Pixel staging buffer unavailable");
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER,pixelBuffers[i]);long start=System.nanoTime();glBufferData(GL_PIXEL_UNPACK_BUFFER,PIXEL_UNIT_BYTES,GL_STREAM_DRAW);allocationNanos+=System.nanoTime()-start;allocations++;
-        }}catch(RuntimeException failure){close();throw failure;}finally{glBindBuffer(GL_PIXEL_UNPACK_BUFFER,prior);}
+    final int[] pixelBuffers = new int[PIXEL_SLOTS];
+    private final long[] pixelFences = new long[PIXEL_SLOTS];
+    private final ByteBuffer[] pixelMappings = new ByteBuffer[PIXEL_SLOTS];
+    private int pixelCursor;
+    private boolean pixelFlushPending;
+
+    long allocations, allocationNanos;
+    long directCopies, mappedCopies;
+    int largestPixelCopy;
+
+    LightingStores() {
+        this(softwareRenderer());
     }
+
+    private static boolean softwareRenderer() {
+        String renderer = glGetString(GL_RENDERER);
+        if (renderer == null) return false;
+        String name = renderer.toLowerCase(Locale.ROOT);
+        return name.contains("llvmpipe") || name.contains("softpipe");
+    }
+
+    LightingStores(boolean directPixels) {
+        this.directPixels = directPixels;
+        int prior = glGetInteger(GL_PIXEL_UNPACK_BUFFER_BINDING);
+        try {
+            for (int slot = 0; slot < PIXEL_SLOTS; slot++) allocatePixelBuffer(slot);
+        } catch (RuntimeException failure) {
+            close();
+            throw failure;
+        } finally {
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, prior);
+        }
+    }
+
+    private void allocatePixelBuffer(int slot) {
+        // Record ownership before allocating storage so close() can clean up a partial ring.
+        pixelBuffers[slot] = glGenBuffers();
+        if (pixelBuffers[slot] == 0) throw new IllegalStateException("Pixel staging buffer unavailable");
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pixelBuffers[slot]);
+        long start = System.nanoTime();
+        glBufferData(GL_PIXEL_UNPACK_BUFFER, PIXEL_UNIT_BYTES, GL_STREAM_DRAW);
+        allocationNanos += System.nanoTime() - start;
+        allocations++;
+    }
+
     /** Return false without waiting if every staging slot still has a copy in flight. */
     boolean pixels3D(
             int level, int x, int y, int z, int w, int h, int d,
             int format, int type, java.nio.Buffer data, int bytes) {
-        int trace = dev.jayms.OwnerTrace.begin("gl.pixels3D");
+        int trace = OwnerTrace.begin("gl.pixels3D");
         try {
             if (closed) throw new IllegalStateException("Lighting stores closed");
             validatePixelRange(data, bytes);
@@ -132,7 +167,7 @@ final class LightingStores implements AutoCloseable {
                 glBindBuffer(GL_PIXEL_UNPACK_BUFFER, prior);
             }
         } finally {
-            dev.jayms.OwnerTrace.end(trace, bytes);
+            OwnerTrace.end(trace, bytes);
         }
     }
 
@@ -198,13 +233,20 @@ final class LightingStores implements AutoCloseable {
     private void fencePixelSlot(int slot) {
         pixelFences[slot] = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         if (pixelFences[slot] == 0) throw new IllegalStateException("Pixel staging fence unavailable");
-        pixelFlush = true;
+        pixelFlushPending = true;
     }
 
-    void flushPixels(){
-        int trace=dev.jayms.OwnerTrace.begin("gl.flush");try{if(pixelFlush){glFlush();pixelFlush=false;}
-        }finally{dev.jayms.OwnerTrace.end(trace,0);}
+    void flushPixels() {
+        int trace = OwnerTrace.begin("gl.flush");
+        try {
+            if (!pixelFlushPending) return;
+            glFlush();
+            pixelFlushPending = false;
+        } finally {
+            OwnerTrace.end(trace, 0);
+        }
     }
+
     int texture(String role) {
         if (closed) throw new IllegalStateException("Lighting stores closed");
         int count = 0;
@@ -407,5 +449,35 @@ final class LightingStores implements AutoCloseable {
         return bytes;
     }
 
-    @Override public void close(){if(closed)return;closed=true;for(int i=0;i<PIXEL_SLOTS;i++){if(pixelFences[i]!=0){glDeleteSync(pixelFences[i]);pixelFences[i]=0;}if(pixelBuffers[i]!=0){glDeleteBuffers(pixelBuffers[i]);pixelBuffers[i]=0;}}for(var t:textures.values()){if(t.fence!=0)glDeleteSync(t.fence);glDeleteTextures(t.id);}for(var b:buffers.values()){if(b.fence!=0)glDeleteSync(b.fence);glDeleteBuffers(b.id);}textures.clear();buffers.clear();MemoryUtil.memFree(integers);MemoryUtil.memFree(pixels);}
+    @Override
+    public void close() {
+        if (closed) return;
+        closed = true;
+        deletePixelBuffers();
+        deletePooledStores();
+        MemoryUtil.memFree(integers);
+        MemoryUtil.memFree(pixels);
+    }
+
+    private void deletePixelBuffers() {
+        for (int slot = 0; slot < PIXEL_SLOTS; slot++) {
+            if (pixelFences[slot] != 0) glDeleteSync(pixelFences[slot]);
+            if (pixelBuffers[slot] != 0) glDeleteBuffers(pixelBuffers[slot]);
+            pixelFences[slot] = 0;
+            pixelBuffers[slot] = 0;
+        }
+    }
+
+    private void deletePooledStores() {
+        for (Texture texture : textures.values()) {
+            if (texture.fence != 0) glDeleteSync(texture.fence);
+            glDeleteTextures(texture.id);
+        }
+        for (Buffer buffer : buffers.values()) {
+            if (buffer.fence != 0) glDeleteSync(buffer.fence);
+            glDeleteBuffers(buffer.id);
+        }
+        textures.clear();
+        buffers.clear();
+    }
 }
