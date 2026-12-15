@@ -21,6 +21,11 @@ public final class LightVolume {
     }
 
     private static final int UNIT = 32, FULL = 15 * UNIT;
+    private static final int LEAF_ID_MASK = 0x00ffffff;
+    private static final int FIELD_BITS = 6;
+    private static final int OFFSET_MASK = (1 << FIELD_BITS) - 1;
+    private static final int Y_SHIFT = FIELD_BITS, Z_SHIFT = 2 * FIELD_BITS, SIDE_SHIFT = 3 * FIELD_BITS;
+
     public final int x, y, z, width, height, length;
     public final byte[] rgba;
 
@@ -105,7 +110,7 @@ public final class LightVolume {
             int dx = index % width, dy = index / width % height, dz = index / (width * height);
             int value = source.value(x + dx, y + dy, z + dz);
             cell[index] = index;
-            geometry[index] = UNIT << 18;
+            geometry[index] = packGeometry(0, 0, 0, UNIT);
             material[index] = value;
             if (value != -1) continue;
 
@@ -136,7 +141,7 @@ public final class LightVolume {
         coarseDetails[index] = detail;
 
         int firstLeaf = count;
-        expand(tree, detail, index, 0, 0, 0, resolution);
+        expandLeaves(tree, detail, index, 0, 0, 0, resolution);
         for (int leaf = firstLeaf; leaf < count; leaf++) step = Math.min(step, side(leaf));
         return step;
     }
@@ -318,33 +323,46 @@ public final class LightVolume {
         return type == Blocks.AIR ? 0 : type == Blocks.GLASS || type == Blocks.WATER ? 1 : 255;
     }
 
-    private void expand(SparseVoxelOctree tree, Detail d, int c, int a, int b, int z, int s) {
-        int value = tree.uniform(a, b, z, s);
-        if (value == -1) {
-            int h = s / 2;
-            for (int f = 0; f < 8; f++)
-                expand(
-                        tree,
-                        d,
-                        c,
-                        a + ((f & 1) != 0 ? h : 0),
-                        b + ((f & 2) != 0 ? h : 0),
-                        z + ((f & 4) != 0 ? h : 0),
-                        h);
+    private void expandLeaves(
+            SparseVoxelOctree tree, Detail detail, int cellIndex, int x, int y, int z, int size) {
+        int value = tree.uniform(x, y, z, size);
+        if (value != -1) {
+            addLeaf(detail, cellIndex, value, x, y, z, size);
             return;
         }
-        if (count == material.length) {
-            int n = Math.max(count + 1, count + count / 4);
-            material = Arrays.copyOf(material, n);
-            cell = Arrays.copyOf(cell, n);
-            geometry = Arrays.copyOf(geometry, n);
+
+        int half = size / 2;
+        for (int octant = 0; octant < 8; octant++) {
+            int childX = x + ((octant & 1) != 0 ? half : 0);
+            int childY = y + ((octant & 2) != 0 ? half : 0);
+            int childZ = z + ((octant & 4) != 0 ? half : 0);
+            expandLeaves(tree, detail, cellIndex, childX, childY, childZ, half);
         }
-        int id = count++, scale = UNIT / d.resolution;
+    }
+
+    private void addLeaf(
+            Detail detail, int cellIndex, int value, int x, int y, int z, int size) {
+        if (count == material.length) growLeafStorage();
+        int id = count++;
         material[id] = value;
-        cell[id] = c;
-        geometry[id] = a * scale | b * scale << 6 | z * scale << 12 | s * scale << 18;
-        // Keep the lookup sparse too: a half-block of air remains one leaf, not 2,048 IDs.
-        d.nodes.fill(a, b, z, a + s, b + s, z + s, 0xff000000 | id);
+        cell[id] = cellIndex;
+
+        // Geometry uses UNIT per block. The sparse lookup keeps the source tree's resolution.
+        int scale = UNIT / detail.resolution;
+        geometry[id] = packGeometry(x * scale, y * scale, z * scale, size * scale);
+        detail.nodes.fill(x, y, z, x + size, y + size, z + size, 0xff000000 | id);
+    }
+
+    private void growLeafStorage() {
+        int capacity = Math.max(count + 1, count + count / 4);
+        material = Arrays.copyOf(material, capacity);
+        cell = Arrays.copyOf(cell, capacity);
+        geometry = Arrays.copyOf(geometry, capacity);
+    }
+
+    /** Six bits each for the three offsets within the cell and the leaf side length. */
+    private static int packGeometry(int x, int y, int z, int side) {
+        return x | (y << Y_SHIFT) | (z << Z_SHIFT) | (side << SIDE_SHIFT);
     }
 
     private int index(int a, int b, int c) {
@@ -352,21 +370,23 @@ public final class LightVolume {
     }
 
     private int side(int i) {
-        return geometry[i] >>> 18;
+        return geometry[i] >>> SIDE_SHIFT;
     }
 
-    private int at(int a, int b, int c) {
-        if (a < 0
-                || b < 0
-                || c < 0
-                || a >= width * UNIT
-                || b >= height * UNIT
-                || c >= length * UNIT) return -1;
-        int i = index(a / UNIT, b / UNIT, c / UNIT);
-        var d = coarseDetails==null?null:coarseDetails[i];
-        if (d == null) return i;
-        int scale = UNIT / d.resolution;
-        return d.nodes.get((a % UNIT) / scale, (b % UNIT) / scale, (c % UNIT) / scale) & 0xffffff;
+    private int at(int microX, int microY, int microZ) {
+        if (microX < 0 || microY < 0 || microZ < 0
+                || microX >= width * UNIT || microY >= height * UNIT || microZ >= length * UNIT)
+            return -1;
+
+        int cellIndex = index(microX / UNIT, microY / UNIT, microZ / UNIT);
+        Detail detail = coarseDetails == null ? null : coarseDetails[cellIndex];
+        if (detail == null) return cellIndex;
+
+        int scale = UNIT / detail.resolution;
+        int x = (microX % UNIT) / scale;
+        int y = (microY % UNIT) / scale;
+        int z = (microZ % UNIT) / scale;
+        return detail.nodes.get(x, y, z) & LEAF_ID_MASK;
     }
 
     private void offer(int i) {
@@ -377,17 +397,16 @@ public final class LightVolume {
         size++;
     }
 
-    // Low 18 bits store the leaf's three six-bit offsets within its coarse cell.
     private int leafX(int i) {
-        return cell[i] % width * UNIT + (geometry[i] & 63);
+        return cell[i] % width * UNIT + (geometry[i] & OFFSET_MASK);
     }
 
     private int leafY(int i) {
-        return cell[i] / width % height * UNIT + ((geometry[i] >>> 6) & 63);
+        return cell[i] / width % height * UNIT + ((geometry[i] >>> Y_SHIFT) & OFFSET_MASK);
     }
 
     private int leafZ(int i) {
-        return cell[i] / (width * height) * UNIT + ((geometry[i] >>> 12) & 63);
+        return cell[i] / (width * height) * UNIT + ((geometry[i] >>> Z_SHIFT) & OFFSET_MASK);
     }
 
     private enum Axis {
@@ -462,7 +481,7 @@ public final class LightVolume {
             SparseVoxelOctree nodes, int[] colors, ArrayList<Integer> packed,
             int x, int y, int z, int size) {
         int node = nodes.uniform(x, y, z, size);
-        if (node != -1) return colors[node & 0xffffff];
+        if (node != -1) return colors[node & LEAF_ID_MASK];
 
         int half = size / 2;
         int[] children = new int[8];
