@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:22:07+00:00",
+  "updatedAt": "2026-12-15T17:22:16+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8339,6 +8339,21 @@
       "status": "in_progress",
       "note": "PR #383 passed independent review after the developer fixed rider motion limits and out-of-range dashboard inspection. The reviewer observed three scheduled overview messages during 24 commands and one recovery. Platform checks running.",
       "updatedAt": "2026-12-15T17:19:58+00:00"
+    },
+    {
+      "id": "perf-08",
+      "title": "PERF-08 \u00b7 Speed up persistent sparse voxel edits and reads",
+      "description": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story #376",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/376"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
+      "updatedAt": "2026-12-15T17:22:16+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
