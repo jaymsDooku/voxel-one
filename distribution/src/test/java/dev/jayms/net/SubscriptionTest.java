@@ -188,6 +188,14 @@ class SubscriptionTest {
                 until(()->at(b,26).equals(a.players.get(b.id)) && b.players.containsKey(a.id),a,b);
             }
             until(()->a.players.isEmpty(),a);
+            var summary=server.subscriptionSummary();
+            assertFalse(summary.contains("proposed"));
+            var sent=server.metricsSnapshot().sent();
+            for (var family:List.of(ServerMetrics.Family.MOVE,ServerMetrics.Family.JOIN,ServerMetrics.Family.LEAVE)) {
+                var count=sent.get(family);
+                assertTrue(count.messages()>0);
+                assertTrue(summary.contains(family+" messages="+count.messages()+" bytes="+count.bytes()));
+            }
         }
     }
 
@@ -198,6 +206,7 @@ class SubscriptionTest {
             b.move(far);
             until(() -> far.equals(a.players.get(b.id)),a,b);
             assertEquals(2,server.traffic().churn());
+            assertEquals("Sandbox subscriptions "+server.traffic(),server.subscriptionSummary());
             roster(a,Set.of(b.id));
         }
     }

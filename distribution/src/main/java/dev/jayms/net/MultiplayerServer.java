@@ -1633,11 +1633,25 @@ public final class MultiplayerServer implements AutoCloseable {
         }
     }
 
+    String subscriptionSummary() {
+        if (profile == SessionProfile.STAGING) return "Sandbox subscriptions " + traffic();
+        // DETAIL schedules directed deliveries outside the staging proposal counters.
+        // Snapshot before disconnecting writers, so in-flight frames may still be absent.
+        var sent = metricsSnapshot().sent();
+        var summary = new StringBuilder("Sandbox DETAIL flushed snapshot (MOVE includes self and ordered poses)");
+        for (var family : List.of(Family.MOVE, Family.JOIN, Family.LEAVE, Family.EDIT_RESULT, Family.RESPAWN)) {
+            var count = sent.get(family);
+            summary.append(" ").append(family).append(" messages=").append(count.messages())
+                    .append(" bytes=").append(count.bytes());
+        }
+        return summary.toString();
+    }
+
     @Override
     public synchronized void close() throws IOException {
         if (!running) return;
         running = false;
-        if (subscriptions != null) System.out.println("Sandbox subscriptions " + traffic());
+        if (subscriptions != null) System.out.println(subscriptionSummary());
         listener.close();
         admissions.forEach(this::abortAdmission);
         deadlines.shutdownNow();

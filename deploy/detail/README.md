@@ -68,3 +68,7 @@ python3 deploy/detail_trial.py full target/detail-full.jsonl
 ```
 
 77 focused tests passed. Require zero process exit, then from the evidence checkout run `python3 deploy/detail/verify.py deploy/detail/full.jsonl` or substitute the new full trace. The clean pilot uses 10, 20 and 60 seconds and is rejected by the verifier. Earlier uncommitted pilots stopped at [first admission](failed-1.jsonl) when a prior pose was null and a LEAVE went missing, then [warm-up](failed-2.jsonl) with 52 invalid startup age samples. The fix checks roster key membership and allows one second before age sampling. A third development pilot passed before the clean pilot. None of these contributed samples to the full trace.
+
+## Post-trial diagnostics
+
+After the measured revision, shutdown reporting changed only for DETAIL. The earlier staging proposal counters omitted scheduled movement and some directed roster changes. Staging still prints its proposal summary. DETAIL now snapshots existing successfully flushed application message and byte counts before disconnecting writers. MOVE includes self echoes and ordered poses, JOIN includes READY roster messages and self joins, and LEAVE counts directed removals. EDIT_RESULT and RESPAWN are separate. The snapshot excludes initial snapshot contents, failed writes and transport overhead. Work still in flight may finish after sampling. Use the paired trial above for per-tier visibility and cadence. This reporting change did not alter scheduling, delivery, trial counters or the recorded run.
