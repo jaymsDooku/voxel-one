@@ -288,6 +288,10 @@ public class RenderingSmoke {
                 Thread.sleep(50);
             }
             require(rendering.lightingReady(), "Background irradiance bake uploaded");
+            // Cluster uploads have their own frame budget and can finish after irradiance.
+            Object clusterGrid = field(rendering, "clusters");
+            awaitLighting(rendering, world, eye, () -> field(clusterGrid, "acceptedWorld") == world,
+                    "Clustered lights uploaded for the probe scene");
             rendering.renderShadows(world, models, eye);
             rendering.begin(WIDTH, HEIGHT, projection, view, eye, false, shader);
             camera(shader, projection, view);
