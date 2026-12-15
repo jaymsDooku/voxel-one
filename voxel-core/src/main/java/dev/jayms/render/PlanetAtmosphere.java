@@ -12,11 +12,36 @@ import static org.lwjgl.opengl.GL33.*;
  * Rebuilds own complete textures before publishing them to scene shaders. */
 public final class PlanetAtmosphere implements AutoCloseable {
     public enum Quality {
-        LOW(96,32,96,48,16,8,4,2),MEDIUM(256,64,192,108,32,16,8,1),HIGH(384,96,256,144,48,32,16,1);
-        public final int transWidth,transHeight,skyWidth,skyHeight,samples,multipleSize,rows,interval;
-        Quality(int tw,int th,int sw,int sh,int n,int m,int r,int i){transWidth=tw;transHeight=th;skyWidth=sw;skyHeight=sh;samples=n;multipleSize=m;rows=r;interval=i;}
-        public long bytes(){return (long)(transWidth*(transHeight+multipleSize)+skyWidth*skyHeight)*8*2+(long)multipleSize*multipleSize*8;}
+        LOW(96, 32, 96, 48, 16, 8, 32, 4, 2),
+        MEDIUM(256, 64, 192, 108, 32, 16, 64, 8, 1),
+        HIGH(384, 96, 256, 144, 48, 32, 128, 16, 1);
+
+        public final int transWidth, transHeight, skyWidth, skyHeight;
+        public final int samples, multipleSize, rows, interval;
+        private final int multipleSamples;
+
+        Quality(int transWidth, int transHeight, int skyWidth, int skyHeight, int samples,
+                int multipleSize, int multipleSamples, int rows, int interval) {
+            this.transWidth = transWidth;
+            this.transHeight = transHeight;
+            this.skyWidth = skyWidth;
+            this.skyHeight = skyHeight;
+            this.samples = samples;
+            this.multipleSize = multipleSize;
+            this.multipleSamples = multipleSamples;
+            this.rows = rows;
+            this.interval = interval;
+        }
+
+        public long bytes() {
+            long atlasPixels = (long) transWidth * (transHeight + multipleSize);
+            long skyPixels = (long) skyWidth * skyHeight;
+            long scratchPixels = (long) multipleSize * multipleSize;
+            // Active and pending RGBA16F tables share one scattering scratch texture.
+            return (2 * (atlasPixels + skyPixels) + scratchPixels) * 8;
+        }
     }
+
     private final ShaderProgram transPass=new ShaderProgram("shaders/fullscreen.vert","shaders/atmosphere-transmittance.frag");
     private final ShaderProgram multiplePass=new ShaderProgram("shaders/fullscreen.vert","shaders/atmosphere-multiple.frag");
     private final ShaderProgram skyPass=new ShaderProgram("shaders/fullscreen.vert","shaders/atmosphere-sky.frag");
@@ -283,9 +308,8 @@ public final class PlanetAtmosphere implements AutoCloseable {
         pass.bind();
         uniforms(pass, pending.profile, pending.quality, pending.position, pending.sun, pending.matrix);
         pass.setInt("uMultipleScatteringEnabled", pending.stage == Stage.SKY_VIEW ? 1 : 0);
-        glActiveTexture(GL_TEXTURE15);
-        glBindTexture(GL_TEXTURE_2D, pending.stage == Stage.TRANSMITTANCE ? 0 : pending.atlas);
-        pass.setInt("uTransmittance", 15);
+        bindTable(pass, "uTransmittance", TRANSMITTANCE_UNIT,
+                pending.stage == Stage.TRANSMITTANCE ? 0 : pending.atlas);
         glDrawArrays(GL_TRIANGLES, 0, 3);
 
         pending.row += rows;
@@ -301,7 +325,7 @@ public final class PlanetAtmosphere implements AutoCloseable {
                 // The scattering table occupies the rows above transmittance in the atlas.
                 int size = job.quality.multipleSize;
                 glDisable(GL_SCISSOR_TEST);
-                glActiveTexture(GL_TEXTURE15);
+                glActiveTexture(GL_TEXTURE0 + TRANSMITTANCE_UNIT);
                 glBindTexture(GL_TEXTURE_2D, job.atlas);
                 glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, job.quality.transHeight, 0, 0, size, size);
                 glEnable(GL_SCISSOR_TEST);
@@ -337,22 +361,72 @@ public final class PlanetAtmosphere implements AutoCloseable {
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);return t;}
     private void attach(int t,int w,int h){glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,t,0);glDrawBuffer(GL_COLOR_ATTACHMENT0);
         if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw new IllegalStateException("Atmosphere LUT framebuffer incomplete");glViewport(0,0,w,h);}
-    private static void vector(ShaderProgram s,String name,Vec v,double scale){s.setVector3(name,(float)(v.x()*scale),(float)(v.y()*scale),(float)(v.z()*scale));}
-    private void uniforms(ShaderProgram s){uniforms(s,config,quality,position,sun,transform);}
-    private void uniforms(ShaderProgram s,AtmosphereConfig config,Quality quality,Vec position,Vec sun,Matrix3f transform){
-        s.setVector3("uAtmosphereLutSize",quality.transWidth,quality.transHeight,quality.transHeight+quality.multipleSize);
-        vector(s,"uGroundAlbedo",config.groundAlbedo(),1);s.setInt("uMultipleScatteringEnabled",1);
-        s.setInt("uAtmosphereEnabled",config.enabled()?1:0);s.setInt("uAtmosphereSamples",quality.samples);s.setInt("uMultipleSamples",quality==Quality.LOW?32:quality==Quality.MEDIUM?64:128);
-        s.setFloat("uPlanetRadius",(float)(config.radius()*.001));s.setFloat("uAtmosphereHeight",(float)(config.height()*.001));
-        s.setFloat("uRayleighScale",(float)(config.molecularScale()*.001));s.setFloat("uMieScale",(float)(config.aerosolScale()*.001));
-        s.setFloat("uOzoneCentre",(float)(config.absorptionCentre()*.001));s.setFloat("uOzoneWidth",(float)(config.absorptionWidth()*.001));
-        s.setFloat("uMieG",(float)config.anisotropy());s.setFloat("uSolarRadius",(float)config.solarRadius());s.setFloat("uBlockKm",(float)(config.metresPerBlock()*.001));
-        vector(s,"uRayleigh",config.molecular(),1000);vector(s,"uMieScattering",config.aerosolScattering(),1000);
-        vector(s,"uMieExtinction",config.aerosolExtinction(),1000);vector(s,"uOzone",config.absorption(),1000);vector(s,"uSolar",config.solarIrradiance(),1);
-        vector(s,"uPlanetCamera",position,.001);vector(s,"uAtmosphereSun",sun,1);s.setMatrix3("uWorldToPlanet",transform);
+    private static final int TRANSMITTANCE_UNIT = 15;
+    private static final int SKY_VIEW_UNIT = 14;
+    private static final double KM_PER_METRE = .001;
+    private static final double METRES_PER_KM = 1000;
+
+    private static void vector(ShaderProgram shader, String name, Vec v, double scale) {
+        shader.setVector3(name, (float) (v.x() * scale), (float) (v.y() * scale), (float) (v.z() * scale));
     }
-    public void bind(ShaderProgram s){uniforms(s);s.setInt("uPlanetLighting",1);s.setInt("uAtmosphereOrtho",orthographic?1:0);s.setFloat("uOverviewHaze",overviewHaze);s.setVector3("uAtmosphereViewDirection",viewDirection.x,viewDirection.y,viewDirection.z);s.setVector3("uAtmosphereWorldCamera",worldCamera.x,worldCamera.y,worldCamera.z);s.setVector3("uAtmosphereRayOrigin",worldCamera.x,worldCamera.y,worldCamera.z);glActiveTexture(GL_TEXTURE15);glBindTexture(GL_TEXTURE_2D,trans);s.setInt("uTransmittance",15);
-        glActiveTexture(GL_TEXTURE14);glBindTexture(GL_TEXTURE_2D,sky);s.setInt("uSkyView",14);glActiveTexture(GL_TEXTURE0);}
+
+    private static float kilometres(double metres) {
+        return (float) (metres * KM_PER_METRE);
+    }
+
+    private static void uniforms(
+            ShaderProgram shader, AtmosphereConfig profile, Quality quality,
+            Vec position, Vec sun, Matrix3f transform) {
+        shader.setVector3("uAtmosphereLutSize", quality.transWidth, quality.transHeight,
+                quality.transHeight + quality.multipleSize);
+        shader.setInt("uAtmosphereSamples", quality.samples);
+        shader.setInt("uMultipleSamples", quality.multipleSamples);
+        bindProfile(shader, profile);
+        vector(shader, "uPlanetCamera", position, KM_PER_METRE);
+        vector(shader, "uAtmosphereSun", sun, 1);
+        shader.setMatrix3("uWorldToPlanet", transform);
+    }
+
+    private static void bindProfile(ShaderProgram shader, AtmosphereConfig profile) {
+        shader.setInt("uAtmosphereEnabled", profile.enabled() ? 1 : 0);
+        shader.setFloat("uPlanetRadius", kilometres(profile.radius()));
+        shader.setFloat("uAtmosphereHeight", kilometres(profile.height()));
+        shader.setFloat("uRayleighScale", kilometres(profile.molecularScale()));
+        shader.setFloat("uMieScale", kilometres(profile.aerosolScale()));
+        shader.setFloat("uOzoneCentre", kilometres(profile.absorptionCentre()));
+        shader.setFloat("uOzoneWidth", kilometres(profile.absorptionWidth()));
+        shader.setFloat("uBlockKm", kilometres(profile.metresPerBlock()));
+        shader.setFloat("uMieG", (float) profile.anisotropy());
+        shader.setFloat("uSolarRadius", (float) profile.solarRadius());
+
+        // The shader integrates over kilometres, so coefficients per metre scale up.
+        vector(shader, "uRayleigh", profile.molecular(), METRES_PER_KM);
+        vector(shader, "uMieScattering", profile.aerosolScattering(), METRES_PER_KM);
+        vector(shader, "uMieExtinction", profile.aerosolExtinction(), METRES_PER_KM);
+        vector(shader, "uOzone", profile.absorption(), METRES_PER_KM);
+        vector(shader, "uSolar", profile.solarIrradiance(), 1);
+        vector(shader, "uGroundAlbedo", profile.groundAlbedo(), 1);
+    }
+
+    private static void bindTable(ShaderProgram shader, String name, int unit, int texture) {
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        shader.setInt(name, unit);
+    }
+
+    public void bind(ShaderProgram shader) {
+        uniforms(shader, config, quality, position, sun, transform);
+        shader.setInt("uMultipleScatteringEnabled", 1);
+        shader.setInt("uPlanetLighting", 1);
+        shader.setInt("uAtmosphereOrtho", orthographic ? 1 : 0);
+        shader.setFloat("uOverviewHaze", overviewHaze);
+        shader.setVector3("uAtmosphereViewDirection", viewDirection.x, viewDirection.y, viewDirection.z);
+        shader.setVector3("uAtmosphereWorldCamera", worldCamera.x, worldCamera.y, worldCamera.z);
+        shader.setVector3("uAtmosphereRayOrigin", worldCamera.x, worldCamera.y, worldCamera.z);
+        bindTable(shader, "uTransmittance", TRANSMITTANCE_UNIT, trans);
+        bindTable(shader, "uSkyView", SKY_VIEW_UNIT, sky);
+        glActiveTexture(GL_TEXTURE0);
+    }
 
     public void environment(int cube) {
         rasterState.capture(false);
