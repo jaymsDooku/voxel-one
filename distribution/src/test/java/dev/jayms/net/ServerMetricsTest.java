@@ -18,8 +18,8 @@ import org.junit.jupiter.api.io.TempDir;
 @Timeout(30)
 class ServerMetricsTest {
     @TempDir Path temp;
-    private SecureTransport.ServerIdentity tls;
-    private MultiplayerServer server;
+    SecureTransport.ServerIdentity tls;
+    MultiplayerServer server;
     private FutureTask<Void> listener;
 
     void start(MultiplayerServer.Streams streams) throws Exception {
@@ -331,5 +331,117 @@ class ServerMetricsTest {
         } finally {
             for (var socket : clients) socket.close();
         }
+    }
+
+    @Test void delayedWriterRecoversToNewestPose() throws Exception {
+        var gate = new Gate();
+        var armed = new java.util.concurrent.atomic.AtomicBoolean();
+        start(new MultiplayerServer.Streams() {
+            boolean first = true;
+            public synchronized OutputStream socket(Socket socket) throws IOException {
+                if (!first) return socket.getOutputStream();
+                first = false;
+                return new FilterOutputStream(socket.getOutputStream()) {
+                    @Override public void write(byte[] bytes, int off, int len) throws IOException {
+                        out.write(bytes, off, len);
+                    }
+                    @Override public void flush() throws IOException {
+                        if (armed.compareAndSet(true, false)) gate.block();
+                        out.flush();
+                    }
+                };
+            }
+        });
+        try (var delayed = new MultiplayerClient("127.0.0.1", server.port(), "delayed",
+                     "test-password".toCharArray(), true, tls.fingerprint());
+             var sender = new MultiplayerClient("127.0.0.1", server.port(), "sender",
+                     "test-password".toCharArray(), true, tls.fingerprint())) {
+            until(() -> server.metricsSnapshot().activeSessions() == 2);
+            armed.set(true);
+            delayed.swap(0, 1);
+            try {
+                assertTrue(gate.entered.await(5, TimeUnit.SECONDS));
+                var p = sender.spawn;
+                for (int i = 0; i < 60; i++)
+                    sender.move(new Protocol.Pose(p.id(), p.x(), p.y(), p.z(), i, 0));
+                until(() -> server.metricsSnapshot().backlog().coalesced() >= 59
+                        && server.metricsSnapshot().received().get(MOVE).messages() == 60);
+                gate.release.countDown();
+                until(() -> {
+                    delayed.poll();
+                    var latest = delayed.players.get(p.id());
+                    return latest != null && latest.yaw() == 59;
+                });
+                assertEquals(2, server.metricsSnapshot().activeSessions());
+            } finally {
+                gate.release.countDown();
+            }
+        }
+    }
+
+    @Test void pausedReaderExpiresWithoutBlockingHealthyReceipts() throws Exception {
+        var probe = new DeliveryTrial.Probe() {
+            int connections;
+            volatile boolean fill, filled;
+            @Override public synchronized OutputStream socket(Socket socket) throws IOException {
+                if (++connections != 3) return socket.getOutputStream();
+                socket.setSendBufferSize(2048);
+                return new FilterOutputStream(socket.getOutputStream()) {
+                    @Override public void write(byte[] bytes, int off, int len) throws IOException {
+                        out.write(bytes, off, len);
+                    }
+                    @Override public void flush() throws IOException {
+                        out.flush();
+                        // Socket buffer sizes are hints. On platforms with larger windows,
+                        // fill only this reader's stream with valid inventory frames.
+                        if (fill && !filled) {
+                            filled = true;
+                            var bytes = new ByteArrayOutputStream();
+                            var data = new DataOutputStream(bytes);
+                            while (bytes.size() < 16384) {
+                                data.writeByte(Protocol.INVENTORY);
+                                new Inventory().write(data);
+                                data.writeByte(20);
+                            }
+                            var frames = bytes.toByteArray();
+                            for (int i = 0; i < 512; i++) out.write(frames);
+                            out.flush();
+                        }
+                    }
+                };
+            }
+        };
+        start(probe);
+        try (var a = new DeliveryTrial.Reader(this, 0, 25, probe);
+             var b = new DeliveryTrial.Reader(this, 1, 25, probe);
+             var paused = new DeliveryTrial.Reader(this, 2, 0, probe)) {
+            long oldest = 0;
+            for (int i = 0; i < 125; i++) {
+                a.send(0, i);
+                b.send(1, i);
+                Thread.sleep(40);
+                var backlog = server.metricsSnapshot().backlog();
+                oldest = Math.max(oldest, backlog.oldestPendingNanos());
+                if (i == 30 && backlog.oldestPendingNanos() < 300_000_000L) probe.fill = true;
+                assertTrue(backlog.peakPeerBytes() <= Outbox.MAX_BYTES);
+            }
+            a.reader.get(5, TimeUnit.SECONDS);
+            b.reader.get(5, TimeUnit.SECONDS);
+            assertEquals(java.util.List.of(paused.pose.id()), a.leaves);
+            assertEquals(java.util.List.of(paused.pose.id()), b.leaves);
+            assertTrue(oldest >= Outbox.MAX_AGE - 200_000_000L);
+            until(() -> server.metricsSnapshot().reservedSessions() == 2 && server.writerCount() == 2);
+            var m = server.metricsSnapshot();
+            assertEquals(1, m.rejected().get(Rejection.OUTPUT_QUEUE));
+            assertEquals(MultiplayerServer.TransportFailure.OUTPUT_QUEUE, server.transportFailure());
+            assertEquals(50, m.sent().get(EDIT_RESULT).messages());
+            assertEquals(2, m.sent().get(LEAVE).messages());
+            System.out.printf("Paused extraFrames=%s oldest=%dms edit99us=%d %s%n", probe.filled, oldest / 1_000_000, probe.edit.p99us(), m.backlog());
+            try (var replacement = new MultiplayerClient("127.0.0.1", server.port(), "tester2",
+                    "test-password".toCharArray(), false, tls.fingerprint())) {
+                until(() -> server.metricsSnapshot().activeSessions() == 3);
+            }
+        }
+        until(() -> server.metricsSnapshot().reservedSessions() == 0 && server.writerCount() == 0);
     }
 }

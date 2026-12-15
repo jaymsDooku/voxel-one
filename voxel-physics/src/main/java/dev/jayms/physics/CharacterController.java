@@ -13,6 +13,11 @@ public final class CharacterController {
     public boolean grounded;private RigidBody platform;private final Vector3f platformPosition=new Vector3f();
     public CharacterController(Vector3f position){this.position=new Vector3f(position);}
     public Aabb bounds(){return new Aabb(position.x-radius,position.y,position.z-radius,position.x+radius,position.y+height,position.z+radius);}
+    private RigidBody proxy() {
+        return new RigidBody(new Vector3f(position).add(0, height / 2, 0),
+                new Vector3f(radius, height / 2, radius), 0);
+    }
+
     public void step(PhysicsWorld world,float dt,Vector3f desired,boolean jump) {
         if(dt<=0||dt>.1f||!Float.isFinite(dt)||!desired.isFinite())throw new IllegalArgumentException("Invalid character step");
         if(platform!=null&&world.bodies.contains(platform))move(world,new Vector3f(platform.position).sub(platformPosition),false,platform);
@@ -23,7 +28,7 @@ public final class CharacterController {
         var hit=move(world,new Vector3f(0,velocity.y*dt,0),false);
         grounded=hit!=null&&velocity.y<0&&hit.normal.y>=Math.cos(Math.toRadians(maxSlopeDegrees));
         if(hit!=null){velocity.y=0;groundNormal.set(hit.normal);}
-        Set<RigidBody> next=new HashSet<>();for(var b:world.bodies)if(b.trigger&&(mask&b.layer)!=0&&(b.mask&layer)!=0&&bounds().overlaps(b.bounds()))next.add(b);
+        Set<RigidBody> next=new HashSet<>();for(var b:world.bodies)if(b.trigger&&(mask&b.layer)!=0&&(b.mask&layer)!=0&&PhysicsWorld.overlapsAny(proxy(), b))next.add(b);
         Set<RigidBody> enter=new HashSet<>(next);enter.removeAll(overlaps);entered=Set.copyOf(enter);
         Set<RigidBody> exit=new HashSet<>(overlaps);exit.removeAll(next);exited=Set.copyOf(exit);overlaps=Set.copyOf(next);
         if(grounded&&hit.body.kinematic){platform=hit.body;platformPosition.set(platform.position);}else platform=null;
@@ -36,7 +41,18 @@ public final class CharacterController {
         Contact contact=null;
         for(int iteration=0;iteration<4&&delta.lengthSquared()>1e-12f;iteration++) {
             float fraction=1;RigidBody body=null;Vector3f normal=null;
-            for(var b:world.bodies)if(b!=ignored&&!b.trigger&&(b.layer&mask)!=0&&(b.mask&layer)!=0){var h=bounds().sweep(b.bounds(),delta);if(h!=null&&h.time()<fraction){fraction=h.time();normal=h.normal();body=b;}}
+            var character = proxy();
+            for (var b : world.bodies) {
+                if (b == ignored || b.trigger || (b.layer & mask) == 0 || (b.mask & layer) == 0) continue;
+                for (int i = 0; i < b.boxCount(); i++) {
+                    var h = BoxContact.sweep(character, b.box(i), delta);
+                    if (h != null && h.time() < fraction) {
+                        fraction = h.time();
+                        normal = h.normal();
+                        body = b;
+                    }
+                }
+            }
             if(body==null){position.add(delta);break;}
             if(stairs&&normal.y==0&&canStep(world,delta)){return null;}
             position.fma(Math.max(0,fraction-.00001f),delta);contact=new Contact(body,normal);

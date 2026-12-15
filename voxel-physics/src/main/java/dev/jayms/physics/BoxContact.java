@@ -54,14 +54,14 @@ final class BoxContact {
         return aligned(a, b) || intersect(a, b, new Vector3f()) != null;
     }
 
-    record Passage(boolean start, boolean end) {}
+    record Passage(double enter, double exit) {}
 
     /** A nonempty open interval is required, including for a complete crossing. */
     static Passage passage(RigidBody a, RigidBody b, Vector3f motion) {
         if (!a.bounds().swept(motion).overlaps(b.bounds())) return null;
         var interval = intersect(a, b, motion);
         if (interval == null || Math.max(0, interval.enter) >= Math.min(1, interval.exit)) return null;
-        return new Passage(interval.enter < 0, interval.exit > 1);
+        return new Passage(interval.enter, interval.exit);
     }
 
     private static final Vector3d[] WORLD_AXES = {

@@ -64,6 +64,47 @@ class BrickSessionTest {
         }
     }
 
+    private BrickEdits.Frame initialSnapshot(DataInputStream in) throws IOException {
+        assertEquals(SessionProfile.BRICKS.version,in.readInt());
+        assertTrue(in.readBoolean());
+        in.readUTF();
+        in.readInt();
+        Protocol.Pose.read(in);
+        in.readUTF();
+        in.readLong();
+        int generator = in.readInt();
+        var models = ModelLibrary.read(in);
+        Inventory.read(in,true);
+        in.readUnsignedByte();
+        var baseline = BrickEdits.read(in,generator,models,true);
+        assertEquals(0,in.readInt());
+        assertEquals(0,in.readInt());
+        CityFrame.read(in);
+        return baseline;
+    }
+
+    @Test void orderedCatchupOverflowRefusesReadyThenReconnectsFromSnapshot() throws Exception {
+        identity = SecureTransport.server(root.resolve("tls"));
+        accounts = new AccountStore(null);
+        var block = new Protocol.Edit(-2,72,-1,Blocks.STONE);
+        try (var server = start(root.resolve("server.dat"))) {
+            try (var socket = SecureTransport.connect("127.0.0.1",server.port(),identity.fingerprint())) {
+                socket.setSoTimeout(10000);
+                var in = AdmissionTest.request(socket,SessionProfile.BRICKS.version,"visitor");
+                assertTrue(initialSnapshot(in).edits().isEmpty());
+                for (int i=0;i<257;i++) server.applyCityEdits(List.of(block));
+                socket.getOutputStream().write(Protocol.READY);
+                socket.getOutputStream().flush();
+                assertEquals(-1,in.read());
+            }
+            AdmissionStage.await(server,0);
+            assertEquals(1,server.metricsSnapshot().rejected().get(ServerMetrics.Rejection.OUTPUT_QUEUE));
+            try (var c = client(server,false)) {
+                assertEquals(List.of(block),c.initialEdits);
+            }
+        }
+    }
+
     @Test void readyGapCoversChildDeletionThenLiveBatchReconnectAndColdRestart() throws Exception {
         identity = SecureTransport.server(root.resolve("tls"));
         accounts = new AccountStore(null);
@@ -79,29 +120,15 @@ class BrickSessionTest {
             try (var socket = SecureTransport.connect("127.0.0.1",server.port(),identity.fingerprint())) {
                 socket.setSoTimeout(10000);
                 var in = AdmissionTest.request(socket,SessionProfile.BRICKS.version,"joining");
-                assertEquals(SessionProfile.BRICKS.version,in.readInt());
-                assertTrue(in.readBoolean());
-                in.readUTF();
-                in.readInt();
-                Protocol.Pose.read(in);
-                in.readUTF();
-                in.readLong();
-                int generator = in.readInt();
-                var models = ModelLibrary.read(in);
-                Inventory.read(in,true);
-                in.readUnsignedByte();
-                var baseline = BrickEdits.read(in,generator,models,true);
+                var baseline = initialSnapshot(in);
                 assertEquals(List.of(parent,child),baseline.edits());
-                assertEquals(0,in.readInt());
-                assertEquals(0,in.readInt());
-                CityFrame.read(in);
                 // Parent value stays unchanged, while the old child override disappears.
                 server.applyCityEdits(List.of(parent));
                 socket.getOutputStream().write(Protocol.READY);
                 socket.getOutputStream().flush();
                 assertEquals(Protocol.READY,in.readUnsignedByte());
                 assertEquals(Protocol.CITY_WORLD,in.readUnsignedByte());
-                var catchup = BrickEdits.read(in,generator,models,false);
+                var catchup = BrickEdits.read(in,baseline.generator(),new ModelLibrary(),false);
                 assertTrue(new BrickEdits.Cursor(baseline).advance(catchup));
                 assertEquals(List.of(parent),catchup.edits());
             }
