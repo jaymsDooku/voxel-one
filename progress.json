@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:57:40+00:00",
+  "updatedAt": "2026-12-15T02:58:58+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6107,8 +6107,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "PR #279 under independent review. 28 focused tests passed. Pinned loopback staging reached 63 desktop sessions and one mobile gateway session, with 63 peers visible to each. Endurance testing remains separate.",
-      "updatedAt": "2026-12-15T02:57:40+00:00"
+      "note": "Independent review of #279 found that four stalled snapshot writes could prevent further admissions. A deadline and shutdown regression test are in progress. The reviewer reproduced successful 64-session admission and overflow handling.",
+      "updatedAt": "2026-12-15T02:58:58+00:00"
     },
     {
       "id": "phy-006",
