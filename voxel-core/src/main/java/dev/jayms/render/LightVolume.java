@@ -195,10 +195,8 @@ public final class LightVolume {
     }
 
     private void seedBounce(int i, float ambient) {
-        int g = geometry[i], s = side(i), c = cell[i];
-        int minX = c % width * UNIT + (g & 63);
-        int minY = c / width % height * UNIT + (g >> 6 & 63);
-        int minZ = c / (width * height) * UNIT + (g >> 12 & 63);
+        int s = side(i);
+        int minX = leafX(i), minY = leafY(i), minZ = leafZ(i);
         int midX = minX + s / 2, midY = minY + s / 2, midZ = minZ + s / 2;
         // Only the three sun-facing neighbors contribute to this first bounce.
         bounceFrom(i, at(minX - 1, midY, midZ), .45f, ambient);
@@ -349,51 +347,77 @@ public final class LightVolume {
         size++;
     }
 
+    // Low 18 bits store the leaf's three six-bit offsets within its coarse cell.
+    private int leafX(int i) {
+        return cell[i] % width * UNIT + (geometry[i] & 63);
+    }
+
+    private int leafY(int i) {
+        return cell[i] / width % height * UNIT + ((geometry[i] >>> 6) & 63);
+    }
+
+    private int leafZ(int i) {
+        return cell[i] / (width * height) * UNIT + ((geometry[i] >>> 12) & 63);
+    }
+
+    private enum Axis {
+        X,
+        Y,
+        Z
+    }
+
     private void propagate(boolean sunlight) {
         while (size > 0) {
-            if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-            int i = queue[head];
+            if (Thread.currentThread().isInterrupted())
+                throw new java.util.concurrent.CancellationException();
+            int source = queue[head];
             head = (head + 1) % queue.length;
             size--;
-            queued[i] = false;
-            int c = cell[i], g = geometry[i], s = side(i);
-            int a = c % width * UNIT + (g & 63),
-                    b = c / width % height * UNIT + (g >> 6 & 63),
-                    d = c / (width * height) * UNIT + (g >> 12 & 63);
-            for (int f = 0; f < 6; f++) {
-                // Tile the face at the adjacent leaf sizes, never connecting across a solid leaf.
-                int step = s;
-                for (int v = 0; v < s; v += step) {
-                    int rowStep = s;
-                    for (int u = 0; u < s; ) {
-                        int j =
-                                at(
-                                        a + (f < 2 ? (f == 0 ? s : -1) : u),
-                                        b + (f == 2 ? s : f == 3 ? -1 : f < 2 ? u : v),
-                                        d + (f > 3 ? (f == 4 ? s : -1) : v));
-                        int span = j < 0 ? s : Math.min(s, side(j));
-                        rowStep = Math.min(rowStep, span);
-                        u += span;
-                        if (j < 0 || opacity(material[j]) == 255) continue;
-                        int loss =
-                                Math.max(1, (s + side(j)) / 2)
-                                        * (opacity(material[j]) == 0 ? 1 : 3);
-                        boolean changed;
-                        if (sunlight) {
-                            int light = sky[i] - loss;
-                            changed = light > sky[j];
-                            if (changed) sky[j] = (short) light;
-                        } else
-                            changed =
-                                    spread(red, i, j, loss)
-                                            | spread(green, i, j, loss)
-                                            | spread(blue, i, j, loss);
-                        if (changed) offer(j);
-                    }
-                    step = rowStep;
-                }
-            }
+            queued[source] = false;
+
+            int x = leafX(source), y = leafY(source), z = leafZ(source);
+            int extent = side(source);
+            visitFace(source, sunlight, Axis.X, x + extent, y, z, extent);
+            visitFace(source, sunlight, Axis.X, x - 1, y, z, extent);
+            visitFace(source, sunlight, Axis.Y, x, y + extent, z, extent);
+            visitFace(source, sunlight, Axis.Y, x, y - 1, z, extent);
+            visitFace(source, sunlight, Axis.Z, x, y, z + extent, extent);
+            visitFace(source, sunlight, Axis.Z, x, y, z - 1, extent);
         }
+    }
+
+    /** Walk the two axes tangent to a face at the resolution of the adjacent leaves. */
+    private void visitFace(
+            int source, boolean sunlight, Axis normal, int x, int y, int z, int extent) {
+        for (int v = 0; v < extent; ) {
+            int rowHeight = extent;
+            for (int u = 0; u < extent; ) {
+                int neighbor =
+                        switch (normal) {
+                            case X -> at(x, y + u, z + v);
+                            case Y -> at(x + u, y, z + v);
+                            case Z -> at(x + u, y + v, z);
+                        };
+                if (neighbor < 0) return; // The whole face lies outside the volume.
+                int neighborSize = side(neighbor);
+                // Even an opaque leaf limits the step. A smaller neighbor may be open.
+                rowHeight = Math.min(rowHeight, neighborSize);
+                u += Math.min(extent, neighborSize);
+                int opacity = opacity(material[neighbor]);
+                if (opacity == 255) continue;
+                int loss = Math.max(1, (extent + neighborSize) / 2) * (opacity == 0 ? 1 : 3);
+                if (transferLight(source, neighbor, loss, sunlight)) offer(neighbor);
+            }
+            v += rowHeight;
+        }
+    }
+
+    private boolean transferLight(int source, int neighbor, int loss, boolean sunlight) {
+        if (sunlight) return spread(sky, source, neighbor, loss);
+        // Evaluate all channels even if the first one changes.
+        return spread(red, source, neighbor, loss)
+                | spread(green, source, neighbor, loss)
+                | spread(blue, source, neighbor, loss);
     }
 
     private boolean spread(short[] channel, int i, int j, int loss) {

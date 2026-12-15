@@ -16,6 +16,22 @@ class LightingTest {
     }
 
     @Test
+    void coloredLightSpreadsEquallyAcrossAllSixFaces() {
+        int led = WorldVoxels.encode(new Protocol.Edit(1, 1, 1, Blocks.LED).withColor(0x486078));
+        var field =
+                LightVolume.bake(
+                        0, 0, 0, 3, 3, 3, 1f,
+                        (x, y, z) -> x == 1 && y == 1 && z == 1 ? led : 0, true);
+        var east = field.sample(2, 1, 1);
+        assertTrue(east[0] > 0 && east[1] > east[0] && east[2] > east[1]);
+        assertArrayEquals(east, field.sample(0, 1, 1));
+        assertArrayEquals(east, field.sample(1, 2, 1));
+        assertArrayEquals(east, field.sample(1, 0, 1));
+        assertArrayEquals(east, field.sample(1, 1, 2));
+        assertArrayEquals(east, field.sample(1, 1, 0));
+    }
+
+    @Test
     void horizontalBounceUsesNegativeXAndPositiveZWithEqualWeight() {
         int brick = WorldVoxels.encode(Blocks.BRICKS);
         var west = LightVolume.bake(0, 0, 0, 3, 1, 1, (x, y, z) -> x == 0 ? brick : 0);
