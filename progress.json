@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T15:01:57+00:00",
+  "updatedAt": "2026-12-15T15:06:19+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7984,11 +7984,16 @@
           "kind": "report",
           "label": "ft10 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-results.md"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 integrated.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-integrated.txt"
         }
       ],
-      "status": "in_progress",
-      "note": "FT-010. Three 1080p pairs improved warm p95 from a median 671.3 to 608.7 ms (9.3%). Six 640\u00d7360 pairs improved median p95 from 167.2 to 155.0 ms (7.2%). Mesa software rendering. The default uses both exact lighting lookups.",
-      "updatedAt": "2026-12-15T15:01:57+00:00"
+      "status": "complete",
+      "note": "Merged #355 and #359 after independent review and six passing checks each. The shadow-sign experiment is opt-in. The default light and sky lookup reduced median p95 by 9.3% in three matched 1080p pairs and 7.2% in six 360p pairs on Mesa software rendering. Merged 5335251a passed 62 focused tests and both GL checks. Physical GPU qualification remains open in #265.",
+      "updatedAt": "2026-12-15T15:06:19+00:00"
     },
     {
       "id": "perf-02",
