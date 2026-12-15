@@ -1,0 +1,110 @@
+Testing   45
+late=false clouds=false ortho=false open=9494 near=981 distant=8684
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9475 near=981 distant=8703
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing  -Dvoxel.detailDepth=false 45
+late=false clouds=false ortho=false open=9575 near=978 distant=8606
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9501 near=974 distant=8684
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=false 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing  -Dvoxel.opaqueDetail=true 45
+late=false clouds=false ortho=false open=9575 near=978 distant=8606
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9501 near=974 distant=8684
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=true  45
+late=true clouds=false ortho=false open=9494 near=981 distant=8684
+late=true clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9475 near=981 distant=8703
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=true -Dvoxel.detailDepth=false 45
+late=true clouds=false ortho=false open=9575 near=978 distant=8606
+late=true clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9501 near=974 distant=8684
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=false 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=true -Dvoxel.opaqueDetail=true 45
+late=true clouds=false ortho=false open=9575 near=978 distant=8606
+late=true clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9501 near=974 distant=8684
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=false  45
+late=false clouds=false ortho=false open=9494 near=981 distant=8684
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=false clouds=true ortho=false open=9475 near=981 distant=8703
+late=false clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=false -Dvoxel.detailDepth=false 45
+late=false clouds=false ortho=false open=9575 near=978 distant=8606
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=false clouds=true ortho=false open=9501 near=974 distant=8684
+late=false clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=false 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=false -Dvoxel.opaqueDetail=true 45
+late=false clouds=false ortho=false open=9575 near=978 distant=8606
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=false clouds=true ortho=false open=9501 near=974 distant=8684
+late=false clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+PASS exact HDR/depth, jitter, clouds, ortho, water discard, blending, depth ties, fallback 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing   33
+late=false clouds=false ortho=false open=9494 near=981 distant=8684
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9475 near=981 distant=8703
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing  -Dvoxel.detailDepth=false 33
+late=false clouds=false ortho=false open=9575 near=978 distant=8606
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9501 near=974 distant=8684
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=false 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing  -Dvoxel.opaqueDetail=true 33
+late=false clouds=false ortho=false open=9575 near=978 distant=8606
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9501 near=974 distant=8684
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=true  33
+late=true clouds=false ortho=false open=9494 near=981 distant=8684
+late=true clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9475 near=981 distant=8703
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=true -Dvoxel.detailDepth=false 33
+late=true clouds=false ortho=false open=9575 near=978 distant=8606
+late=true clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9501 near=974 distant=8684
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=false 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=true -Dvoxel.opaqueDetail=true 33
+late=true clouds=false ortho=false open=9575 near=978 distant=8606
+late=true clouds=false ortho=true open=15798 near=3 distant=3358
+late=true clouds=true ortho=false open=9501 near=974 distant=8684
+late=true clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=false  33
+late=false clouds=false ortho=false open=9494 near=981 distant=8684
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=false clouds=true ortho=false open=9475 near=981 distant=8703
+late=false clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=false -Dvoxel.detailDepth=false 33
+late=false clouds=false ortho=false open=9575 near=978 distant=8606
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=false clouds=true ortho=false open=9501 near=974 distant=8684
+late=false clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=false 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Testing -Dvoxel.lateSky=false -Dvoxel.opaqueDetail=true 33
+late=false clouds=false ortho=false open=9575 near=978 distant=8606
+late=false clouds=false ortho=true open=15798 near=3 distant=3358
+late=false clouds=true ortho=false open=9501 near=974 distant=8684
+late=false clouds=true ortho=true open=15798 near=3 distant=3358
+PASS detail depth requested=true 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+PASS exact HDR/depth, jitter, clouds, ortho, water discard, blending, depth ties, fallback 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
