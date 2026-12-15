@@ -242,41 +242,7 @@ final class SceneLightingUpload implements AutoCloseable {
             configure();
             allocated = true;
         }
-        integers.clear();
-        integers.limit(count);
-        MemoryUtil.memSet(MemoryUtil.memAddress(integers), 0, count * 4L);
-        int l = volume == null ? 0 : volume.length;
-        if (volume == null || (width == volume.width && height == volume.height)) {
-            int rootPlanes = Math.min(planes, Math.max(0, l - z)),
-                    rootCount = rootPlanes * rows * width;
-            if (rootCount > 0) integers.put(volume.roots, (z * height + y) * width, rootCount);
-            int source = (z + rootPlanes - l) * width * height + y * width,
-                    n = Math.min(count - rootCount, Math.max(0, skyData.length - source));
-            if (n > 0) {
-                integers.position(rootCount);
-                integers.put(skyData, source, n);
-            }
-        } else
-            for (int plane = 0; plane < planes; plane++) {
-                if (z + plane < l) {
-                    for (int row = 0; row < rows && y + row < volume.height; row++) {
-                        integers.position((plane * rows + row) * width);
-                        integers.put(
-                                volume.roots,
-                                ((z + plane) * volume.height + y + row) * volume.width,
-                                volume.width);
-                    }
-                } else {
-                    int source = (z + plane - l) * width * height + y * width,
-                            n = Math.min(width * rows, Math.max(0, skyData.length - source));
-                    if (n > 0) {
-                        integers.position(plane * rows * width);
-                        integers.put(skyData, source, n);
-                    }
-                }
-            }
-        integers.position(0);
-        integers.limit(count);
+        LightingAtlas.pack(integers, volume, skyData, width, height, y, z, rows, planes);
         if (stores == null)
             glTexSubImage3D(
                     GL_TEXTURE_3D,
