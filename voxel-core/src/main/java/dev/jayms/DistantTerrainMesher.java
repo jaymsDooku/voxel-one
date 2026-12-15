@@ -14,7 +14,7 @@ public final class DistantTerrainMesher {
     private record Column(int x, int z) {}
 
     private final Terrain terrain;
-    private final Map<Position, Integer> edits = new HashMap<>();
+    private final Map<Position, Protocol.Edit> edits = new HashMap<>();
     private final Map<Position,List<Protocol.Edit>> pieces = new HashMap<>();
     private final Map<Column, List<Protocol.Edit>> columns = new HashMap<>();
 
@@ -25,31 +25,35 @@ public final class DistantTerrainMesher {
             if (edit.depth() != 0) {
                 if (!Terrain.detailedVersion(terrain.version)) continue;
                 var group = pieces.computeIfAbsent(p,k -> new ArrayList<>());
-                if (group.isEmpty() && edits.containsKey(p)) group.add(editBase(edit,edits.get(p)));
+                if (group.isEmpty() && edits.containsKey(p)) group.add(edits.get(p));
                 group.add(edit);
                 // The exact cell is emitted independently, above its support.
-                if (edits.put(p,Blocks.AIR) != null) continue;
+                if (edits.put(p,edit.withType(Blocks.AIR)) != null) continue;
             } else {
                 pieces.remove(p);
-                edits.put(p,edit.type());
+                edits.put(p,edit);
             }
             columns.computeIfAbsent(new Column(edit.x(), edit.z()), k -> new ArrayList<>())
                     .add(edit);
         }
     }
 
-    private static Protocol.Edit editBase(Protocol.Edit edit, int type) {
-        return new Protocol.Edit(edit.x(),edit.y(),edit.z(),type);
-    }
-
     private int block(int x, int y, int z) {
-        Integer edited = edits.get(new Position(x, y, z));
-        return edited == null ? terrain.cell(x, y, z).topMaterial() : edited;
+        Protocol.Edit edited = edits.get(new Position(x, y, z));
+        return edited == null ? terrain.cell(x, y, z).topMaterial() : edited.type();
     }
 
     private int ground(int x, int z, boolean fine) {
         int h = terrain.surfaceHeight(x, z);
-        if (fine && columns.containsKey(new Column(x, z))) {
+        var changes = fine ? columns.get(new Column(x,z)) : null;
+        if (changes != null) {
+            if (Terrain.detailedVersion(terrain.version)) {
+                // A side cut needs an exact wall above it, including any overhang.
+                int low = Math.min(Math.min(terrain.surfaceHeight(x-1,z),terrain.surfaceHeight(x+1,z)),
+                        Math.min(terrain.surfaceHeight(x,z-1),terrain.surfaceHeight(x,z+1)));
+                for (var edit : changes)
+                    if (edit.y() >= low && edit.y() <= h) h = edit.y()-1;
+            }
             while (h >= Terrain.MIN_Y && (block(x, h, z) == 0 || Blocks.isModel(block(x, h, z))))
                 h--;
         }
@@ -113,10 +117,13 @@ public final class DistantTerrainMesher {
                     }
                 }
                 // Border skirts seal joins between different resolutions and unfinished neighbors.
-                float west = a == 0 ? Terrain.MIN_Y : heights[a][b + 1];
-                float east = a == 15 ? Terrain.MIN_Y : heights[a + 2][b + 1];
-                float north = b == 0 ? Terrain.MIN_Y : heights[a + 1][b];
-                float south = b == 15 ? Terrain.MIN_Y : heights[a + 1][b + 2];
+                // V6 clips the distant mesh in 16-block columns. Its boundary can
+                // run through a parent tile before all four children are resident.
+                boolean clip = detailed && step <= 16;
+                float west = a == 0 || clip && x%16 == 0 ? Terrain.MIN_Y : heights[a][b + 1];
+                float east = a == 15 || clip && (x+step)%16 == 0 ? Terrain.MIN_Y : heights[a + 2][b + 1];
+                float north = b == 0 || clip && z%16 == 0 ? Terrain.MIN_Y : heights[a + 1][b];
+                float south = b == 15 || clip && (z+step)%16 == 0 ? Terrain.MIN_Y : heights[a + 1][b + 2];
                 int side = type == Blocks.GRASS ? Blocks.DIRT : type;
                 if (h > west)
                     mesh.face(Face.LEFT, a * step, west, b * step, 0, h - west, step, side);
@@ -130,9 +137,19 @@ public final class DistantTerrainMesher {
                 if (fine) {
                     var c = terrain.column(x,z);
                     int base = c.height();
+                    if (detailed && columns.containsKey(new Column(x,z))) {
+                        for (int y=(int)Math.ceil(h); y<=terrain.surfaceHeight(x,z); y++) {
+                            var p = new Position(x,y,z);
+                            if (pieces.containsKey(p)) continue;
+                            if (!edits.containsKey(p) && terrain.block(x,y,z) == Blocks.PARTIAL)
+                                addPieces(mesh,tile,p,List.of());
+                            else addVoxel(mesh,tile,x,y,z);
+                        }
+                    }
                     if (evolved || c.biome() == Terrain.Biome.FOREST
                             || columns.containsKey(new Column(x, z))) {
-                        for (int y = Math.max((int)Math.ceil(h), base + 1); y <= base + canopy; y++)
+                        int top = detailed ? terrain.surfaceHeight(x,z) : base;
+                        for (int y = Math.max((int)Math.ceil(h), top + 1); y <= base + canopy; y++)
                             addVoxel(mesh, tile, x, y, z);
                         for (var edit : columns.getOrDefault(new Column(x, z), List.of())) {
                             var pos = new Position(x,edit.y(),z);

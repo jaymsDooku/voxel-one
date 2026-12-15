@@ -24,6 +24,8 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private Map<String, Protocol.Edit> edits = Map.of();
     private long revision = -1;
     private DistantTerrainPlan plan;
+    private List<DistantTerrainPlan.Tile> order = List.of();
+    private boolean planDirty;
     private Set<DistantTerrainPlan.Tile> wanted = Set.of();
     private int centerX = Integer.MIN_VALUE, centerZ = Integer.MIN_VALUE;
     private int rendered;
@@ -35,7 +37,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private final Map<DistantTerrainPlan.Tile,Float> fadingParents=new HashMap<>();
     private final List<DistantTerrainPlan.Tile> transitionDraws=new ArrayList<>();
     private final Matrix4f modelScratch=new Matrix4f();
-    public void settings(int radius,float errorPixels){if(this.radius!=radius||this.errorPixels!=errorPixels){this.radius=radius;this.errorPixels=errorPixels;centerX=Integer.MIN_VALUE;}}
+    public void settings(int radius,float errorPixels){if(this.radius!=radius||this.errorPixels!=errorPixels){this.radius=radius;this.errorPixels=errorPixels;planDirty=true;}}
 
     private int projectionPixels;
     private float screenProjection,elevation; private int screenHeight; private boolean orthographic;
@@ -44,7 +46,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         // Quantize viewport scale to avoid rebuilding on tiny zoom changes.
         int scale=Math.round(Math.abs(projection.m11())*height/32f)*32;
         if(scale!=projectionPixels || iso!=orthographic || Math.abs(cameraY-elevation)>16) {
-            projectionPixels=scale;screenHeight=height;screenProjection=scale/(float)Math.max(1,height);orthographic=iso;elevation=cameraY;centerX=Integer.MIN_VALUE;
+            projectionPixels=scale;screenHeight=height;screenProjection=scale/(float)Math.max(1,height);orthographic=iso;elevation=cameraY;planDirty=true;
         }
     }
 
@@ -64,15 +66,35 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         return rendered;
     }
 
+    // Prioritize all siblings on the path from the root to camera-adjacent
+    // tiles. A lone child cannot replace its parent without the other three.
+    static boolean nearFamily(DistantTerrainPlan.Tile tile, int x, int z) {
+        int span = tile.size() == DistantTerrainPlan.ROOT_SIZE ? tile.size() : tile.size()*2;
+        int left = Math.floorDiv(tile.x(),span)*span, back = Math.floorDiv(tile.z(),span)*span;
+        return left <= x+64 && back <= z+64 && left+span >= x-64 && back+span >= z-64;
+    }
+
+    static boolean siblingsSelected(Set<DistantTerrainPlan.Tile> selected, DistantTerrainPlan.Tile parent) {
+        int s = parent.size()/2;
+        for (int x=0;x<2;x++) for (int z=0;z<2;z++)
+            if (!selected.contains(new DistantTerrainPlan.Tile(parent.x()+x*s,parent.z()+z*s,s)))
+                return false;
+        return true;
+    }
+
     public void update(World world, float x, float z) {
         if (terrain.stressGrid() != world.terrain().stressGrid()) terrain.stressGrid(world.terrain().stressGrid());
         int px = Math.floorDiv((int) Math.floor(x), 16) * 16;
         int pz = Math.floorDiv((int) Math.floor(z), 16) * 16;
-        if (plan == null || px != centerX || pz != centerZ) {
+        if (plan == null || planDirty || px != centerX || pz != centerZ) {
+            planDirty = false;
             centerX = px;
             centerZ = pz;
             plan = new DistantTerrainPlan(px,pz,screenProjection,screenHeight,orthographic,Math.max(0,elevation-24),radius,errorPixels);
-            wanted = new HashSet<>(plan.tiles());selectedGeneration=-1;capacityRejected.clear();
+            order = new ArrayList<>(plan.tiles());
+            if (Terrain.detailedVersion(terrain.version))
+                order.sort(Comparator.comparing(t -> !nearFamily(t,px,pz)));
+            wanted = new HashSet<>(order);selectedGeneration=-1;capacityRejected.clear();
             remove(t -> !wanted.contains(t));
         }
         if (revision != world.editsVersion()) {
@@ -103,7 +125,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             it.remove();
             uploads++;
         }
-        for (var tile : plan.tiles()) {
+        for (var tile : order) {
             if (pending.size() >= 8||meshes.size()>=4096||meshBytes>=128L*1024*1024) break;
             if (!meshes.containsKey(tile) && !pending.containsKey(tile) && !capacityRejected.contains(tile)) {
                 var snapshot = mesher;
@@ -153,6 +175,13 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         near.retainAll(complete);
         visibleDetail.clear();
         for (var p : complete) {
+            // Wider parent cells span several chunk columns and cannot yet be
+            // clipped at a chunk edge. Their children have explicit skirts.
+            int bx = p.chunkX()*16, bz = p.chunkZ()*16;
+            if (selectedSet.contains(new DistantTerrainPlan.Tile(Math.floorDiv(bx,512)*512,
+                    Math.floorDiv(bz,512)*512,512))
+                    || selectedSet.contains(new DistantTerrainPlan.Tile(Math.floorDiv(bx,1024)*1024,
+                    Math.floorDiv(bz,1024)*1024,1024))) continue;
             float distance = Math.max(Math.abs(p.chunkX()*16+8-x),Math.abs(p.chunkZ()*16+8-z));
             if (fullDetail(near.contains(p),distance)) near.add(p);
             else near.remove(p);
@@ -186,7 +215,10 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             float age=now-transitionStart.getOrDefault(tile,now-1);
             if(age<.4f&&tile.size()<1024) {
                 int size=tile.size()*2;var parent=new DistantTerrainPlan.Tile(Math.floorDiv(tile.x(),size)*size,Math.floorDiv(tile.z(),size)*size,size);
-                if(meshes.containsKey(parent)&&!selected.contains(parent))fadingParents.merge(parent,age/.4f,Math::min);
+                if (meshes.containsKey(parent) && !selected.contains(parent)
+                        && (!Terrain.detailedVersion(terrain.version) || parent.step() <= 16)
+                        && siblingsSelected(selected,parent))
+                    fadingParents.merge(parent,age/.4f,Math::min);
             }
         }
         Iterable<DistantTerrainPlan.Tile> draws=selectedCache;if(!fadingParents.isEmpty()){transitionDraws.clear();transitionDraws.addAll(selectedCache);transitionDraws.addAll(fadingParents.keySet());draws=transitionDraws;}
