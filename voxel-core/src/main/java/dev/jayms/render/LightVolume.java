@@ -279,6 +279,9 @@ public final class LightVolume {
             int root = packNode(detail.nodes, colors, packed, 0, 0, 0, detail.resolution);
             // Zero is reserved for coarse cells. Only root offsets are one-based.
             roots[entry.getKey()] = root >= 0 ? root + 1 : root;
+            // Coarse visibility occupies 128..255. A zero alpha tags any refined cell,
+            // including a negative packed leaf. Its real visibility lives in the tree.
+            rgba[entry.getKey() * 4 + 3] = 0;
         }
         // Buffer textures require storage even when there are no refined cells.
         fine =

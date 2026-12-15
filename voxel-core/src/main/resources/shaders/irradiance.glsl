@@ -47,9 +47,17 @@ vec4 irradiance(vec3 point){
     vec3 local=point-uVolumeOrigin;
     if(uHasIrradiance==0||any(lessThan(local,vec3(0)))||any(greaterThanEqual(local,uVolumeSize)))return uPlanetLighting==1?vec4(vec3(0),worldSkyVisibility(point)):vec4(vec3(.24,.32,.45)*uAmbient,1.);
     ivec3 cell=ivec3(floor(local));
+#ifdef COARSE_LIGHT
+    // For a coarse cell the RGBA texel contains the entire answer. Refined cells
+    // have zero alpha, so only those need the atlas or buffer prefix lookup.
+    vec4 c=texelFetch(uIrradiance,cell,0);
+    if(c.a>=.5)return vec4(c.rgb*(255./127.),(c.a*255.-128.)/127.);
+#endif
     // Mode2 has no refined cells; do not fetch an untransferred root table.
     int node=uRootBuffer==2?0:uRootBuffer==1?texelFetch(uFineLight,cell.x+int(uVolumeSize.x)*(cell.y+int(uVolumeSize.y)*cell.z)).r:texelFetch(uFineRoots,cell,0).r;
+#ifndef COARSE_LIGHT
     if(node==0){vec4 c=texelFetch(uIrradiance,cell,0);return vec4(c.rgb*(255./127.),(c.a*255.-128.)/127.);}
+#endif
     if(node>0)node--;
     vec3 p=fract(local);
     for(int depth=0;depth<5&&node>=0;depth++){

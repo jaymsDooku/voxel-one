@@ -26,9 +26,15 @@ public class StreamingUploadSmoke {
     }
     static int shader(int type,String source){int id=glCreateShader(type);glShaderSource(id,source);glCompileShader(id);check(glGetShaderi(id,GL_COMPILE_STATUS)==GL_TRUE,"Light lookup shader compile: "+glGetShaderInfoLog(id));return id;}
     static void lookup(LightVolume volume,SceneLightingUpload.Resources data,int sky,boolean prefix)throws Exception {
+        var reference=lookup(volume,data,sky,prefix,false);
+        var candidate=lookup(volume,data,sky,prefix,true);
+        check(reference.equals(candidate),"Coarse light matches root-first lookup");
+    }
+    static List<Float> lookup(LightVolume volume,SceneLightingUpload.Resources data,int sky,boolean prefix,boolean coarse)throws Exception {
+        List<Float> result=new ArrayList<>();
         String shared;try(var input=StreamingUploadSmoke.class.getClassLoader().getResourceAsStream("shaders/irradiance.glsl")){shared=new String(input.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);}
         int vs=shader(GL_VERTEX_SHADER,"#version330 core\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}".replace("version330","version 330"));
-        int fs=shader(GL_FRAGMENT_SHADER,"#version 330 core\nuniform int uPlanetLighting;\n"+shared+"\nuniform vec3 uTest;out vec4 color;void main(){color=irradiance(uTest);}");
+        int fs=shader(GL_FRAGMENT_SHADER,"#version 330 core\nuniform int uPlanetLighting;\n"+(coarse?"#define COARSE_LIGHT 1\n":"")+shared+"\nuniform vec3 uTest;out vec4 color;void main(){color=irradiance(uTest);}");
         int program=glCreateProgram(),fbo=glGenFramebuffers(),texture=glGenTextures(),vao=glGenVertexArrays();
         try {
             glAttachShader(program,vs);glAttachShader(program,fs);glLinkProgram(program);check(glGetProgrami(program,GL_LINK_STATUS)==GL_TRUE,"Lookup shader linked");glUseProgram(program);
@@ -36,10 +42,14 @@ public class StreamingUploadSmoke {
             glActiveTexture(GL_TEXTURE3);glBindTexture(GL_TEXTURE_3D,data.irradiance());glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_3D,sky);glActiveTexture(GL_TEXTURE5);glBindTexture(GL_TEXTURE_BUFFER,data.fineTexture());
             for(var entry:java.util.Map.of("uIrradiance",3,"uFineRoots",4,"uFineLight",5,"uHasIrradiance",1,"uRootBuffer",prefix?(volume.uniformRoots()?2:1):0,"uFineOffset",prefix&&!volume.uniformRoots()?volume.roots.length:0).entrySet())glUniform1i(glGetUniformLocation(program,entry.getKey()),entry.getValue());
             glUniform3f(glGetUniformLocation(program,"uVolumeOrigin"),volume.x,volume.y,volume.z);glUniform3f(glGetUniformLocation(program,"uVolumeSize"),volume.width,volume.height,volume.length);
-            for(float[] point:new float[][]{{1.01f,1.01f,1.01f},{1.24f,1.01f,1.01f},{1.6f,1.1f,1.1f},{2.5f,2.5f,2.5f}}){
+            for(float[] point:new float[][]{{1.01f,1.01f,1.01f},{1.24f,1.01f,1.01f},{1.6f,1.1f,1.1f},{2.5f,2.5f,2.5f},
+                    {1.49999f,1.1f,1.1f},{1.5f,1.1f,1.1f},{volume.x,volume.y,volume.z},
+                    {volume.x+volume.width-.001f,volume.y+.5f,volume.z+.5f}}){
                 glUniform3f(glGetUniformLocation(program,"uTest"),point[0],point[1],point[2]);glDrawArrays(GL_TRIANGLES,0,3);float[] actual=new float[4];glReadPixels(0,0,1,1,GL_RGBA,GL_FLOAT,actual);var expected=volume.sampleLighting(point[0],point[1],point[2]);for(int c=0;c<4;c++)check(Math.abs(actual[c]-expected[c])<.00002f,"Production lookup exact fractional RGB/sky; prefix="+prefix+" channel="+c+" actual="+actual[c]+" expected="+expected[c]+" size="+volume.width+","+volume.height+","+volume.length+" uniform="+volume.uniformRoots()+" rootMode="+glGetUniformi(program,glGetUniformLocation(program,"uRootBuffer"))+" glError="+glGetError());
+                for (float channel:actual) result.add(channel);
             }
             check(glGetError()==GL_NO_ERROR,"Lookup GL error absent");
+            return result;
         }finally{glUseProgram(0);glBindFramebuffer(GL_FRAMEBUFFER,0);glBindVertexArray(0);glViewport(0,0,320,240);glActiveTexture(GL_TEXTURE0);glDeleteProgram(program);glDeleteShader(vs);glDeleteShader(fs);glDeleteFramebuffers(fbo);glDeleteTextures(texture);glDeleteVertexArrays(vao);}
     }
     static void atlas(int id,int offset,int[] expected){
@@ -266,11 +276,16 @@ public class StreamingUploadSmoke {
                 for(int x=0;x<8;x++)for(int z=0;z<8;z++)world.setBlock(x,0,z,Blocks.STONE);
                 world.apply(new Protocol.Edit(1,1,1,Blocks.LED,4,0,0,0).withColor(0x20a0ff));
                 var prepared=sky(scheduler,world);
+                // A fully uniform detail tree packs to a negative root, with no child offsets.
+                var empty=new dev.jayms.net.model.SparseVoxelOctree(16);
                 var volume=LightVolume.bake(0,0,0,8,8,8,1,new LightVolume.Sampler(){
-                    public int value(int x,int y,int z){return world.cell(x,y,z).uniform(0,0,0,16);}
-                    public dev.jayms.net.model.SparseVoxelOctree detail(int x,int y,int z){return world.cell(x,y,z);}
+                    public int value(int x,int y,int z){return x==2&&y==2&&z==2?-1:world.cell(x,y,z).uniform(0,0,0,16);}
+                    public dev.jayms.net.model.SparseVoxelOctree detail(int x,int y,int z){
+                        return x==2&&y==2&&z==2?empty:world.cell(x,y,z);
+                    }
                     public float skyVisibility(float x,float y,float z){return prepared.data.sampleKnown(x,y,z,1);}
                 },true);
+                check(volume.roots[2+8*(2+8*2)]<0,"Negative packed leaf fixture");
                 concurrent(world,volume,prepared);
                 int pumps=0,maxBytes=0;long maxNanos=0,totalBytes=0;
                 SceneLightingUpload.Resources resources;
