@@ -1,0 +1,3 @@
+Delta frame=93 index=38920 xy=130,15 rgba=0 old=NaN new=NaN depth=0.995804
+Delta frame=93 index=38921 xy=130,15 rgba=1 old=NaN new=NaN depth=0.995804
+Delta frame=93 index=38922 xy=130,15 rgba=2 old=NaN new=NaN depth=0.995804
