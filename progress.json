@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T15:55:13+00:00",
+  "updatedAt": "2026-12-15T15:55:17+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8089,6 +8089,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #364 merged at faaed60. Seven timing and two allocation targets met. Four unbudgeted controls slower. 1367 distribution tests passed, one skipped.",
       "updatedAt": "2026-12-15T15:22:29+00:00"
+    },
+    {
+      "id": "net-10",
+      "title": "NET-10 \u00b7 Stream versioned chunk changes",
+      "description": "Planning a spawn-first stream with bounded chunk requests, revision checks and gap recovery for live fractional edits.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/230"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning a spawn-first stream with bounded chunk requests, revision checks and gap recovery for live fractional edits.",
+      "updatedAt": "2026-12-15T15:55:17+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
