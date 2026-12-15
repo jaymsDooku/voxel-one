@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T13:14:20+00:00",
+  "updatedAt": "2026-12-15T13:14:52+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7484,11 +7484,111 @@
           "kind": "report",
           "label": "ft7 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-results.md"
+        },
+        {
+          "kind": "link",
+          "label": "FT-008 \u00b7 Prioritize visible edits and verify whole-route frame times",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/339"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 screen summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-screen-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 backlog.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-backlog.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 backlog data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-backlog-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 backlog summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-backlog-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 cumulative.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-cumulative.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 cumulative summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-cumulative-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 1080p.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-1080p.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 1080p data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-1080p-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft8 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft8-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "FT-007. Median warm p95 fell from 798.1 to 650.4 ms across three 1080p pairs (18.5%) and from 186.9 to 168.3 ms across five 640\u00d7360 pairs (10.0%) on Mesa software rendering.",
-      "updatedAt": "2026-12-15T12:42:29+00:00"
+      "note": "FT-008. All 36 timed sign edits and undos across ordinary and backlogged candidate runs first appeared on the next frame. Backlogged edit p95 fell from 525.9 to 267.0 ms while frame p95 changed from 154.6 to 155.0 ms. Software rendering only.",
+      "updatedAt": "2026-12-15T13:14:52+00:00"
     },
     {
       "id": "net-07",
