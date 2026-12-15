@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:10:47+00:00",
+  "updatedAt": "2026-12-15T02:16:03+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5939,11 +5939,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/222"
+        },
+        {
+          "kind": "link",
+          "label": "Merged changes and review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/269"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49443576387"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning seeded synthetic sessions and reproducible edit, pickup and reconnect tests.",
-      "updatedAt": "2026-12-15T01:59:18+00:00"
+      "status": "complete",
+      "note": "PR #269 merged at eea4e45 after independent review. The 20 selected tests and three additional runs of the new headless tests passed, along with CI.",
+      "updatedAt": "2026-12-15T02:16:03+00:00"
     },
     {
       "id": "phy-004",
