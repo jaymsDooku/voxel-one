@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T11:54:28+00:00",
+  "updatedAt": "2026-12-15T12:05:43+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6474,11 +6474,26 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/226"
+        },
+        {
+          "kind": "link",
+          "label": "Sustained results, limitations and replay",
+          "url": "https://github.com/jaymsDooku/voxel-one/tree/5d6d23a67b8a5988d9f756701036944785504935/deploy/sustained"
+        },
+        {
+          "kind": "link",
+          "label": "Merged changes and independent review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/325"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49533478630"
         }
       ],
-      "status": "in_progress",
-      "note": "Run 4 passed all trial checks at efa747d. 64 headless Sandbox clients, 7,200 seconds measured, 9,216,000 moves and 115,200 confirmed edits. Edit p95/99 69/94 ms, nearby sampled pose p95 162 ms. Impairment, separate mobile gateway and default restart passed. Preparing evidence for review.",
-      "updatedAt": "2026-12-15T11:43:22+00:00"
+      "status": "complete",
+      "note": "Merged #325 at 5d6d23a6 after independent review and passing CI. Reviewer verified all 120 measured checkpoints and repeated the integrated pilot. 64 headless Sandbox sessions passed two hours on efa747d. Default stays 32.",
+      "updatedAt": "2026-12-15T12:05:43+00:00"
     },
     {
       "id": "phy-009",
