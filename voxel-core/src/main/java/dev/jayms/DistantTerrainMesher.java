@@ -62,7 +62,7 @@ public final class DistantTerrainMesher {
         return h + 1;
     }
 
-    record Ranges(int base, int border, int all) {}
+    record Ranges(int base, int border, int all, int casters) {}
     record Prepared(MeshData data, Ranges ranges, float error) {}
 
     public MeshData build(DistantTerrainPlan.Tile tile) {
@@ -201,12 +201,13 @@ public final class DistantTerrainMesher {
                     mesh.face(side,box.x(),box.y(),box.z(),box.width(),box.height(),box.depth(),box.material());
         }
         int base = mesh.i;
+        mesh.partition = false; // Subsequent skirts must stay outside the caster prefix.
         if (detailed) skirts(mesh,heights,materials,step,true);
         int border = mesh.i;
         if (detailed && step > 1 && step <= 16) skirts(mesh,heights,materials,step,false);
         // Preserve the step proxy where a single tile straddles the water line.
         if (wet && dry) error = Math.max(error, step);
-        return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i),error);
+        return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i,mesh.casters),error);
     }
 
     // The four columns sharing a world corner include the one-cell halo at tile edges.
@@ -398,10 +399,12 @@ public final class DistantTerrainMesher {
     private static final class Builder {
         private float[] vertices = new float[16384];
         private int[] indices = new int[4096];
-        private int v, i;
+        private int v, i, casters;
+        private boolean partition;
         private float[] surface;
 
         Builder(boolean textured) {
+            partition = !textured; // The shadow cut never descends below 128 blocks.
             if (textured) surface = new float[3 * 2048];
         }
 
@@ -446,7 +449,17 @@ public final class DistantTerrainMesher {
                 vertices[v++] = face.dz();
                 for (float channel : color) vertices[v++] = channel * shade;
             }
-            for (int index : new int[] {0, 1, 2, 2, 3, 0}) indices[i++] = first + index;
+            // Keep opaque coarse faces contiguous for one indexed depth draw. Move
+            // the displaced non-caster quad to the end without duplicating geometry.
+            int offset = i;
+            if (partition && material != Blocks.WATER && material != Blocks.GLASS
+                    && material != Blocks.ICE && !(face.dy() == 0 && y == Terrain.MIN_Y)) {
+                offset = casters;
+                if (offset != i) System.arraycopy(indices, offset, indices, i, 6);
+                casters += 6;
+            }
+            for (int index : new int[] {0, 1, 2, 2, 3, 0}) indices[offset++] = first + index;
+            i += 6;
         }
 
         void append(dev.jayms.net.model.ModelMesher.Geometry data, int x, int y, int z) {

@@ -1312,7 +1312,7 @@ public class Main {
                                 : Math.min(1, (System.nanoTime() - network.cityReceived) / 1e9)));
         long ownerAllowance=rendering.ownerBudgetNanos;
         rendering.update(world, location.x, location.z,Math.max(0,ownerAllowance-streamNanos-detailedMeshes.totalNanos-rendering.focusNanos));
-        rendering.renderShadows(world, modelRenderer, location);
+        rendering.renderShadows(world, modelRenderer, location, distant);
         rendering.begin(
                 framebufferWidth,
                 framebufferHeight,
@@ -1687,6 +1687,7 @@ public class Main {
                 "Selected " + t.selected() + "  |  Submitted " + t.submitted()
                         + "  |  Fade parents +" + t.parentDraws(),
                 "Adaptive splits  |  Coarsened " + t.coarsened() + "  |  Refined " + t.refined(),
+                "Sun map  |  " + rendering.distantShadowStatus(),
                 "SUBMITTED BY STEP  /  Near chunks use normal shading"
             };
         }

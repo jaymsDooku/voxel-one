@@ -47,6 +47,9 @@ public final class RenderPipeline implements AutoCloseable {
     private SceneTargets targets;
     public int samples;
     private final ShadowMap shadowMap;
+    private final DistantShadowMap distantShadow;
+
+    public String distantShadowStatus() { return distantShadow.status(); }
     private boolean hasIrradiance,activeRootBuffer;
     // Reuse the existing integer-buffer sampler; all16 fragment units stay supported.
     private final boolean separateRootBuffer=glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE)>=1_048_576+96*128*96;
@@ -135,6 +138,8 @@ public final class RenderPipeline implements AutoCloseable {
             atmosphere.update(new Vector3f(0, 26, 0), sun);
             updateEnvironment();
             shadowMap = new ShadowMap(settings, profile);
+            int size = profile == null ? 1024 : Math.min(2048, Math.max(1024, profile.shadowSize()));
+            distantShadow = new DistantShadowMap(Math.min(size, glGetInteger(GL_MAX_TEXTURE_SIZE)));
             initializeIrradiance();
             System.out.println(
                     "Rendering: "
@@ -576,6 +581,11 @@ public final class RenderPipeline implements AutoCloseable {
     public void startFrame() { frameBudget.begin(settings); }
 
     public void renderShadows(World world, VoxelModelRenderer models, Vector3f position) {
+        renderShadows(world, models, position, null);
+    }
+
+    public void renderShadows(World world, VoxelModelRenderer models, Vector3f position,
+                              DistantTerrainRenderer distant) {
         long start = System.nanoTime();
         probeCpuNanos = 0;
         frameBudget.shadowsBegin();
@@ -583,6 +593,7 @@ public final class RenderPipeline implements AutoCloseable {
             if (settings.shadows) {
                 shadowMap.update(world, models, position, sceneGeneration, sun, daylight);
             }
+            distantShadow.update(distant, settings.shadows, sun, daylight);
         } finally {
             frameBudget.shadowsEnd();
             shadowCpuNanos = System.nanoTime() - start;
@@ -691,6 +702,7 @@ public final class RenderPipeline implements AutoCloseable {
         far.setFloat("uAmbient", ambient);
         far.setInt("uFog", 1);
         atmosphere.bind(far);
+        distantShadow.bind(far);
         SceneBindings.bindDistant(far, environment, materials.id);
         if (!materialMeansBound) {
             for (int layer = 0; layer < MaterialTile.COUNT; layer++)
@@ -857,7 +869,7 @@ public final class RenderPipeline implements AutoCloseable {
         return lightingStores.retainedBytes()
                 + scene
                 + history
-                + shadowMap.estimatedBytes()
+                + shadowMap.estimatedBytes() + distantShadow.estimatedBytes()
                 + settings.atmosphereQuality.bytes();
     }
 
@@ -922,6 +934,7 @@ public final class RenderPipeline implements AutoCloseable {
         lightingStores.releaseTexture(fineLight);
         lightingStores.releaseBuffer(fineBuffer);lightingStores.close();
         if (shadowMap != null) shadowMap.close();
+        if (distantShadow != null) distantShadow.close();
         glDeleteVertexArrays(vao);
         materials.close();
         atmosphere.close();
