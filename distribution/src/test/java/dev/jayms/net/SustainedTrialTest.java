@@ -27,6 +27,19 @@ class SustainedTrialTest {
         }
     }
 
+    @Test void deferralPreservesEveryDeadlineAndBoundsBacklog() {
+        var schedule = new EditSchedule();
+        schedule.schedule(123);
+        schedule.schedule(1_000_000_123L);
+        assertEquals(123,schedule.dispatch());
+        schedule.schedule(2_000_000_123L);
+        assertEquals(1_000_000_123L,schedule.dispatch());
+        assertEquals(2_000_000_123L,schedule.dispatch());
+        assertThrows(AssertionError.class,schedule::dispatch);
+        for (int i=0;i<4;i++) schedule.schedule(1_000_000_000L*i);
+        assertThrows(AssertionError.class,() -> schedule.schedule(4_000_000_000L));
+    }
+
     @Test void incompleteOrLateSamplesCannotPass() {
         var work = new Work();
         var ticks = Map.of("p99",35);

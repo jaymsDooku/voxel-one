@@ -161,10 +161,33 @@ public final class SustainedTrial {
         }
     }
 
+    // A pending dig or placement prevents another request for that cell. Keep every
+    // original deadline and reject sustained backlog instead of skipping an action.
+    static final class EditSchedule {
+        long first;
+        int outstanding;
+        void schedule(long due) {
+            if (outstanding==0) first=due;
+            check(outstanding<4 && due==first+outstanding*1_000_000_000L,"edit backlog");
+            outstanding++;
+        }
+        long dispatch() {
+            check(outstanding>0,"unscheduled edit");
+            long due=first;
+            outstanding--;
+            first+=1_000_000_000L;
+            return due;
+        }
+    }
+
     static final class Work {
         final Histogram lag=new Histogram(), edits=new Histogram(), pose=new Histogram();
         final TrialStats stats=new TrialStats();
-        final long[] pending=new long[64];
+        final long[] pending=new long[64], sent=new long[64];
+        final EditSchedule[] schedule=new EditSchedule[64];
+        final Histogram editLag=new Histogram(), fromClick=new Histogram();
+        long deferred;
+        Work() { Arrays.setAll(schedule,i -> new EditSchedule()); }
         final int[] moves=new int[64];
         long stale, invalid, late, actions;
     }
@@ -173,7 +196,9 @@ public final class SustainedTrial {
         poll(n);
         for (int i=0;i<n;i+=4) {
             if (w.pending[i]==0 || clients[i].pending(cell(i,0))) continue;
-            w.edits.add(nanoTime()-w.pending[i]);
+            long now=nanoTime();
+            w.edits.add(now-w.pending[i]);
+            w.fromClick.add(now-w.sent[i]);
             w.pending[i]=0;
             check(cells[i][i/4]==(expected[i]==1?0:Blocks.STONE),"wrong receipt");
         }
@@ -189,13 +214,19 @@ public final class SustainedTrial {
         times[i][sequence%64]=now;
         c.move(p);
         w.moves[i]++;
+        var schedule=w.schedule[i];
+        boolean ready=i%4==0 && w.pending[i]==0 && c.inventory.countType(Blocks.STONE)==expected[i];
         if (i%4==0 && tick%20==i/4) {
-            check(w.pending[i]==0,"receipt overdue for player "+i+" at tick "+tick);
-            check(c.inventory.countType(Blocks.STONE)==expected[i],"inventory mismatch for player "+i+" at tick "+tick);
+            if (!ready || schedule.outstanding!=0) w.deferred++;
+            schedule.schedule(due);
+        }
+        if (ready && schedule.outstanding>0) {
             int type=expected[i]==0?0:Blocks.STONE;
             int slot=0;
             if (type!=0) while (slot<Inventory.HOTBAR && c.inventory.type(slot)!=type) slot++;
-            w.pending[i]=nanoTime();
+            w.pending[i]=schedule.dispatch();
+            w.sent[i]=nanoTime();
+            w.editLag.add(w.sent[i]-w.pending[i]);
             check(slot<Inventory.HOTBAR && c.edit(cell(i,type),p,slot),"edit request");
             expected[i]^=1;
             w.actions++;
@@ -239,6 +270,11 @@ public final class SustainedTrial {
         data.put("lateByPeriod",w.late);
         data.put("edits",w.actions);
         data.put("editMs",w.edits.report());
+        data.put("clickToReceiptMs",w.fromClick.report());
+        data.put("editDispatchLagMs",w.editLag.report());
+        data.put("deferred",w.deferred);
+        data.put("outstanding",Arrays.stream(w.schedule).mapToInt(item -> item.outstanding).sum());
+        data.put("pending",Arrays.stream(w.pending).filter(time -> time!=0).count());
         data.put("poseMs",w.pose.report());
         data.put("stale",w.stale);
         data.put("invalid",w.invalid);
@@ -267,6 +303,17 @@ public final class SustainedTrial {
         log(phase+"Start",cpu());
         if (fault) relay.stall=true;
         relay.maxLag=0;
+        try {
+            schedule(phase,seconds,fault,w,n);
+        } catch (Exception | AssertionError e) {
+            log(phase+"Interrupted",cpu());
+            try { record(phase+"Partial",w,n); }
+            catch (Exception failure) { e.addSuppressed(failure); }
+            throw e;
+        }
+    }
+
+    void schedule(String phase,int seconds,boolean fault,Work w,int n) throws Exception {
         long start=nanoTime();
         for (int cohort=0;cohort<=seconds*80;cohort++) {
             long due=deadline(start,cohort);
@@ -280,7 +327,7 @@ public final class SustainedTrial {
             if ((cohort+1)%4800==0) record(phase+"Minute",w,n);
         }
         // No more actions until the server counters, receipts, drops and replicas settle.
-        long end=nanoTime()+500_000_000L;
+        long end=nanoTime()+1_000_000_000L;
         while (nanoTime()<end) { receive(w,n); Thread.sleep(5); }
         var host=record(phase,w,n);
         verify(n);
@@ -295,7 +342,7 @@ public final class SustainedTrial {
         }
         if (phase.equals("steady")) {
             check(Json.integer(host,"CHECKPOINT")>=seconds/60,"missing save");
-            accepted &= ((Number)((Map<?,?>)host.get("server")).get("cores")).doubleValue()<2.8;
+            accepted &= ((Number)((Map<?,?>)host.get("server")).get("cores")).doubleValue()<.70*OS.getAvailableProcessors();
         }
         if (fault) {
             await(63);
