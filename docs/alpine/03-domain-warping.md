@@ -75,3 +75,5 @@ The lab changes no saved worlds. Before adopting a warp, compare several seeds, 
 **Check your understanding.** Why does changing spacing do nothing at zero strength? Both offsets are multiplied by zero. What happens if every point gets the same nonzero offset? The entire pattern shifts without bending.
 
 **Next lesson.** We will measure how quickly height changes across neighbouring columns, and how to distinguish a steep cliff from a rounded crest.
+
+[Continue to Lesson 04 · Slope and curvature](04-slope-curvature.md)
