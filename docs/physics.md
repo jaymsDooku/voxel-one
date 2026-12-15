@@ -1,6 +1,7 @@
 # Engine physics
 
 See the [physics performance roadmap](physics-perf/README.md) for headless reproduction, archived runs and fixed budgets.
+See [sustained update costs](physics-perf/round2/README.md) for round two and the corresponding short controls.
 
 Launch the native playground with `java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-lab` after `mvn package`. The lab uses synthetic scenes. It does not open a network connection, load an account, or edit a city or sandbox save. Escape closes it. F10 records the framebuffer through the game's recorder.
 
