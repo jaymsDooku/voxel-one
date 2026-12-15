@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:17:04+00:00",
+  "updatedAt": "2026-12-15T03:17:13+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5989,11 +5989,31 @@
           "kind": "image",
           "label": "den004 preview.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den004-preview.png"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-005 \u00b7 Introduce adaptive bricks behind chunk reads",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/280"
+        },
+        {
+          "kind": "report",
+          "label": "den005 16.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den005-16.csv"
+        },
+        {
+          "kind": "report",
+          "label": "den005 8.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den005-8.csv"
+        },
+        {
+          "kind": "report",
+          "label": "den005 layouts.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den005-layouts.csv"
         }
       ],
       "status": "in_progress",
-      "note": "DEN-004 merged in #277. Four of twelve stories complete. On Linux llvmpipe, the 98,304-quad checkerboard passed preview, placed, held and dropped rendering and cleanup. DEN-005 compares editable storage layouts.",
-      "updatedAt": "2026-12-15T03:00:00+00:00"
+      "note": "DEN-005 merged in #280. Both engine layouts verified every slot and 2,013,265,920 occupied cells. The 16\u00b3 cache used about 62 MiB of estimated metadata plus 1 GiB of indices. V3 and V6 game read and mesh parity checks passed. Storage results only. DEN-006 covers persistence and synchronization.",
+      "updatedAt": "2026-12-15T03:17:13+00:00"
     },
     {
       "id": "phy-003",
