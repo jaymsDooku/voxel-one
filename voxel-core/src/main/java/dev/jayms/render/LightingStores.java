@@ -9,7 +9,22 @@ import static org.lwjgl.opengl.GL33.*;
  * Released stores and scratch memory are reused; sky depth/buffer capacity grow geometrically.
  */
 final class LightingStores implements AutoCloseable {
-    private record Shape(int internal,int width,int height,int depth) {}
+    private record Shape(int internal, int width, int height, int depth) {
+        boolean fits(int format, int w, int h, int d, boolean growDepth) {
+            if (internal != format || width != w || height != h) return false;
+            return growDepth ? depth >= d : depth == d;
+        }
+
+        long bytes() {
+            int bytesPerTexel = switch (internal) {
+                case GL_RGBA16F -> 8;
+                case GL_R16F -> 2;
+                default -> 4;
+            };
+            return (long) width * height * depth * bytesPerTexel;
+        }
+    }
+
     private static final int GENERATIONS = 2;
 
     private abstract static class Store {
@@ -248,20 +263,42 @@ final class LightingStores implements AutoCloseable {
         return free || buffers.size() < GENERATIONS;
     }
 
-    void texture3D(int id,int level,int internal,int w,int h,int d,int format,boolean growDepth){
-        var texture=textures.get(id);var old=texture.levels.get(level);
-        if(old!=null&&old.internal==internal&&old.width==w&&old.height==h&&(growDepth?old.depth>=d:old.depth==d))return;
-        int capacity=d;
-        if(growDepth){int limit=glGetInteger(GL_MAX_3D_TEXTURE_SIZE);capacity=Math.min(limit,Integer.highestOneBit(Math.max(1,d-1))<<1);capacity=Math.max(d,capacity);}
-        long start=System.nanoTime();glTexImage3D(GL_TEXTURE_3D,level,internal,w,h,capacity,0,format,internal==GL_R32I?GL_INT:GL_FLOAT,(FloatBuffer)null);
-        allocationNanos+=System.nanoTime()-start;allocations++;
-        texture.levels.put(level,new Shape(internal,w,h,capacity));
+    void texture3D(
+            int id, int level, int internal, int width, int height, int depth,
+            int format, boolean growDepth) {
+        Texture texture = textures.get(id);
+        Shape existing = texture.levels.get(level);
+        if (existing != null && existing.fits(internal, width, height, depth, growDepth)) return;
+
+        int capacity = growDepth ? atlasDepth(depth) : depth;
+        int type = internal == GL_R32I ? GL_INT : GL_FLOAT;
+        long start = System.nanoTime();
+        glTexImage3D(GL_TEXTURE_3D, level, internal, width, height, capacity, 0, format, type, (FloatBuffer) null);
+        allocationNanos += System.nanoTime() - start;
+        allocations++;
+        texture.levels.put(level, new Shape(internal, width, height, capacity));
     }
-    void bufferData(int id,long bytes){
-        var b=buffers.get(id);if(b.capacity>=bytes)return;
-        long capacity=Math.max(65536,Long.highestOneBit(Math.max(1,bytes-1))<<1);
-        long start=System.nanoTime();glBufferData(GL_TEXTURE_BUFFER,capacity,GL_DYNAMIC_DRAW);allocationNanos+=System.nanoTime()-start;allocations++;b.capacity=capacity;
+
+    // Round up to a power of two, limiting spare layers to the GPU's texture depth.
+    private static int atlasDepth(int required) {
+        int limit = glGetInteger(GL_MAX_3D_TEXTURE_SIZE);
+        int rounded = Integer.highestOneBit(Math.max(1, required - 1)) << 1;
+        return Math.max(required, Math.min(limit, rounded));
     }
+
+    void bufferData(int id, long bytes) {
+        Buffer buffer = buffers.get(id);
+        if (buffer.capacity >= bytes) return;
+
+        long rounded = Long.highestOneBit(Math.max(1, bytes - 1)) << 1;
+        long capacity = Math.max(64 * 1024, rounded);
+        long start = System.nanoTime();
+        glBufferData(GL_TEXTURE_BUFFER, capacity, GL_DYNAMIC_DRAW);
+        allocationNanos += System.nanoTime() - start;
+        allocations++;
+        buffer.capacity = capacity;
+    }
+
     void releaseTexture(int id) {
         if (id == 0) return;
         Texture texture = textures.get(id);
@@ -361,6 +398,14 @@ final class LightingStores implements AutoCloseable {
         }
     }
 
-    long retainedBytes(){long bytes=(long)PIXEL_SLOTS*PIXEL_UNIT_BYTES;for(var t:textures.values())for(var s:t.levels.values()){int stride=s.internal==GL_RGBA16F?8:s.internal==GL_R16F?2:4;bytes+=(long)s.width*s.height*s.depth*stride;}for(var b:buffers.values())bytes+=b.capacity;return bytes;}
+
+    long retainedBytes() {
+        long bytes = (long) PIXEL_SLOTS * PIXEL_UNIT_BYTES;
+        for (Texture texture : textures.values())
+            for (Shape level : texture.levels.values()) bytes += level.bytes();
+        for (Buffer buffer : buffers.values()) bytes += buffer.capacity;
+        return bytes;
+    }
+
     @Override public void close(){if(closed)return;closed=true;for(int i=0;i<PIXEL_SLOTS;i++){if(pixelFences[i]!=0){glDeleteSync(pixelFences[i]);pixelFences[i]=0;}if(pixelBuffers[i]!=0){glDeleteBuffers(pixelBuffers[i]);pixelBuffers[i]=0;}}for(var t:textures.values()){if(t.fence!=0)glDeleteSync(t.fence);glDeleteTextures(t.id);}for(var b:buffers.values()){if(b.fence!=0)glDeleteSync(b.fence);glDeleteBuffers(b.id);}textures.clear();buffers.clear();MemoryUtil.memFree(integers);MemoryUtil.memFree(pixels);}
 }

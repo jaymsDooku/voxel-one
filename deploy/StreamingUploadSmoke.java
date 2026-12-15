@@ -308,6 +308,45 @@ public class StreamingUploadSmoke {
         }
     }
 
+    private static void storeCapacity() {
+        try (var stores = new LightingStores()) {
+            long initial = stores.retainedBytes();
+            long allocations = stores.allocations;
+            int atlas = stores.texture("sky");
+            glBindTexture(GL_TEXTURE_3D, atlas);
+            stores.texture3D(atlas, 0, GL_R32I, 2, 3, 5, GL_RED_INTEGER, true);
+            check(glGetTexLevelParameteri(GL_TEXTURE_3D, 0, GL_TEXTURE_DEPTH) == 8, "Atlas depth rounded up");
+            stores.texture3D(atlas, 0, GL_R32I, 2, 3, 7, GL_RED_INTEGER, true);
+            check(stores.allocations == allocations + 1, "Spare atlas layers reused");
+            check(stores.retainedBytes() == initial + 2 * 3 * 8 * 4, "Spare layers count toward memory");
+            stores.texture3D(atlas, 0, GL_R32I, 2, 3, 7, GL_RED_INTEGER, false);
+            check(glGetTexLevelParameteri(GL_TEXTURE_3D, 0, GL_TEXTURE_DEPTH) == 7, "Exact depth requested");
+
+            int buffer = stores.buffer();
+            glBindBuffer(GL_TEXTURE_BUFFER, buffer);
+            stores.bufferData(buffer, 4);
+            stores.bufferData(buffer, 65536);
+            check(stores.allocations == allocations + 3, "Minimum buffer capacity reused");
+            stores.bufferData(buffer, 65537);
+            check(glGetBufferParameteri(GL_TEXTURE_BUFFER, GL_BUFFER_SIZE) == 131072, "Buffer grew once");
+            long exact = initial + 2 * 3 * 7 * 4 + 131072;
+            check(stores.retainedBytes() == exact, "Allocated bytes tracked");
+
+            int distance = stores.texture("distance");
+            glBindTexture(GL_TEXTURE_3D, distance);
+            stores.texture3D(distance, 0, GL_R16F, 4, 2, 2, GL_RED, false);
+            long withDistance = exact + 4 * 2 * 2 * 2;
+            check(stores.retainedBytes() == withDistance, "Single-channel half floats use two bytes");
+
+            int radiance = stores.texture("radiance");
+            glBindTexture(GL_TEXTURE_3D, radiance);
+            stores.texture3D(radiance, 0, GL_RGBA16F, 4, 2, 2, GL_RGBA, false);
+            stores.texture3D(radiance, 1, GL_RGBA16F, 2, 1, 1, GL_RGBA, false);
+            check(stores.retainedBytes() == withDistance + (4 * 2 * 2 + 2) * 8,
+                    "All half-float RGBA mip levels count toward memory");
+        }
+    }
+
     private static void storeOwnership() {
         try (var stores = new LightingStores()) {
             int firstSky = stores.texture("sky");
@@ -336,6 +375,7 @@ public class StreamingUploadSmoke {
         try {
             check(glfwInit(),"GLFW init");glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,3);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
             handle=glfwCreateWindow(320,240,"Voxel One staged upload integration",0,0);check(handle!=0,"GL 3.3 window");glfwMakeContextCurrent(handle);GL.createCapabilities();glfwSwapInterval(0);
+            storeCapacity();
             storeOwnership();
             skyPublication();
             ownerBudgets();skyDirectory();coverageRebase(false);coverageRebase(true);
