@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T12:09:24+00:00",
+  "updatedAt": "2026-12-15T12:18:37+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7339,11 +7339,81 @@
           "kind": "report",
           "label": "ft6 optin candidate.zip",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-optin-candidate.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 irradiance.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-irradiance.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 disabled summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-disabled-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft6 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "PR #332 at 91aef959. Opt-in depth lowered median p95 from 431.9 to 213.2 ms in three 640\u00d7360 pairs and from 2,277 to 1,039 ms in one 1080p pair on Mesa software rendering. Investigating lighting variation before enabling by default.",
-      "updatedAt": "2026-12-15T12:09:24+00:00"
+      "note": "FT-006. The guarded default lowered median warm p95 from 376.4 to 195.1 ms (48.2%) at 640\u00d7360. A single 1080p pair fell from 2,277.2 to 965.5 ms. Both use Mesa software rendering.",
+      "updatedAt": "2026-12-15T12:18:37+00:00"
     },
     {
       "id": "net-07",
