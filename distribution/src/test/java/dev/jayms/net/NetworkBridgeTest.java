@@ -212,9 +212,9 @@ class NetworkBridgeTest {
     }
 
     @Test void reserveBothBatchesBeforeChangingTheAuthoritativeRevision() throws Exception {
-        var path=directory.resolve("full.dat");
         var models=new ModelLibrary();
         for (int remaining : List.of(9,10)) {
+            var path=directory.resolve("full-"+remaining+".dat");
             try (var out=new DataOutputStream(Files.newOutputStream(path))) {
                 out.writeInt(Protocol.MAGIC);
                 out.writeInt(-9);
@@ -392,6 +392,64 @@ class NetworkBridgeTest {
             assertTrue(a.loadBridge(aim(a,15),15,80,24));
             until(() -> a.bridgeResult().sequence()==2,a);
             assertEquals(2,a.bridgeResult().body());
+        }
+    }
+
+    @Test void receiptSurvivesLostCheckpointAndCannotLeakBeforeCommit() throws Exception {
+        var live = directory.resolve("committing.dat");
+        var crash = directory.resolve("crash.dat");
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var streams = new MultiplayerServer.Streams() {
+            public long bridgeNanos() { return 0; }
+            public void phase(DurableStore.Phase phase) throws IOException {
+                if (phase == DurableStore.Phase.PREPARED) {
+                    entered.countDown();
+                    try {
+                        if (!release.await(5,TimeUnit.SECONDS)) throw new IOException("Gate timeout");
+                    } catch (InterruptedException e) { throw new IOException(e); }
+                }
+                if (phase == DurableStore.Phase.COMMITTED) throw new IOException("Publication interrupted");
+            }
+        };
+        var request = new Load(7,15,80,24);
+        Result receipt;
+        try (var server = start(SessionProfile.STANDARD, live, streams); var a = join(server,"alice")) {
+            server.applyCityEdits(fixture());
+            assertTrue(a.subscribeBridges());
+            until(a::bridgeReady,a);
+            observed.get(a.id).clear();
+            a.move(aim(a,15));
+            assertTrue(a.requestBridge(request));
+            try {
+                assertTrue(entered.await(5,TimeUnit.SECONDS));
+                long ticks = server.metricsSnapshot().activity().get(ServerMetrics.Operation.TICK).work().completed();
+                until(() -> server.metricsSnapshot().activity().get(ServerMetrics.Operation.TICK).work().completed() > ticks,a);
+                assertNull(a.bridge());
+                assertNull(a.bridgeResult());
+                assertTrue(observed.get(a.id).stream().noneMatch(e -> e.type()==Blocks.AIR));
+                assertThrows(IllegalStateException.class, () -> server.applyCityEdits(List.of(new Edit(15,80,24,0))));
+            } finally {
+                release.countDown();
+            }
+            until(() -> a.bridge()!=null && a.bridgeResult()!=null,a);
+            receipt = a.bridgeResult();
+            assertTrue(receipt.accepted());
+            assertFalse(Files.exists(live));
+            for (var suffix : List.of(".journal",".after",".after.city"))
+                Files.copy(Path.of(live+suffix),Path.of(crash+suffix));
+        }
+        // The fixture has no canonical world. Server startup must recover before seed selection.
+        try (var server = start(SessionProfile.STANDARD,crash,new Clock()); var a = join(server,"alice")) {
+            assertTrue(a.subscribeBridges());
+            a.move(aim(a,15));
+            until(() -> a.bridge()!=null,a);
+            assertEquals(receipt,send(a,request));
+            assertFalse(send(a,new Load(7,17,80,24)).accepted());
+            assertFalse(send(a,new Load(6,15,80,24)).accepted());
+            assertEquals(1,server.bridgeJournal().lastBody());
+            assertEquals(fixture().size()+5,server.bridgeJournal().revision());
+            assertTrue(observed.get(a.id).isEmpty());
         }
     }
 

@@ -9,13 +9,14 @@ import dev.jayms.net.Protocol.Pose;
 import dev.jayms.player.PlayerDimensions;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 import org.joml.Vector3f;
 
 /** Server monitor only. One compound at a time, with an edit reservation until landing. */
 final class BridgeAuthority {
     interface Commit {
-        void apply(List<Edit> batch, boolean settling) throws IOException;
+        CompletableFuture<Boolean> apply(List<Edit> batch, boolean settling);
     }
 
     private static final class Account {
@@ -29,6 +30,13 @@ final class BridgeAuthority {
     private final Predicate<Edit> occupied;
     private final Commit commit;
     private long tick, remainder, lastBody;
+    private boolean committing, loading;
+    boolean committing() { return committing; }
+
+    boolean enteringLanding(Pose pose) {
+        return committing && !loading && landing.stream().anyMatch(e -> SpatialIndex.overlaps(pose,e,world.models()));
+    }
+
     private SpanLedger deck;
     private BridgeFall simulation;
     private List<Edit> landing = List.of();
@@ -52,7 +60,23 @@ final class BridgeAuthority {
         return new Result(tick, load.sequence(), 0, message);
     }
 
-    Result request(String name, Pose pose, boolean eligible, Load load) {
+    CompletableFuture<Result> request(String name, Pose pose, boolean eligible, Load load) {
+        if (committing) throw new IllegalStateException("Bridge commit in progress");
+        var result = prepare(name, pose, eligible, load);
+        if (!loading) return CompletableFuture.completedFuture(result);
+        committing = true;
+        return commit.apply(deck.removals(), false).thenApply(saved -> {
+            committing = loading = false;
+            if (saved) return result;
+            clearMoving();
+            lastBody--;
+            var failure = denied(load,"Could not save bridge load");
+            accounts.get(name).recent.put(load.sequence(),new Receipt(load,failure));
+            return failure;
+        });
+    }
+
+    private Result prepare(String name, Pose pose, boolean eligible, Load load) {
         if (load.sequence() <= 0) return denied(load,"Invalid bridge sequence");
         // Never evict a high-water mark and accidentally admit a replay.
         if (accounts.size() >= BridgeJournal.MAX_ACCOUNTS && !accounts.containsKey(name)) return denied(load,"Bridge account limit");
@@ -94,18 +118,7 @@ final class BridgeAuthority {
         account.recent.put(account.last,new Receipt(load,result));
         if (account.recent.size() > BridgeJournal.MAX_RECEIPTS)
             account.recent.remove(account.recent.keySet().iterator().next());
-        if (result.accepted()) {
-            try {
-                // Stage ID, receipt and pose before the checkpoint. The owner publishes
-                // voxel edits only after the atomic file replacement succeeds.
-                commit.apply(deck.removals(),false);
-            } catch (IOException failure) {
-                clearMoving();
-                lastBody--;
-                result = denied(load,"Could not save bridge load");
-                account.recent.put(account.last,new Receipt(load,result));
-            }
-        }
+        loading = result.accepted();
         return result;
     }
 
@@ -125,11 +138,13 @@ final class BridgeAuthority {
                     && edit.y()<=first.y()+1 && edit.y()>=first.y()-deck.fall()-1) return false;
         }
         var projected = new ArrayList<>(batch);
+        if (loading) projected.addAll(deck.removals());
         projected.addAll(landing);
         return edits.canRememberAll(projected);
     }
 
     void advance(long nanos) {
+        if (committing) return;
         remainder += Math.min(nanos,1_000_000_000L) * 120;
         int steps = (int)(remainder / 1_000_000_000L);
         remainder %= 1_000_000_000L;
@@ -142,15 +157,15 @@ final class BridgeAuthority {
         }
         for (int i=0; i<steps; i++) {
             if (simulation.advance(1f/120)) {
-                try {
-                    commit.apply(landing,true);
-                } catch (IOException failure) {
-                    return; // Retry this landed pose without moving or publishing a partial batch.
-                }
-                var body = body(true);
-                clearMoving();
-                sleeping.put(body.id(),body);
-                index(body.span(),true,true);
+                committing = true;
+                commit.apply(landing,true).thenAccept(saved -> {
+                    committing = false;
+                    if (!saved) return; // retry the landed pose on the next step
+                    var body = body(true);
+                    clearMoving();
+                    sleeping.put(body.id(),body);
+                    index(body.span(),true,true);
+                });
                 break;
             }
         }
@@ -196,6 +211,7 @@ final class BridgeAuthority {
         private float offset;
 
         Message next(Pose pose) {
+            if (committing) return null;
             if (deck == null || !interested(pose)) {
                 if (visible == 0) return null;
                 var removal = new Remove(tick, visible);
@@ -208,7 +224,7 @@ final class BridgeAuthority {
                 offset = dy;
                 return new Snapshot(tick,deck,dy);
             }
-            if (offset == dy) return null;
+            if (offset <= dy) return null;
             offset = dy;
             return new Delta(tick,visible,dy);
         }

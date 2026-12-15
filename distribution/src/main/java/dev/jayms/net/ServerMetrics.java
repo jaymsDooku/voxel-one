@@ -57,7 +57,7 @@ public final class ServerMetrics {
         MODEL_RATE, MODEL_DENIED, UNKNOWN_MESSAGE, OUTPUT_QUEUE
     }
 
-    public enum Operation { COMMAND, TICK, CHECKPOINT }
+    public enum Operation { COMMAND, TICK, CAPTURE, CHECKPOINT }
     public record Traffic(long messages, long bytes, long failedFrames, long failedBytes) {}
     public record Timing(long completed, long failures, long totalNanos, long maxNanos,
                          int active, long oldestActiveNanos) {}

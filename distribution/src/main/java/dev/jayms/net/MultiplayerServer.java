@@ -26,6 +26,7 @@ public final class MultiplayerServer implements AutoCloseable {
 
     // Package-private stream boundary for deterministic backpressure and filesystem tests.
     interface Streams {
+        default void phase(DurableStore.Phase phase) throws IOException {}
         default boolean deliverChunkDelta(BrickEdits.Frame delta) { return true; }
         default void flushed(int id, Frame frame) {}
         default void visibility(int near, int far) {}
@@ -62,7 +63,6 @@ public final class MultiplayerServer implements AutoCloseable {
     private ModelLibrary models = new ModelLibrary();
     private int nextDrop;
     private CitySimulation city;
-    private Path citySave;
     private long lastTick = System.nanoTime();
     private int cityTicks;
     private final BridgeAuthority bridges;
@@ -74,6 +74,11 @@ public final class MultiplayerServer implements AutoCloseable {
             snapshots = new Semaphore(4);
     private final ExecutorService workers = Executors.newCachedThreadPool();
     private final ScheduledExecutorService saves = Executors.newSingleThreadScheduledExecutor();
+    private final DurableStore store;
+    private final ExecutorService writer = Executors.newSingleThreadExecutor();
+    // One ordinary capture plus a reserved slot for the one possible pending bridge.
+    private int inFlight;
+    private final Object closeLock = new Object();
     private final Path save;
     private volatile boolean running = true;
     /** Fixed transport codes for isolated integration diagnostics; never includes account data. */
@@ -160,6 +165,7 @@ public final class MultiplayerServer implements AutoCloseable {
         this.streams = streams;
         terrain = new Terrain(seed, requestedGenerator);
         this.save = save;
+        store = save == null ? null : new DurableStore(save, streams);
         this.accounts = accounts;
         BridgeJournal journal=null;
         if (save != null && Files.exists(save)) {
@@ -235,7 +241,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 ? new ChunkStream(terrain.version,models,edits.values()) : null;
         voxels = new WorldVoxels(terrain);
         edits.values().forEach(voxels::apply);
-        citySave = save == null ? null : save.resolveSibling(save.getFileName() + ".city");
+        Path citySave = save == null ? null : save.resolveSibling(save.getFileName() + ".city");
         CityFrame savedCity = CitySimulation.load(citySave);
         city =
                 new CitySimulation(
@@ -300,17 +306,7 @@ public final class MultiplayerServer implements AutoCloseable {
         if (profile == SessionProfile.DETAIL)
             saves.scheduleAtFixedRate(this::sendDetail, 50, 50, TimeUnit.MILLISECONDS);
         saves.scheduleWithFixedDelay(this::tickItems, 100, 100, TimeUnit.MILLISECONDS);
-        saves.scheduleAtFixedRate(
-                () -> {
-                    try {
-                        persist();
-                    } catch (IOException e) {
-                        System.err.println("World save failed: " + e.getMessage());
-                    }
-                },
-                60,
-                60,
-                TimeUnit.SECONDS);
+        saves.scheduleAtFixedRate(this::autosave, 60, 60, TimeUnit.SECONDS);
     }
 
     public int port() {
@@ -540,7 +536,7 @@ public final class MultiplayerServer implements AutoCloseable {
             snapshots.release();
             snapshotHeld = false;
             synchronized (this) {
-                if (peer.catchupOverflow) return; // No partial admission or READY acknowledgement.
+                if (!running || peer.catchupOverflow) return; // No partial admission or READY acknowledgement.
                 peer.enqueue(new Event(Protocol.READY, null, null, null, 0, false));
                 for (var model : models.entries())
                     if (initialModels.get(model.id()) == null) peer.enqueue(modelEvent(model));
@@ -675,6 +671,8 @@ public final class MultiplayerServer implements AutoCloseable {
                 synchronized (this) {
                     try (sample) {
                         sample.acquired();
+                        if (type == Protocol.BRIDGE_SUBSCRIBE) awaitBridge();
+                        if (!running) return;
                         if (type == Protocol.BRIDGE_SUBSCRIBE) {
                             if (city.config().city() || peer.bridge != null)
                                 throw new IOException("Invalid bridge subscription");
@@ -684,9 +682,12 @@ public final class MultiplayerServer implements AutoCloseable {
                         } else if (type == Protocol.BRIDGE_LOAD) {
                             if (peer.bridge == null) throw new IOException("Missing bridge subscription");
                             advanceBridges();
-                            var result = bridges.request(peer.name,peer.pose,canLoadBridge(peer),load);
-                            peer.enqueue(result.frame());
-                            for (var recipient : peers.values()) sendBridge(recipient);
+                            awaitBridge();
+                            var requester = peer;
+                            bridges.request(peer.name,peer.pose,canLoadBridge(peer),load).thenAccept(result -> {
+                                requester.enqueue(result.frame());
+                                for (var recipient : peers.values()) sendBridge(recipient);
+                            });
                         } else if (type == Protocol.CITY_COMMAND) {
                             cityCommandStage = CityCommandStage.RUNNING;
                             String result;
@@ -1169,6 +1170,12 @@ public final class MultiplayerServer implements AutoCloseable {
 
     synchronized Set<Long> bridgeBodies(dev.jayms.ChunkPos chunk) { return bridges.bodiesIn(chunk); }
 
+    // Only the peer handling a conflicting request waits. No command mutation has begun.
+    private void awaitBridge() throws IOException {
+        while (running && bridges.committing()) awaitChange();
+        if (!running) throw new IOException("Server stopped");
+    }
+
     private void advanceBridges() {
         long now=streams.bridgeNanos();
         bridges.advance(now - bridgeTime);
@@ -1221,6 +1228,8 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private void checkPose(Peer peer, Protocol.Pose pose) throws IOException {
+        while (running && bridges.enteringLanding(pose)) awaitChange();
+        if (!running) throw new IOException("Server stopped");
         if (!pose.validFor(terrain.version) || pose.id() != peer.pose.id() || !models.has(pose.heldItem())) {
             metrics.reject(Rejection.INVALID_MOVEMENT);
             recordTransportFailure(TransportFailure.INVALID_MOVEMENT);
@@ -1241,8 +1250,8 @@ public final class MultiplayerServer implements AutoCloseable {
                         surface = y;
                         break;
                     }
-                if (surface <= terrain.maxY() - 2)
-                    return new Protocol.Pose(id, x + .5f, surface + 1.01f, z + .5f, -90, 0);
+                var spawn = new Protocol.Pose(id, x + .5f, surface + 1.01f, z + .5f, -90, 0);
+                if (surface <= terrain.maxY() - 2 && !bridges.enteringLanding(spawn)) return spawn;
             }
         throw new IOException("Spawn area is blocked; clear space before joining.");
     }
@@ -1560,6 +1569,7 @@ public final class MultiplayerServer implements AutoCloseable {
             voxels.apply(edit);
             WorldVoxels.remember(edits, edit);
         }
+        if (!running) return; // finish a committed batch during shutdown without broadcasting
         if (chunks != null) {
             publishChunks(batch);
             return;
@@ -1595,26 +1605,100 @@ public final class MultiplayerServer implements AutoCloseable {
         }
     }
 
-    void persist() throws IOException {
-        if (save == null) return;
-        var sample = metrics.new Sample(Operation.CHECKPOINT);
-        synchronized (this) {
-            try (sample) {
-                sample.acquired();
-                persistLocked();
-                sample.success();
-            }
+    private void awaitChange() throws IOException {
+        try { wait(); }
+        catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException();
         }
     }
 
-    private void persistLocked() throws IOException {
-        writeWorld(List.of(),false);
-        city.save(citySave);
+    void persist() throws IOException {
+        if (save == null) return;
+        CompletableFuture<Boolean> barrier;
+        synchronized (this) {
+            while (running && inFlight != 0) awaitChange();
+            if (!running) throw new IOException("Server stopped");
+            barrier = submit(List.of(), false);
+        }
+        awaitSave(barrier);
     }
 
-    private void commitBridge(List<Protocol.Edit> batch, boolean settling) throws IOException {
-        if (save != null) writeWorld(batch,settling);
+    private static void awaitSave(CompletableFuture<Boolean> barrier) throws IOException {
+        try { barrier.join(); }
+        catch (CompletionException failure) { throw new IOException("Checkpoint failed", failure.getCause()); }
+    }
+
+    synchronized void autosave() {
+        if (running && save != null && inFlight == 0)
+            submit(List.of(), false).exceptionally(error -> {
+                System.err.println("World save failed: " + error.getMessage());
+                return false;
+            });
+    }
+
+    private CompletableFuture<Boolean> commitBridge(List<Protocol.Edit> batch, boolean settling) {
+        if (save != null) return submit(batch, settling).exceptionally(error -> {
+            if (error instanceof DurableStore.Uncertain) throw new CompletionException(error);
+            return false;
+        });
         publishEdits(batch);
+        return CompletableFuture.completedFuture(true);
+    }
+
+    // Completion and all dependent bridge actions run under this monitor. No disk access here.
+    private CompletableFuture<Boolean> submit(List<Protocol.Edit> staged, boolean settling) {
+        var done = new CompletableFuture<Boolean>();
+        Image image;
+        try (var capture = metrics.new Sample(Operation.CAPTURE)) {
+            capture.acquired();
+            var players = new HashMap<String,Inventory>();
+            inventories.forEach((name, inventory) -> players.put(name, inventory.copy()));
+            image = new Image(terrain.seed, brickSave, models.copy(), checkpointEdits(staged),
+                    players, Map.copyOf(health), List.copyOf(drops.values()),
+                    bridges.hasJournal() ? bridges.journal(staged, settling) : null, city.capture());
+            capture.success();
+        } catch (RuntimeException failure) {
+            done.completeExceptionally(failure);
+            return done;
+        }
+        var sample = metrics.new Sample(Operation.CHECKPOINT);
+        inFlight++;
+        writer.execute(() -> {
+            Throwable error = null;
+            try (sample) {
+                sample.acquired();
+                store.commit(UUID.randomUUID(), image.city.hasHistory(), (world, city) -> {
+                    image.write(streams.checkpoint(world));
+                    image.city.save(city);
+                });
+                sample.success();
+            } catch (IOException | RuntimeException failure) {
+                error = failure;
+            }
+            synchronized (this) {
+                inFlight--;
+                if (error == null && !staged.isEmpty()) {
+                    try { publishEdits(staged); }
+                    catch (RuntimeException failure) {
+                        // The journal already owns this transition. Restart before any more captures.
+                        error = new DurableStore.Uncertain(failure);
+                    }
+                }
+                if (error instanceof DurableStore.Uncertain) {
+                    // Never send a definitive rejection for an operation that could replay.
+                    System.err.println(error.getMessage());
+                    if (running) stopLocked();
+                    writer.shutdown();
+                }
+                notifyAll();
+                if (error == null) {
+                    done.complete(true);
+                    if (running && settling) for (var recipient : peers.values()) sendBridge(recipient);
+                } else done.completeExceptionally(error);
+            }
+        });
+        return done;
     }
 
     // Full-cell writes replace all prior subdivisions in the same order as History.remember.
@@ -1628,41 +1712,33 @@ public final class MultiplayerServer implements AutoCloseable {
         return new BrickEdits.Frame(terrain.version,-1,edits.revision()+staged.size(),saved);
     }
 
-    private void writeWorld(List<Protocol.Edit> staged, boolean settling) throws IOException {
-        boolean journaled = bridges.hasJournal();
-        Path absolute = save.toAbsolutePath();
-        Files.createDirectories(absolute.getParent());
-        Path temp = absolute.resolveSibling(absolute.getFileName() + ".tmp");
-        try (var out = new DataOutputStream(streams.checkpoint(temp))) {
-            out.writeInt(Protocol.MAGIC);
-            out.writeInt(journaled ? -10 : brickSave ? -9 : -8);
-            out.writeLong(terrain.seed);
-            out.writeInt(terrain.version);
-            models.write(out);
-            if (journaled || brickSave) BrickEdits.write(out, checkpointEdits(staged), models);
-            else {
-                out.writeInt(edits.size());
-                for (var e : edits.values()) e.write(out);
+    private record Image(long seed, boolean packed, ModelLibrary models, BrickEdits.Frame frame,
+                         Map<String,Inventory> inventories, Map<String,Integer> health, List<ItemDrop> drops,
+                         BridgeJournal journal, CitySimulation.Checkpoint city) {
+        void write(OutputStream stream) throws IOException {
+            try (var out = new DataOutputStream(new BufferedOutputStream(stream))) {
+                if (inventories.size() > 10000 || drops.size() > 100000)
+                    throw new IOException("Server save capacity exceeded");
+                out.writeInt(Protocol.MAGIC);
+                out.writeInt(journal != null ? -10 : packed ? -9 : -8);
+                out.writeLong(seed);
+                out.writeInt(frame.generator());
+                models.write(out);
+                if (journal != null || packed) BrickEdits.write(out, frame, models);
+                else {
+                    out.writeInt(frame.edits().size());
+                    for (var edit : frame.edits()) edit.write(out);
+                }
+                out.writeInt(inventories.size());
+                for (var e : inventories.entrySet()) {
+                    out.writeUTF(e.getKey());
+                    e.getValue().write(out);
+                    out.writeByte(health.getOrDefault(e.getKey(), 20));
+                }
+                out.writeInt(drops.size());
+                for (var drop : drops) drop.write(out);
+                if (journal != null) journal.write(out);
             }
-            out.writeInt(inventories.size());
-            for (var e : inventories.entrySet()) {
-                out.writeUTF(e.getKey());
-                e.getValue().write(out);
-                out.writeByte(health.getOrDefault(e.getKey(), 20));
-            }
-            out.writeInt(drops.size());
-            for (ItemDrop drop : drops.values()) drop.write(out);
-            if (journaled) bridges.journal(staged,settling).write(out);
-        }
-        try {
-            Files.move(
-                    temp,
-                    absolute,
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException e) {
-            if (journaled) throw e;
-            Files.move(temp, absolute, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -1680,19 +1756,40 @@ public final class MultiplayerServer implements AutoCloseable {
         return summary.toString();
     }
 
-    @Override
-    public synchronized void close() throws IOException {
-        if (!running) return;
+    private void stopLocked() {
         running = false;
+        notifyAll();
         if (subscriptions != null) System.out.println(subscriptionSummary());
-        listener.close();
+        try { listener.close(); } catch (IOException e) { System.err.println(e.getMessage()); }
         admissions.forEach(this::abortAdmission);
         deadlines.shutdownNow();
         flushTimers.shutdownNow();
         for (var p : peers.values()) p.disconnect();
         workers.shutdownNow();
         saves.shutdownNow();
-        persist();
+    }
+
+    @Override
+    public void close() throws IOException {
+        synchronized (closeLock) {
+            synchronized (this) {
+                if (!running) return;
+                stopLocked();
+            }
+            try {
+                if (save != null) {
+                    CompletableFuture<Boolean> last;
+                    synchronized (this) {
+                        while (inFlight != 0) awaitChange();
+                        if (writer.isShutdown()) throw new IOException("Journal status unknown");
+                        last = submit(List.of(), false);
+                    }
+                    awaitSave(last);
+                }
+            } finally {
+                writer.shutdown();
+            }
+        }
     }
 
     public static void main(String[] args) throws Exception {
