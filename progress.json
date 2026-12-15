@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T22:34:22+00:00",
+  "updatedAt": "2026-12-15T22:40:48+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8544,11 +8544,16 @@
           "kind": "link",
           "label": "Build 5c2f6f2d",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49620416196"
+        },
+        {
+          "kind": "link",
+          "label": "Sandbox 256 verified trace",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49639623534/job/152882684030"
         }
       ],
       "status": "in_progress",
-      "note": "Second Sandbox attempt stopped after 42 full steady minutes with all 256 sessions. Server confirmed pickup ownership. The relay fell 3.91 s behind and heartbeat spacing reached 4.32 s. Moving the same workload and deadlines to isolated CI to test whether host stalls recur.",
-      "updatedAt": "2026-12-15T20:25:22+00:00"
+      "note": "Sandbox 256 passed on isolated CI at 6cf09799. 204 desktop and 52 HTTP mobile sessions stayed active for two hours with 57,600 edits, 120 saves and successful reconnect and restart. Server retained heap is inconclusive. City 128 underway.",
+      "updatedAt": "2026-12-15T22:40:48+00:00"
     },
     {
       "id": "perf-09",
