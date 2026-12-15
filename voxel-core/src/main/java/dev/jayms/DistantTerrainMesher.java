@@ -183,6 +183,7 @@ public final class DistantTerrainMesher {
         volume.prepare(structures,heights);
         List<DistantStructures.Box> buildings = fine ? List.of() : structures.build(terrain,tile,heights,volume);
         if (step<=8 && !lowestAir.isEmpty()) excavationHalo(tile,heights);
+        var ridges = RidgeCells.select(tile,coverage,heights,structures,volume);
         for (int a = 0; a < 16; a++)
             for (int b = 0; b < 16; b++) {
                 int x = tile.x() + a * step, z = tile.z() + b * step;
@@ -199,10 +200,12 @@ public final class DistantTerrainMesher {
                             error = Math.max(error, Math.abs(h - (terrain.surfaceHeight(x,z) + 1)));
                     }
                 }
-                if (h > Terrain.MIN_Y) {
+                if (groundFaces != null) groundFaces[a*16+b] = mesh.v;
+                int width = ridges!=null && ridges.refined(a,b) ? step/2 : step;
+                if (h > Terrain.MIN_Y) for (int u0=0;u0<step;u0+=width) for (int v0=0;v0<step;v0+=width) {
                     int base = mesh.v;
-                    if (groundFaces != null) groundFaces[a*16+b] = base;
-                    mesh.face(Face.TOP, a * step, h, b * step, step, 0, step, type);
+                    float top = width==step ? h : ridges.height(a*step+u0,b*step+v0);
+                    mesh.face(Face.TOP, a*step+u0, top, b*step+v0, width, 0, width, type);
                     if (evolved) {
                         for (int j = 0; j < 4; j++) {
                             int dx = (int)Face.TOP.vertices()[j*3] * 2;
@@ -218,10 +221,14 @@ public final class DistantTerrainMesher {
                         for (int j = 0; j < 4; j++) {
                             int u = a + (int) Face.TOP.vertices()[j*3];
                             int v = b + (int) Face.TOP.vertices()[j*3+2];
-                            float shade = mean * cornerShade(heights, u, v, h, step);
+                            float shade = mean * cornerShade(heights, u, v, top, step);
                             for (int k = base+j*9+6; k < base+j*9+9; k++) mesh.vertices[k] *= shade;
                         }
                     }
+                }
+                if (ridges!=null) {
+                    ridges.walls(mesh,a,b,type,false);
+                    continue;
                 }
                 float west = !detailed && a == 0 ? Terrain.MIN_Y : heights[a][b + 1];
                 float east = !detailed && a == 15 ? Terrain.MIN_Y : heights[a + 2][b + 1];
@@ -266,7 +273,7 @@ public final class DistantTerrainMesher {
                 }
             }
         if (!fine) {
-            forest(mesh, tile, heights, materials, groundFaces, buildings, volume);
+            forest(mesh, tile, heights, materials, groundFaces, buildings, volume, ridges);
             for (var box : buildings)
                 for (Face side : Face.values())
                     mesh.face(side,box.x(),box.y(),box.z(),box.width(),box.height(),box.depth(),box.material(),box.color());
@@ -276,7 +283,10 @@ public final class DistantTerrainMesher {
         mesh.partition = false; // Subsequent skirts must stay outside the caster prefix.
         if (detailed) skirts(mesh,heights,materials,step,true);
         int border = mesh.i;
-        if (detailed && step > 1 && step <= 16) skirts(mesh,heights,materials,step,false);
+        if (ridges!=null && step<=16) {
+            for (int a=0;a<16;a++) for (int b=0;b<16;b++)
+                ridges.walls(mesh,a,b,materials[a+1][b+1],true);
+        } else if (detailed && step > 1 && step <= 16) skirts(mesh,heights,materials,step,false);
         // Preserve the step proxy where a single tile straddles the water line.
         if (wet && dry) error = Math.max(error, step);
         return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i,mesh.casters,volumeStats),error);
@@ -391,7 +401,7 @@ public final class DistantTerrainMesher {
     }
 
     private void forest(Builder mesh, DistantTerrainPlan.Tile tile, float[][] heights,
-                        int[][] materials, int[] groundFaces, List<DistantStructures.Box> buildings, DistantVolume volume) {
+                        int[][] materials, int[] groundFaces, List<DistantStructures.Box> buildings, DistantVolume volume, RidgeCells ridges) {
         int step = tile.step(), spacing = terrain.treeSpacing(), stride = treeStride(tile.size(),spacing);
         int firstX = Math.floorDiv(tile.x(),spacing*stride)*stride;
         int firstZ = Math.floorDiv(tile.z(),spacing*stride)*stride;
@@ -405,6 +415,7 @@ public final class DistantTerrainMesher {
                 int x = tree.x() - tile.x(), z = tree.z() - tile.z();
                 int u = x/step, v = z/step;
                 float h = volume.replaces(x,z) ? tree.ground()+1 : heights[u+1][v+1];
+                if (ridges!=null && ridges.refined(u,v)) h = ridges.height(x,z);
                 if (h <= Terrain.MIN_Y || materials[u+1][v+1] == Blocks.WATER || edited(tree)) continue;
                 boolean broadleaf = tree.foliage() == Blocks.LEAVES;
                 float width = step <= 4 ? (broadleaf ? 4 : 3)
@@ -434,7 +445,8 @@ public final class DistantTerrainMesher {
             float amount = Math.min(.72f,sum*.14f);
             for (int c = 0; c < 3; c++) {
                 float shade = .75f * (broad[i]*LEAVES[c] + needles[i]*NEEDLES[c]) / sum;
-                for (int j = 0; j < 4; j++) {
+                int points = ridges!=null && ridges.refined(i/16,i%16) ? 16 : 4;
+                for (int j = 0; j < points; j++) {
                     int k = groundFaces[i] + j*9 + 6 + c;
                     mesh.vertices[k] += amount * (shade - mesh.vertices[k]);
                 }

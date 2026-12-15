@@ -63,7 +63,7 @@ final class TerrainPalette {
     }
 
     /** Coarse coverage uses shared world coordinates, even in the outer tile halo. */
-    record Coverage(float top, int material, float r, float g, float b, float error) {
+    record Coverage(float top, int material, float r, float g, float b, float error, float[] quadrants) {
         void blend(float[] vertices, int base) {
             for (int j = 0; j < 4; j++) {
                 int i = base+j*9+6;
@@ -77,6 +77,7 @@ final class TerrainPalette {
     static Coverage coverage(Terrain terrain, int x, int z, int step) {
         int count = step == 1 ? 1 : step == 2 ? 4 : 5;
         int[] materials = new int[count];
+        float[] quadrants = step>=8 ? new float[4] : null;
         float r = 0, g = 0, b = 0, total = 0, highest = Terrain.MIN_Y, lowest = Float.POSITIVE_INFINITY;
         boolean wet = false, dry = false;
         for (int i = 0; i < count; i++) {
@@ -88,12 +89,13 @@ final class TerrainPalette {
             materials[i] = cell.topMaterial();
             if (materials[i] == Blocks.WATER) wet = true;
             else dry = true;
+            float sampleTop = Terrain.MIN_Y;
             int stride = cell.flat() ? 16 : 4;
             float weight = stride*stride/(256f*count);
             for (int a = 0; a < 16; a += stride) for (int d = 0; d < 16; d += stride) {
                 int height = cell.height(a,d);
                 float top = y+height/16f;
-                highest = Math.max(highest,top);
+                sampleTop = Math.max(sampleTop,top);
                 lowest = Math.min(lowest,top);
                 total += weight*top;
                 if (height == 0) continue;
@@ -102,12 +104,16 @@ final class TerrainPalette {
                 g += weight*c[1];
                 b += weight*c[2];
             }
+            highest = Math.max(highest,sampleTop);
+            // X-major half-step grid. A wet probe disqualifies the whole cell.
+            if (quadrants!=null && i<4)
+                quadrants[2*(int)corners[i*3]+(int)corners[i*3+2]] = sampleTop;
         }
         // Retain narrow ridgelines without lifting the whole footprint to its highest point.
         float top = Math.round((total*.75f + highest*.25f)*16)/16f;
         float error = Math.max(top - lowest, highest - top);
         if (wet && dry) error = Math.max(error, step);
-        return new Coverage(top,majority(materials),r,g,b,error);
+        return new Coverage(top,majority(materials),r,g,b,error,wet ? null : quadrants);
     }
 
     private TerrainPalette() {}

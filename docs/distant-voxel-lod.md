@@ -69,3 +69,22 @@ Run `mvn -pl voxel-core -Dtest=DistantForestTest test`. On V6 seed 748291 the bi
 | 64 | 0 → 139 | 0 → 24 | 1,652 → 1,832 | 138,768 → 153,888 |
 
 The birch reaches seven blocks above the rendered surface at all five steps. Its old representation ended after step 16. Narrower crowns reduce coverage at steps 8 and 16. Tint still represents unsampled trees. The water overlay has zero trees at every tested step. Tile footprint grows with step, so compare paired results within each row. This projection measures geometry without terrain occlusion, perspective, motion or GPU timing.
+
+## Alpine ridge cells
+
+V6 (including tagged snapshots) reuses the four quadrant probes already collected alongside the centre at steps 8–64. The worker considers the 14×14 interior, leaving a full ring of ordinary cells for independent halo sampling and mixed tile edges. It selects at most 16 dry cells with a grade of at least 96, a footprint residual of at least four blocks and a quadrant above the old grade. Score is the highest quadrant plus its rise above that grade. Each selected cell becomes four half-step tops, adding at most 48 top quads per tile. The lower samples keep their height. Each upward rise is reduced by 1/16 because the sample covers a whole quadrant. No additional terrain queries or tile requests are needed.
+
+A wet probe, volume ownership, changed grade or overlapping 32-block edit bucket keeps the original cell. Trees use the new local grade and tint all four tops. Each half-edge has a single wall on the high side. Internal skirts stop at the lower of the two local grades. The ordinary outer skirt, caster partition, worker size limit and fallback path remain in use. V5 and earlier retain their existing surface path.
+
+Run `mvn -pl voxel-core -Dtest=AlpineRidgeTest test`. The comparison uses V6 snapshot 632, winter year 8, seed 748291. The footprint X 0…255, Z −512…−257 includes the [winter ridge](terrain-v6.md) at (56, −480). Two horizontal orthographic views take the highest indexed upward-facing triangle at each of 256 block-centre rays through that square. Each pair compares revision `3f140850` with the updated worker against the same step-two indexed reference. MAE is mean absolute skyline height error in blocks. Overfill averages only positive excess heights over all rays, counting other rays as zero.
+
+| Step | MAE along Z | MAE along X | Overfill along Z | Overfill along X | Extra triangles | Extra mesh bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 2.793 → 2.550 | 2.434 → 2.072 | 0.503 → 0.473 | 0.328 → 0.355 | 840 | 70,560 |
+| 16 | 5.697 → 4.439 | 5.172 → 3.903 | 0.435 → 0.455 | 0.571 → 0.418 | 494 | 41,496 |
+| 32 | 10.401 → 7.687 | 8.042 → 7.152 | 0.551 → 0.693 | 1.424 → 1.212 | 196 | 16,464 |
+| 64 | 16.624 → 15.958 | 15.755 → 15.714 | 1.529 → 1.529 | 2.160 → 2.160 | 340 | 28,560 |
+
+Costs include complete mesh arrays and skirts for four step-eight tiles or one tile at each larger step, even outside the crop. The increase ranges from 8% to 19%. On the forest fixture above the foliage ray counts remain unchanged. Total bytes now reach 313,824, 170,856 and 182,448 at steps 16, 32 and 64 respectively.
+
+The largest mean overfill increase is 0.143 blocks along Z at step 32. Gains at step 64 are small, especially along X. Peaks outside the probes or in the perimeter can still be lost. This test measures fixed geometry without perspective, lighting, cache pressure or frame timing. It also checks a mixed step-four/eight join, a wall that changes ownership halfway across a cell, internal skirts and flat high snow with no extra tops.

@@ -21,6 +21,15 @@ final class DistantStructures {
 
     private final Map<Bucket, Map<Integer,List<Edit>>> buckets = new HashMap<>();
 
+    // Conservative edit guard for a coarse terrain footprint.
+    boolean touched(int x,int z,int size) {
+        if (buckets.isEmpty()) return false;
+        for (int a=Math.floorDiv(x,32);a*32<x+size;a++)
+            for (int b=Math.floorDiv(z,32);b*32<z+size;b++)
+                if (buckets.containsKey(new Bucket(a,b))) return true;
+        return false;
+    }
+
     void index(Edit edit) {
         var bucket = new Bucket(Math.floorDiv(edit.x(),32), Math.floorDiv(edit.z(),32));
         int key = Math.floorMod(edit.z(),32)*32 + Math.floorMod(edit.x(),32);
