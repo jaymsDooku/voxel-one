@@ -16,8 +16,9 @@ public final class RegionalDashboard {
             int[] sizes={1000,100_000,1_000_000};
             for(int i=0;i<3;i++) if(x>=24+i*190 && x<204+i*190)
                 submit.accept(new CityCommand(CityCommand.SETTLE_DISTRICT,sizes[i],List.of()));
-            if(x>=610 && x<850 && !city.population().agents().isEmpty())
-                select.accept(city.population().agents().get(0).id());
+            if(x>=610 && x<850)
+                city.population().agents().stream().mapToInt(RegionalPopulation.Agent::id)
+                        .filter(city::hasLocalPose).findFirst().ifPresent(select);
             return;
         }
         if(y>=276 && y<h-60 && x>=24 && x<w-24) {
@@ -27,9 +28,11 @@ public final class RegionalDashboard {
     }
     public void render(Overlay ui,int w,int h,CityFrame city) {
         var state=city.population();
+        long nearby = state.agents().stream().filter(a -> city.hasLocalPose(a.id())).count();
         ui.text("Regional residents: "+state.population()+" | Local residents: "+city.citizens().size()
-                +" | Nearby agents: "+state.agents().size()+" / "+RegionalPopulation.MAX_AGENTS,24,140,1.3f);
+                +" | Nearby agents: "+nearby+" / "+RegionalPopulation.MAX_AGENTS,24,140,1.3f);
         String[] buttons={"Settle 1,000","Settle 100,000","Settle 1,000,000","Inspect nearby resident"};
+        if (city.scene()!=null && nearby==0) buttons[3]="No residents nearby";
         for(int i=0;i<4;i++) {
             int x=i==3?610:24+i*190, width=i==3?240:180;
             ui.rectangle(x,166,width,32,.1f,.2f,.25f,1);ui.text(buttons[i],x+8,176,1.2f);

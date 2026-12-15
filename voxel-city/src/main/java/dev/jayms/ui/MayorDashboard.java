@@ -219,7 +219,10 @@ public final class MayorDashboard {
         searchFocus = false;
         if (y >= TABLE && y < h - 40 && x >= 24 && x < w - 24) {
             int index = (int) ((y - TABLE) / ROW);
-            if (index < displayedRows.size()) select.accept(displayedRows.get(index).id());
+            if (index < displayedRows.size()) {
+                int id = displayedRows.get(index).id();
+                if (city.hasLocalPose(id)) select.accept(id);
+            }
         }
     }
 
@@ -317,7 +320,9 @@ public final class MayorDashboard {
                 tab == 0 && overviewMaxRow>0
                         ? "Wheel / arrows: scroll cards | Home / End: first / last | Esc: close"
                         : tab == 2
-                        ? "Click a citizen to locate and inspect | Wheel / arrows: scroll | Esc / "
+                        ? (city.scene() == null ? "Click a citizen to locate and inspect"
+                                                : "Move closer to inspect rows marked [Far]")
+                                + " | Wheel / arrows: scroll | Esc / "
                                 + closeKey
                                 + ": close"
                         : "Live city snapshot | Esc / "
@@ -455,6 +460,14 @@ public final class MayorDashboard {
         }
     }
 
+    void layoutCitizens(CityFrame city, int h) {
+        var rows = rows(city);
+        int visible = Math.max(1, (h - 40 - TABLE) / ROW);
+        firstRow = Math.max(0, Math.min(firstRow, Math.max(0, rows.size() - visible)));
+        displayedRows =
+                List.copyOf(rows.subList(firstRow, Math.min(rows.size(), firstRow + visible)));
+    }
+
     private void citizens(Overlay ui, int w, int h, CityFrame city) {
         float fw = (w - 48) / 5f;
         for (int i = 0; i < 5; i++) {
@@ -473,11 +486,7 @@ public final class MayorDashboard {
         if (searchFocus) ui.rectangle(24, 206, w - 208, 2, .3f, .85f, .7f, 1);
         panel(ui, w - 172, 178, 148, 30);
         ui.text(sortBySavings ? "Sort: money" : "Sort: needs", w - 160, 187, 1.15f);
-        var rows = rows(city);
-        int visible = Math.max(1, (h - 40 - TABLE) / ROW);
-        firstRow = Math.max(0, Math.min(firstRow, Math.max(0, rows.size() - visible)));
-        displayedRows =
-                List.copyOf(rows.subList(firstRow, Math.min(rows.size(), firstRow + visible)));
+        layoutCitizens(city, h);
         float width = w - 48;
         boolean wide = w >= 1000;
         float[] edges =
@@ -529,6 +538,7 @@ public final class MayorDashboard {
                                 fmt("%.0f", c.hunger()),
                                 fmt("$%.1f", c.money())
                             };
+            if (!city.hasLocalPose(c.id())) values[0] = "[Far] " + values[0];
             if (CityMetrics.urgency(city, c) > 0) ui.rectangle(24, y, 3, ROW - 3, 1, .65f, .25f, 1);
             for (int i = 0; i < values.length; i++)
                 text(
@@ -539,7 +549,7 @@ public final class MayorDashboard {
                         width * (edges[i + 1] - edges[i]) - 12,
                         1.2f);
         }
-        if (rows.isEmpty()) ui.text("No citizens match this view.", 36, TABLE + 20, 1.4f);
+        if (displayedRows.isEmpty()) ui.text("No citizens match this view.", 36, TABLE + 20, 1.4f);
     }
 
     private void finances(Overlay ui, int w, int h, CityFrame city, CityMetrics m) {

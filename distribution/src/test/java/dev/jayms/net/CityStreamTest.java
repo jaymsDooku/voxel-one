@@ -179,6 +179,64 @@ class CityStreamTest {
         }
     }
 
+    @Test void largeFiniteRiderAnglesAndPhasesReachNearbyClientOverTls() throws Exception {
+        var tls = SecureTransport.server(root.resolve("tls"));
+        pin = tls.fingerprint();
+        try (var server = new MultiplayerServer("127.0.0.1",0,null,new AccountStore(null),tls.context(),
+                Terrain.DEFAULT_SEED,GameConfig.cityGame(),ProductionCatalog.cityGame(),3,SessionProfile.CITY)) {
+            new Thread(new FutureTask<Void>(() -> { server.run(); return null; })).start();
+            try (var rider = join(server,"rider",true); var observer = join(server,"observer",true)) {
+                var horse = rider.city.visibleHorses().stream().filter(h -> h.rider()==0).findFirst().orElseThrow();
+                rider.move(new Protocol.Pose(rider.id,horse.x(),horse.y(),horse.z(),0,0));
+                assertTrue(rider.cityCommand(new CityCommand(CityCommand.RIDE,horse.id(),List.of())));
+                await(() -> {
+                    rider.poll();
+                    observer.poll();
+                    return observer.city.visibleHorses().stream().anyMatch(h -> h.rider()==rider.id);
+                });
+                var pose = new Protocol.Pose(rider.id,horse.x(),horse.y()+.75f,horse.z(),
+                        Float.MAX_VALUE,0,-Float.MAX_VALUE,1,false);
+                assertTrue(pose.validFor(3));
+                rider.move(pose);
+                await(() -> {
+                    for (var client : List.of(rider,observer)) {
+                        client.poll();
+                        assertTrue(client.connected(),client.status());
+                        if (client.city.visibleHorses().stream().noneMatch(h -> h.id()==horse.id()
+                                && h.yaw()==pose.yaw() && h.phase()==pose.walkPhase())) return false;
+                    }
+                    return true;
+                });
+            }
+        }
+    }
+
+    @Test void motionRejectsNonFiniteAndOverflowBeforePublishingOrInstalling() throws Exception {
+        var pose = new Protocol.Pose(3,8,20,24,0,0);
+        for (float invalid : new float[]{Float.NaN,Float.POSITIVE_INFINITY,Float.NEGATIVE_INFINITY}) {
+            for (boolean yaw : List.of(true,false)) {
+                var horse = new CityFrame.Horse(1,8,20,24,yaw ? invalid : 0,yaw ? 0 : invalid,3);
+                var frame = new CityFrame(GameConfig.cityGame(),0,List.of(),List.of(),List.of(),List.of(),List.of(horse));
+                assertThrows(IOException.class,() -> new CityStream.Publication(1,frame));
+            }
+        }
+        for (float yaw : new float[]{Float.NaN,Float.POSITIVE_INFINITY,Float.NEGATIVE_INFINITY})
+            rejectWireMotion(pose,yaw,0);
+        for (double phase : new double[]{Double.NaN,Double.POSITIVE_INFINITY,Double.NEGATIVE_INFINITY,
+                Math.nextUp((double)Float.MAX_VALUE),-Double.MAX_VALUE})
+            rejectWireMotion(pose,0,phase);
+    }
+
+    private static void rejectWireMotion(Protocol.Pose pose, float yaw, double phase) throws IOException {
+        var receiver = new CityStream.Receiver();
+        var update = new CityStream.Publication(1,fixture(4,0,512)).update(null,pose);
+        read(receiver,update.overview());
+        // Header, entity ID and three coordinates precede yaw and phase.
+        java.nio.ByteBuffer.wrap(update.local().bytes()).putFloat(34,yaw).putDouble(38,phase);
+        assertThrows(IOException.class,() -> read(receiver,update.local()));
+        assertEquals(0,receiver.revision());
+    }
+
     private static CityFrame fixture(int population, double time, int remoteX) {
         var people = new ArrayList<CityFrame.Citizen>();
         for (int i=1;i<=population;i++)

@@ -33,12 +33,18 @@ public final class CityStream {
             out.writeDouble(phase);
         }
 
-        static Motion read(DataInput in) throws IOException {
-            var m = new Motion(in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat(), in.readDouble());
-            if (!(Math.abs(m.x) <= 1e7 && Math.abs(m.y) <= 1e7 && Math.abs(m.z) <= 1e7
-                    && Math.abs(m.yaw) <= 1e7 && Math.abs(m.phase) <= 1e7))
+        void validate() throws IOException {
+            // Mounted players supply accumulated angles and phases via Protocol.Pose.
+            // Non-regional entities narrow the double wire phase back to a float.
+            if (!(Math.abs(x) <= 1e7 && Math.abs(y) <= 1e7 && Math.abs(z) <= 1e7
+                    && Float.isFinite(yaw) && Math.abs(phase) <= Float.MAX_VALUE))
                 throw new IOException("Invalid city motion");
-            return m;
+        }
+
+        static Motion read(DataInput in) throws IOException {
+            var motion = new Motion(in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat(), in.readDouble());
+            motion.validate();
+            return motion;
         }
     }
 
@@ -119,6 +125,7 @@ public final class CityStream {
         }
 
         private void add(int id, Motion m) throws IOException {
+            m.validate();
             if (id <= 0 || all.put(id,m) != null || all.size() > ENTITIES)
                 throw new IOException("Invalid city entity registry");
             cells.computeIfAbsent(Cell.of(m.x,m.z), ignored -> new HashMap<>()).put(id,m);

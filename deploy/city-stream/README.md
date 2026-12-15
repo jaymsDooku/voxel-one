@@ -20,9 +20,9 @@ mvn -pl distribution -am -DforkCount=2 -Dtest='CityStreamTest,ChunkStreamTest,Ci
 * The overview uses the validated format-17 registry layout plus spatial dashboard indicators. The transport XORs the current bytes against the zero-extended previous image and compresses the result once per distinct base per publication. The receiver bounds decompression to 3 MiB and parses the complete reconstructed registry. A size-changing edit can increase patch cost. Citywide metadata, trains, flights, player rosters and item drops still scale globally. This does not increase simulation limits or eliminate client parse costs.
 * At most 128 resident, 64 regional, 64 horse and 256 cattle poses can be live. The delta decoder bounds removals plus additions to twice that total. The reader allows eight completed City installs in the game queue before applying backpressure, plus the currently decoded cut. The server uses the ordered outbox limits of 512 frames, 4 MiB including in-flight bytes and a two-second deadline. Paving uses [the chunk stream](../chunks/README.md) with independent revisions, credits and repairs. A road can appear in the overview before all relevant chunks arrive.
 
-## Observations
+## Initial observations at 056f4493
 
-On this implementation, a focused run of `CityStreamTest,ProtocolCompatibilityTest,NetworkBridgeTest` passed all 16 tests. The following counts come from that run. Timings and the number of simulation ticks between socket events vary by host.
+A focused run of `CityStreamTest,ProtocolCompatibilityTest,NetworkBridgeTest` passed all 16 tests. The following counts come from that run. Timings and the number of simulation ticks between socket events vary by host.
 
 The TLS trial used two simultaneous City clients, then reconnected one user. A command burst sent 24 private receipts, including 23 rate refusals. Two overview messages reached the writers during the burst, across both clients. The test checks a ceiling derived from elapsed time and peer count. For 25 successfully flushed **delta pairs**, the overview and local frames used **90,096 bytes** combined. Writing the full format-17 reference with its type byte for those same 25 cuts would take **1,048,134 bytes**. The comparison excludes login, baselines, world pages, receipts, history and TLS overhead. It does not count the legacy profile's additional command broadcasts.
 
@@ -53,3 +53,24 @@ These measurements use independent cursors with no sockets, TLS, simulation loop
 No connected-player capacity beyond the two-client City trial is inferred from this experiment.
 
 The broader regression command above passed all 90 selected tests (29 City module and 61 distribution, zero skipped). Its repeat of the TLS trial measured 107,439 bytes against 1,044,495 full-reference bytes for 25 pairs, with one repair and a peak peer outbox of 134,477 bytes.
+
+## Review follow-up
+
+```sh
+mvn -pl distribution -am -DforkCount=2 -Dtest='CityStreamTest,ScopedDashboardTest,MayorDashboardTest,RegionalPopulationTest,CityMultiplayerTest,ProtocolCompatibilityTest,HistoryProtocolCompatibilityTest,CityHistoryNetworkTest,ChunkStreamTest' -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+* A rider mounts a horse over TLS and sends a legal pose with yaw `Float.MAX_VALUE` and walk phase `-Float.MAX_VALUE`. Both the rider and a nearby observer must receive the exact horse values while connected. Publication and decoding reject NaN and both infinities. The decoder also rejects double phases outside the float range before narrowing. Coordinate bounds are unchanged.
+* The scoped citizen table retains all registry rows and marks distant residents with `[Far]`. Inspection checks the current scene at click time. The regional button selects the first agent in range, or indicates that none are nearby. The dashboard test exercises clicks across scene changes, checks unchanged population totals and verifies unscoped selection. These are logic checks without a rendered window.
+
+The amended build passed all 38 selected tests (14 City module and 24 distribution, zero skipped). Its paving and repair trial delivered 25 pairs using 109,625 bytes against 1,041,553 bytes for the matching full frames. One repair request was received and the peak charged peer outbox was 125,196 bytes. The 24-command burst recorded 23 rate refusals and three overview messages across both clients.
+
+| Output family | Messages | Application bytes |
+| --- | ---: | ---: |
+| SNAPSHOT | 3 | 158,990 |
+| CITY_BASELINE | 4 | 31,998 |
+| CITY_OVERVIEW | 25 | 106,795 |
+| CITY_LOCAL | 29 | 5,606 |
+| CHUNK_PAGE | 82 | 154,823 |
+| CITY_RESULT | 24 | 1,046 |
+| HISTORY_REPLY | 2 | 249,664 |

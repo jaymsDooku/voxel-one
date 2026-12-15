@@ -73,6 +73,11 @@ public record CityFrame(
                 population,aviation,railway,stressGrid,wear,null);
     }
 
+    /** For an existing registry entry, a scoped view may have no position to inspect. */
+    public boolean hasLocalPose(int id) {
+        return scene == null || scene.ids.contains(id);
+    }
+
     public List<Horse> visibleHorses() {
         return scene == null ? horses : horses.stream().filter(h -> scene.ids.contains(h.id())).toList();
     }
