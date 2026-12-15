@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T06:25:34+00:00",
+  "updatedAt": "2026-12-15T06:25:37+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6154,11 +6154,51 @@
           "kind": "report",
           "label": "den011 sharing.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den011-sharing.csv"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-012 \u00b7 Qualify two billion occupied cells in a playable scene",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/296"
+        },
+        {
+          "kind": "report",
+          "label": "den012 audit.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den012-audit.csv"
+        },
+        {
+          "kind": "report",
+          "label": "den012 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den012-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "den012 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den012-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "den012 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den012-edits.csv"
+        },
+        {
+          "kind": "video",
+          "label": "den012 district.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den012-district.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "den012 district.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den012-district.png"
+        },
+        {
+          "kind": "report",
+          "label": "den012 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den012-results.md"
         }
       ],
-      "status": "in_progress",
-      "note": "DEN-011 merged in #294. Matched Mesa captures show 1/32 cosmetic mortar and grille trim with identical saves. Sharing saved 98% for identical bricks and cost 1.7% extra for unique ones. Starting the playable city benchmark. Hardware qualification needs discrete GPUs.",
-      "updatedAt": "2026-12-15T05:51:24+00:00"
+      "status": "blocked",
+      "note": "All 12 reviewed implementation PRs merged through #296. Six 120-second 1080p software runs passed the route and reload checks but missed timing targets. #265 remains open for two physical GPU vendors and full transient memory accounting. The separate 640\u00d7360 F10 clip illustrates the route.",
+      "updatedAt": "2026-12-15T06:25:37+00:00"
     },
     {
       "id": "phy-003",
@@ -6649,21 +6689,11 @@
           "kind": "image",
           "label": "phy015 water.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy015-water.png"
-        },
-        {
-          "kind": "video",
-          "label": "phy015 seal.mp4",
-          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy015-seal.mp4"
-        },
-        {
-          "kind": "image",
-          "label": "phy015 seal.png",
-          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy015-seal.png"
         }
       ],
       "status": "in_progress",
-      "note": "After review, b554b21 fixes first-contact buoyancy and sealed faces. Native flood and drain test passed with 57 frames decoded.",
-      "updatedAt": "2026-12-15T06:25:34+00:00"
+      "note": "Linux X11 gate opening, flood, channel drop, drainage and gate closure. All 57 F10 frames decoded.",
+      "updatedAt": "2026-12-15T06:20:42+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
