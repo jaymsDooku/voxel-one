@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T00:57:15+00:00",
+  "updatedAt": "2026-12-15T01:00:34+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5683,7 +5683,7 @@
     {
       "id": "voxel-renderer-lod",
       "title": "Renderer capacity and distant terrain",
-      "description": "Preparing the renderer capacity overlay and LOD diagnostics before terrain refinements.",
+      "description": "Renderer performance diagnostics, cache settings, adaptive terrain detail, forests, materials, structures, distant sun shadows and hierarchical 3D voxel LOD.",
       "evidence": [
         {
           "kind": "link",
@@ -5729,11 +5729,36 @@
           "kind": "video",
           "label": "render v6 ridge.mp4",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-v6-ridge.mp4"
+        },
+        {
+          "kind": "link",
+          "label": "Distant structures",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/170"
+        },
+        {
+          "kind": "link",
+          "label": "Distant shadows",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/171"
+        },
+        {
+          "kind": "link",
+          "label": "Hierarchical 3D terrain",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/174"
+        },
+        {
+          "kind": "image",
+          "label": "render volume f3.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-volume-f3.png"
+        },
+        {
+          "kind": "video",
+          "label": "render volume.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-volume.mp4"
         }
       ],
       "status": "in_progress",
-      "note": "Merged F3, cache management and adaptive geometry after independent review and CI. Forest refresh regression checked locally. Material and shading checks passed with a software GL forest scene and a separate V6 ridge run on Linux. Structure work underway.",
-      "updatedAt": "2026-12-15T00:47:13+00:00"
+      "note": "Merged through material shading. Testing the combined renderer after structure and shadow review. The V3 bridge scene on Linux software OpenGL showed 48 active bricks and no volume fallbacks. A seeded shaft into a cave matched all 96 sampled positions at each of four steps on both V3 and V6. Independent review and CI in progress.",
+      "updatedAt": "2026-12-15T01:00:34+00:00"
     },
     {
       "id": "multiplayer-architecture",
