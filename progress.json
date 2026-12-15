@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:40:18+00:00",
+  "updatedAt": "2026-12-15T17:46:08+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8409,11 +8409,16 @@
           "kind": "link",
           "label": "Story #376",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/376"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/386"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
-      "updatedAt": "2026-12-15T17:22:16+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #386 merged at 44f5581. 609 tests passed, sparse median and p95 75.404 and 109.926 microseconds with 24576 bytes per batch. Seven short checks passed.",
+      "updatedAt": "2026-12-15T17:46:08+00:00"
     },
     {
       "id": "net-13",
