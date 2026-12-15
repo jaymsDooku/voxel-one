@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:46:08+00:00",
+  "updatedAt": "2026-12-15T17:46:18+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8434,6 +8434,21 @@
       "status": "in_progress",
       "note": "Planning gateway budgets and separate Sandbox 256, City 128 and City 256 trials with at least one in five sessions using the mobile gateway. Verify inventory and edits on reconnect.",
       "updatedAt": "2026-12-15T17:34:13+00:00"
+    },
+    {
+      "id": "perf-09",
+      "title": "PERF-09 \u00b7 Reduce broad-phase cost and certify mixed updates",
+      "description": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story #377",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/377"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
+      "updatedAt": "2026-12-15T17:46:18+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
