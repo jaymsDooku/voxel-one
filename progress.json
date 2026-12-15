@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T10:52:38+00:00",
+  "updatedAt": "2026-12-15T10:54:24+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7194,11 +7194,16 @@
           "kind": "report",
           "label": "ft5 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft5-results.md"
+        },
+        {
+          "kind": "link",
+          "label": "Cumulative results and replay archives",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/development-progress/evidence/ft5-results.md"
         }
       ],
-      "status": "in_progress",
-      "note": "FT-005 verified the dense district on both Mesa GL paths. Three cloud-enabled pairs improved p95. Six clouds-off pairs were mixed with a higher median. The original and final runs each missed one edit confirmation on the first GL 4.5 attempt. Both retries passed. Review evidence includes raw inputs and both failures.",
-      "updatedAt": "2026-12-15T10:52:38+00:00"
+      "status": "complete",
+      "note": "All five reviewed PRs merged through #324. Fixed-route p95 improved 15.9% with clouds, rose 4.5% in mixed clouds-off trials. Only the eligible sky change is enabled by default. Raw trials reproduce the reports. Physical qualification stays open under #265.",
+      "updatedAt": "2026-12-15T10:54:24+00:00"
     },
     {
       "id": "phy-022",
