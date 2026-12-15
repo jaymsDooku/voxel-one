@@ -55,6 +55,8 @@ public final class MultiplayerServer implements AutoCloseable {
     private Path citySave;
     private long lastTick = System.nanoTime();
     private int cityTicks;
+    private final BridgeAuthority bridges;
+    private long bridgeTime = System.nanoTime();
     private final Map<String, AttemptWindow> attempts = new HashMap<>();
     private final AtomicInteger ids = new AtomicInteger();
     private final SessionProfile profile;
@@ -248,6 +250,15 @@ public final class MultiplayerServer implements AutoCloseable {
                         savedCity,
                         production);
         city.loadHistory(citySave);
+        bridges = new BridgeAuthority(new dev.jayms.BlockRaycaster.View() {
+            public Terrain terrain() { return terrain; }
+            public ModelLibrary models() { return models; }
+            public boolean isLoaded(int x,int y,int z) {
+                return new Protocol.Edit(x,y,z,Blocks.AIR).validFor(terrain.version);
+            }
+            public int getBlock(int x,int y,int z) { return block(x,y,z); }
+            public SparseVoxelOctree cell(int x,int y,int z) { return voxels.cell(x,y,z); }
+        }, edits, e -> peers.values().stream().anyMatch(p -> overlaps(p.pose,e)), this::publishEdits);
         city.collectHistory();
         this.tls = Objects.requireNonNull(tls);
         deadlines.setRemoveOnCancelPolicy(true);
@@ -451,7 +462,8 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             long started = System.nanoTime();
             peer.box.writing = new Write(started, started);
-            authReply(out, true, SessionProfile.roadRepairWelcome(username));
+            authReply(out, true, initialCity.config().city() ? SessionProfile.roadRepairWelcome(username)
+                    : SessionProfile.bridgeWelcome(username));
             output.family = Family.SNAPSHOT;
             profile.writeCapabilities(out);
             out.writeInt(peer.pose.id());
@@ -596,10 +608,12 @@ public final class MultiplayerServer implements AutoCloseable {
                 int batches = type == Protocol.CRAFT ? in.readInt() : 0;
                 int dropSlot = type == Protocol.DROP_ITEM ? in.readUnsignedByte() : -1;
                 Protocol.Pose craftPose = type == Protocol.CRAFT || type == Protocol.DROP_ITEM ? Protocol.Pose.read(in) : null;
+                BridgeWire.Load load = type == Protocol.BRIDGE_LOAD ? BridgeWire.Load.read(in) : null;
                 CityCommand cityCommand =
                         type == Protocol.CITY_COMMAND ? CityCommand.read(in) : null;
                 switch (type) {
-                    case Protocol.CITY_COMMAND, Protocol.MOVE, Protocol.BLOCK, Protocol.SWAP,
+                    case Protocol.BRIDGE_SUBSCRIBE, Protocol.BRIDGE_LOAD,
+                            Protocol.CITY_COMMAND, Protocol.MOVE, Protocol.BLOCK, Protocol.SWAP,
                             Protocol.CRAFT, Protocol.DROP_ITEM, Protocol.MODEL_CREATE -> input.complete(input.family);
                     default -> {
                         input.family = Family.UNKNOWN;
@@ -614,7 +628,19 @@ public final class MultiplayerServer implements AutoCloseable {
                 synchronized (this) {
                     try (sample) {
                         sample.acquired();
-                        if (type == Protocol.CITY_COMMAND) {
+                        if (type == Protocol.BRIDGE_SUBSCRIBE) {
+                            if (city.config().city() || peer.bridge != null)
+                                throw new IOException("Invalid bridge subscription");
+                            peer.bridge = bridges.new Subscription();
+                            peer.enqueue(bridges.ready(peer.name).frame());
+                            sendBridge(peer);
+                        } else if (type == Protocol.BRIDGE_LOAD) {
+                            if (peer.bridge == null) throw new IOException("Missing bridge subscription");
+                            advanceBridges(System.nanoTime());
+                            var result = bridges.request(peer.name,peer.pose,canLoadBridge(peer),load);
+                            peer.enqueue(result.frame());
+                            for (var recipient : peers.values()) sendBridge(recipient);
+                        } else if (type == Protocol.CITY_COMMAND) {
                             cityCommandStage = CityCommandStage.RUNNING;
                             String result;
                             long now = System.nanoTime();
@@ -631,6 +657,7 @@ public final class MultiplayerServer implements AutoCloseable {
                         } else if (type == Protocol.MOVE) {
                             checkPose(peer, pose);
                             updateHealth(peer, pose);
+                            sendBridge(peer);
                             city.riderMoved(peer.pose.id(), peer.pose);
                             broadcast(encode(new Event(type, peer.pose, null, null, 0, true), true));
                         } else if (type == Protocol.BLOCK) {
@@ -648,7 +675,7 @@ public final class MultiplayerServer implements AutoCloseable {
                             boolean accepted =
                                     e.validFor(terrain.version)
                                             && models.has(e.type())
-                                            && edits.canRemember(e)
+                                            && bridges.permits(e)
                                             && distance <= 49
                                             && (e.type() != 0 || drops.size() < 100000)
                                             && (e.type() == 0
@@ -907,9 +934,30 @@ public final class MultiplayerServer implements AutoCloseable {
         }
     }
 
+    private boolean canLoadBridge(Peer peer) {
+        var p = peer.pose;
+        return running && peers.get(p.id()) == peer && !city.config().city()
+                && health.getOrDefault(peer.name,0) > 0 && city.riddenBy(p.id()) == 0
+                && !p.flying() && solid(p.x()-.3f,p.y()-.06f,p.z()-.3f,p.x()+.3f,p.y(),p.z()+.3f)
+                && !solid(p.x()-.3f,p.y(),p.z()-.3f,p.x()+.3f,p.y()+1.8f,p.z()+.3f);
+    }
+
+    private void sendBridge(Peer peer) {
+        if (peer.bridge == null) return;
+        var message = peer.bridge.next(peer.pose);
+        if (message != null) peer.enqueue(message.frame());
+    }
+
+    private void advanceBridges(long now) {
+        bridges.advance(now - bridgeTime);
+        bridgeTime = now;
+        for (var peer : peers.values()) sendBridge(peer);
+    }
+
     private void tickLocked() {
         if (!running) return;
         long now = System.nanoTime();
+        if (!city.config().city()) advanceBridges(now);
         city.advance((now - lastTick) / 1e9);
         lastTick = now;
         if (++cityTicks % 2 == 0) broadcast(cityState());
@@ -1162,6 +1210,7 @@ public final class MultiplayerServer implements AutoCloseable {
         volatile Protocol.Pose pose;
         float fallTop;
         long lastModel, lastCity, lastHistory;
+        BridgeAuthority.Subscription bridge;
         final java.util.concurrent.atomic.AtomicBoolean historyPending=new java.util.concurrent.atomic.AtomicBoolean();
         int lastCraftRequest;
         // Before READY, retain the same immutable ordered frames sent to live peers.
@@ -1290,6 +1339,12 @@ public final class MultiplayerServer implements AutoCloseable {
 
     /** Trusted simulation batches only. Player requests must go through the normal gameplay checks. */
     synchronized void applyCityEdits(List<Protocol.Edit> batch) {
+        // City construction can invoke this callback during server initialization.
+        if (bridges != null && !bridges.permits(batch)) throw new IllegalStateException("Bridge reservation");
+        publishEdits(batch);
+    }
+
+    private void publishEdits(List<Protocol.Edit> batch) {
         if (profile == SessionProfile.BRICKS) {
             try {
                 for (var e : batch) BrickEdits.validate(e, terrain.version, models);
@@ -1356,10 +1411,13 @@ public final class MultiplayerServer implements AutoCloseable {
             out.writeLong(terrain.seed);
             out.writeInt(terrain.version);
             models.write(out);
-            if (brickSave) BrickEdits.write(out, BrickEdits.Frame.snapshot(terrain.version, edits), models);
+            var projected = bridges.projectedLanding();
+            if (brickSave) BrickEdits.write(out, projected != null ? projected
+                    : BrickEdits.Frame.snapshot(terrain.version, edits), models);
             else {
-                out.writeInt(edits.size());
-                for (var e : edits.values()) e.write(out);
+                var saved = projected != null ? projected.edits() : edits.values();
+                out.writeInt(saved.size());
+                for (var e : saved) e.write(out);
             }
             out.writeInt(inventories.size());
             for (var e : inventories.entrySet()) {

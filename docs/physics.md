@@ -241,7 +241,7 @@ Build a straight deck of 3–15 full wood or plank blocks along X or Z. Put a fu
 
 For a five-block example, place the deck at x=6…10, y=80, z=9 with stone at x=5 and 11. Use a stone floor at y=76. The deck lands intact at y=77. Both abutments stay in place. Once settled, the blocks are normal editable terrain again.
 
-- Only explicitly edited decks qualify. The command refuses unloaded cells, side branches, fractional blocks, models, obstructed drops, insufficient edit capacity and occupied paths. Player and city entity checks cover each cell. Vehicle clearance is conservative. Multiplayer and City games have no bridge command.
+- Only explicitly edited decks qualify. The command refuses unloaded cells, side branches, fractional blocks, models, obstructed drops, insufficient edit capacity and occupied paths. Player and city entity checks cover each cell. Vehicle clearance is conservative. City games have no bridge command. Multiplayer Sandbox uses the server validation described below.
 - The owner stages a local structural scene with two foundations. Two downward 8 MN gameplay loads must overload both end timbers. Severing both seat connections in that scene leaves the complete deck, including the failed timber, as one unsupported compound. Only the owner writes to live terrain. Structural membership is limited to this template. Neighboring structures and the strength of the abutments are outside the calculation.
 - The compound falls vertically under game gravity (24 m/s²) at 120 Hz. Frame input is capped at 0.1 s. The deck stays level and snaps to the voxel grid on first floor impact. There is no bounce, rotation, debris damage or transport of riders. A blocked or unloaded path pauses the fall, hides its preview and keeps the timber pending until the original landing is available.
 - `LocalGame` accepts one active command and requires consecutive positive IDs. `SurvivalWorld` validates both batches against edit capacity before removing the deck, reserves the source cells and keeps space for settlement during ordinary mining. Settlement rechecks every column. The owner commits these permanent moves without an editor undo snapshot. Empty landing cells can therefore contain more than 8,192 prior fractional air edits in total. Neither batch produces drops or consumes inventory.
@@ -538,3 +538,35 @@ On OpenJDK 21.0.13, 40 warmups and 100 measurements gave the following single-ho
 | v18 encode | 0.354 | 1.029 | 64,051 |
 | v17 decode | 1.044 | 4.395 | 43,875 |
 | v18 decode | 0.821 | 1.647 | 64,051 |
+
+## Multiplayer Sandbox bridge collapse (PHY-020)
+
+Build the same clear 3–15 block timber deck and level landing as in offline Sandbox. On a supporting surface, stand clear of the fall, aim at one visible deck cell within six blocks and press **B**. The client sends its usual movement update followed by the request. It renders the latest server pose of each timber until the deck settles. A denied request consumes no material.
+
+### Ownership and ordering
+
+- Sandbox servers advertise `Welcome <normalized username> [bridge-load-v1]` in the existing successful login message. City servers keep the repair greeting. Protocol 30, staging 31 and BRICKS keep their snapshot and roster layouts. The client subscribes explicitly after READY. The response supplies the server tick and last sequence for that account. A legacy peer receives ordinary voxel changes without extra physics messages. A client on a legacy server declines the action locally.
+- A load contains a positive 64-bit sequence and three integer coordinates. The server accepts only a live authenticated Sandbox player with health, footing, clearance and no flight or mount. It raycasts from the last accepted pose using the server's terrain, models and voxel edits. It checks the hit, explicitly placed timber, stone seats, headroom, sides, floor, player occupancy and capacity for **both** batches. This inherits the existing server's pose validation. It does not validate the entire path used to reach that pose.
+- The world owner serializes checks and mutations under the same monitor. It keeps 32 recent requests and replies per normalized account, with room for 4,096 accounts per process. Repeating the same sequence and target returns the original reply, including its original tick. Conflicting targets and older uncached sequences fail. New accounts fail closed at capacity. Receipt history and monotonically assigned deck IDs last for this server run.
+- One deck may fall at a time. The server builds the compound before removing the deck in a single batch. It reserves the shaft, seats and landing plus the required edit capacity against other writes. Occupied paths pause the simulation. The server runs fixed 120 Hz steps, normally grouped at the 100 ms server cadence, with up to one second of elapsed time per advance. Settlement places the original materials as one batch. Both batches use ordinary world publication and preserve global BRICKS revisions. Neither batch creates drops or takes inventory.
+
+### Interest and persistence
+
+Every subscriber within one chunk on each axis of **any** traversed chunk gets the complete body on entry. Subsequent changes carry only tick, body ID and vertical offset. Exiting interest or settling removes the body. Re-entry sends its current pose and materials again. Legacy and distant clients still receive the global voxel stream, so they retain the same revision sequence. The controls and solver remain limited to straight, level decks with vertical translation. There is no local prediction or remote interpolation in this step.
+
+A checkpoint during a fall includes the reserved landing in a separate save image without changing the live revision or interrupting the fall. This preserves the timber on disk. Restart from such a checkpoint shows a settled deck. Recovery of in-flight poses, receipts and stable IDs across server restarts is outside this step.
+
+### Reproduce the checks
+
+Run `mvn -pl distribution -am -Dtest=NetworkBridgeTest,BridgeWireBenchmark,BridgeFallTest,BrickSessionTest,ProtocolCompatibilityTest,CityMultiplayerTest,HistoryProtocolCompatibilityTest,AdmissionTest,ServerMetricsTest -Dsurefire.failIfNoSpecifiedTests=false test` with TLS loopback available.
+
+The scenario places four planks and one wood block at x=14…18, y=80, z=24 across the x=15/16 boundary. Stone seats are at x=13 and 19, and the floor is at y=69. Two subscribed players submit competing loads on distinct sockets. One wins. Replays before and after settlement return the original result. An observer leaves interest at x=48.5 and rejoins at x=32.5, where only the eastern end is in range. Both subscribers and a third unsubscribed client receive the same five removals and five placements at y=70. Tests also exercise blocked sight, occupied paths, flight, invalid sequences, conflicting payloads, eviction, account reconnect, malformed packets, insufficient revisions, reserved edits and a mid-fall checkpoint.
+
+On OpenJDK 21.0.13 one loopback run took 19.03 ms for both competing replies on standard, 9.36 ms on staging and 9.44 ms on BRICKS, including polling. Two subscribers together received 942–984 body bytes depending on tick timing. These single observations are sensitive to scheduling and warmup.
+
+The separate codec benchmark alternates 500 warmup and 1,000 measured trials per layout on one host. It encodes and decodes the same 11 frames for one continuously interested observer. The experiment excludes world updates, TLS, socket transport and rendering. A five-cell baseline uses 143 bytes, a motion update 21 bytes and removal 17 bytes.
+
+| Body stream | Bytes | Median µs | p95 µs |
+|---|---:|---:|---:|
+| Full pose and materials each update | 1,447 | 23.55 | 38.74 |
+| Baseline and motion deltas | 349 | 7.31 | 8.94 |

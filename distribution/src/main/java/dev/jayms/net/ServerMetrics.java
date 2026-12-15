@@ -13,7 +13,7 @@ public final class ServerMetrics {
         AUTH, SNAPSHOT, MOVE, BLOCK, LEAVE, READY, JOIN, EDIT_RESULT, INVENTORY, DROP,
         SWAP, RESPAWN, MODEL_CREATE, MODEL_DEFINE, MODEL_RESULT, CRAFT, CRAFT_RESULT,
         CITY_STATE, CITY_COMMAND, CITY_WORLD, CITY_RESULT, DROP_ITEM, HISTORY_QUERY,
-        HISTORY_REPLY, UNKNOWN;
+        HISTORY_REPLY, BRIDGE_COMMAND, BRIDGE_RESULT, BRIDGE_BODY, UNKNOWN;
 
         static Family of(int tag) {
             return switch (tag) {
@@ -39,6 +39,9 @@ public final class ServerMetrics {
                 case Protocol.DROP_ITEM -> DROP_ITEM;
                 case Protocol.HISTORY_QUERY -> HISTORY_QUERY;
                 case Protocol.HISTORY_REPLY -> HISTORY_REPLY;
+                case Protocol.BRIDGE_SUBSCRIBE, Protocol.BRIDGE_LOAD -> BRIDGE_COMMAND;
+                case Protocol.BRIDGE_READY, Protocol.BRIDGE_RESULT -> BRIDGE_RESULT;
+                case Protocol.BRIDGE_SNAPSHOT, Protocol.BRIDGE_DELTA, Protocol.BRIDGE_REMOVE -> BRIDGE_BODY;
                 default -> UNKNOWN;
             };
         }

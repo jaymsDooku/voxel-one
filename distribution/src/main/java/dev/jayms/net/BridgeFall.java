@@ -10,7 +10,7 @@ import java.util.*;
 import java.util.function.Predicate;
 import org.joml.Vector3f;
 
-/** One isolated straight deck with a level landing. All world writes belong to LocalGame. */
+/** One isolated straight deck with a level landing. All world writes belong to the caller. */
 final class BridgeFall {
     private static final float DT = 1f / 120;
     private final PhysicsWorld physics = new PhysicsWorld();
@@ -19,9 +19,14 @@ final class BridgeFall {
     private float elapsed;
     private boolean landed;
 
-    static SpanLedger inspect(World world, long id, Vector3f eye, Vector3f aim, Predicate<Edit> occupied)
+    static SpanLedger inspect(BlockRaycaster.View world, long id, Vector3f eye, Vector3f aim, Predicate<Edit> occupied)
             throws IOException {
         var hit = BlockRaycaster.cast(world, eye, aim, 6);
+        return inspect(world, id, hit, occupied);
+    }
+
+    static SpanLedger inspect(BlockRaycaster.View world, long id, dev.jayms.BlockHit hit, Predicate<Edit> occupied)
+            throws IOException {
         if (hit == null || hit.depth() != 0 || !SpanLedger.timber(block(world, hit.x(), hit.y(), hit.z())))
             throw new IOException("Aim at a timber bridge within six blocks");
         int x = hit.x(), y = hit.y(), z = hit.z();
@@ -56,13 +61,13 @@ final class BridgeFall {
         return span;
     }
 
-    private static int block(World world, int x, int y, int z) throws IOException {
+    private static int block(BlockRaycaster.View world, int x, int y, int z) throws IOException {
         if (!world.isLoaded(x, y, z) || !new Edit(x, y, z, 0).validFor(world.terrain().version))
             throw new IOException("Bridge area unavailable");
         return world.getBlock(x, y, z);
     }
 
-    static boolean clear(World world, SpanLedger span, Predicate<Edit> occupied, boolean before) throws IOException {
+    static boolean clear(BlockRaycaster.View world, SpanLedger span, Predicate<Edit> occupied, boolean before) throws IOException {
         for (var e : span.sources()) {
             for (int d = 0; d <= span.fall(); d++) {
                 var check = new Edit(e.x(), e.y() - d, e.z(), e.type());

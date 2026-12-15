@@ -1,12 +1,28 @@
 package dev.jayms;
 
+import dev.jayms.net.Terrain;
+import dev.jayms.net.model.ModelLibrary;
+import dev.jayms.net.model.SparseVoxelOctree;
 import org.joml.Vector3f;
 
 public class BlockRaycaster {
 
     private BlockRaycaster() {}
 
+    /** Shared loaded-world and authoritative server queries. */
+    public interface View {
+        boolean isLoaded(int x, int y, int z);
+        int getBlock(int x, int y, int z);
+        SparseVoxelOctree cell(int x, int y, int z);
+        ModelLibrary models();
+        Terrain terrain();
+    }
+
     public static BlockHit cast(World world, Vector3f origin, Vector3f direction, float reach) {
+        return cast((View)world,origin,direction,reach);
+    }
+
+    public static BlockHit cast(View world, Vector3f origin, Vector3f direction, float reach) {
         if (!Float.isFinite(reach)
                 || reach < 0
                 || !Float.isFinite(origin.x)
