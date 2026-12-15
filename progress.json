@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T00:31:39+00:00",
+  "updatedAt": "2026-12-15T00:47:13+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5704,11 +5704,36 @@
           "kind": "image",
           "label": "render capacity lod.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-capacity-lod.png"
+        },
+        {
+          "kind": "link",
+          "label": "Adaptive detail",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/166"
+        },
+        {
+          "kind": "link",
+          "label": "Distant forest coverage",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/167"
+        },
+        {
+          "kind": "link",
+          "label": "Surface shading",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/169"
+        },
+        {
+          "kind": "image",
+          "label": "render forest surfaces.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-forest-surfaces.png"
+        },
+        {
+          "kind": "video",
+          "label": "render v6 ridge.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/render-v6-ridge.mp4"
         }
       ],
       "status": "in_progress",
-      "note": "F3 panel and cache changes independently reviewed. 17 debug and 24 cache tests passed locally. Sandbox GL smoke at 960\u00d7540 on Linux software OpenGL, with the F10 recorder and F6 overview. Retrying unrelated multiplayer CI failure before merge.",
-      "updatedAt": "2026-12-15T00:31:39+00:00"
+      "note": "Merged F3, cache management and adaptive geometry after independent review and CI. Forest refresh regression checked locally. Material and shading checks passed with a software GL forest scene and a separate V6 ridge run on Linux. Structure work underway.",
+      "updatedAt": "2026-12-15T00:47:13+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
