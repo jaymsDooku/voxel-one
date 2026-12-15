@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:02:28+00:00",
+  "updatedAt": "2026-12-15T17:02:37+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8279,6 +8279,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #380 merged at 24513e6. 601 Maven and eight Python tests passed. All seven sustained p95 targets missed on baseline. Short controls missed grid and full.",
       "updatedAt": "2026-12-15T17:02:28+00:00"
+    },
+    {
+      "id": "perf-07",
+      "title": "PERF-07 \u00b7 Reduce coupled water step time and temporary storage",
+      "description": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story #375",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/375"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
+      "updatedAt": "2026-12-15T17:02:37+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
