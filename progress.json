@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T04:21:24+00:00",
+  "updatedAt": "2026-12-15T04:25:51+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6379,11 +6379,21 @@
           "kind": "image",
           "label": "phy010 bridge.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy010-bridge.png"
+        },
+        {
+          "kind": "video",
+          "label": "phy010 reviewed.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy010-reviewed.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "phy010 reviewed.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy010-reviewed.png"
         }
       ],
       "status": "in_progress",
-      "note": "B control moved five timber blocks three cells down with both abutments intact. Seven F10 frames decoded on virtual X11 Mesa.",
-      "updatedAt": "2026-12-15T04:21:24+00:00"
+      "note": "Validated high edit count settlement, 68 focused tests passed. Isolated sandbox playtest on reviewed revision 1af954e.",
+      "updatedAt": "2026-12-15T04:25:51+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
