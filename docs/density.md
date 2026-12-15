@@ -320,3 +320,43 @@ The replay uses 15 placed windows, seed 748291, generator V3, 960×540, Low, hor
 | Distant | 142 / 247 / 283 | 117 / 153 / 203 | 165 / 166 |
 
 Geometry rose from 214 quads (35,952 bytes) to 391 (65,688 bytes) shared across all 15 instances. These buffer counts exclude instance positions, temporary CPU trees and driver overhead. Both saves matched the original byte for byte. On the brick pier left of the centre window (X 265–324, Y 130–349 from the top left), mean absolute adjacent horizontal and vertical luma difference rose from 0.230 to 1.592 on the 0–255 scale. This local contrast check captures the more distinct mortar pattern. It does not imply better distant readability or finer picking.
+
+## DEN-012 playable district
+
+This route uses the regular offline sandbox, V3 seed 748291. There are 24 buildings of two to five storeys, open entrances, stairs, furnished rooms, streets, a park and surrounding generated terrain. The generator embeds the arcade window in the save. No external model files are required.
+
+### Reproduce
+
+Use a fresh output directory per process and a display that can accommodate a 1920×1080 framebuffer. Keep the window in the foreground throughout the run. A skipped render, such as when minimizing produces a zero-sized framebuffer, invalidates the replay. The benchmark creates an isolated home, writes `district.dat` in that directory and opens it with Main. To play a fresh copy with normal controls, add `-Dinteractive=true` before `-cp`. For a separate F10 clip use `-Drecord=true` and omit interactive mode. Exclude recordings from timing comparisons.
+
+```sh
+mvn -pl distribution -am -Dtest=DenseDistrictTest,BrickSessionTest -Dsurefire.failIfNoSpecifiedTests=false test
+mvn -DskipTests package
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+REV=$(git rev-parse HEAD)
+for api in modern gl33; do
+  for run in 1 2 3; do
+    tag=target/district-$api-$run
+    java -Xmx5g -Drevision="$REV" -Dvoxel.gl33="$([ "$api" = gl33 ] && echo true || echo false)" \
+      -cp "$JAR" deploy/DenseCityReplay.java "$tag" >"$tag.txt" || exit 1
+  done
+done
+```
+
+The 3.3 option requests a 3.3 core context. Check the actual GL version in the log. On Mesa, prefix the 3.3 command with `MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330` to cap the version. Keep the summaries and raw `frames.csv` and `edits.csv`. Repeat on another GPU vendor and record the GPU model, dedicated VRAM, CPU, RAM, driver and OS. The default is 120 seconds warm per run, Low, 64 detail, 512 horizon, AA, shadows, automatic exposure and vsync disabled. Check effective settings in stdout. Shorter diagnostics such as `-Dseconds=60` run three actions instead of five.
+
+### Counting and checks
+
+The fixed census covers X −48…63, Y −32…127, Z −32…79 in block coordinates. Summing the octree occupancy once per loaded chunk key gives a spatial count in 1/16 units. For each of 608 model placements, substitute the window's 1,482 occupied cells for its 4,096-cell placeholder. Of 8,220,835,840 slots in 490 chunks, **3,007,365,056 are occupied**. Authored non-air overrides account for 117,247,936 and the remaining generated terrain accounts for 2,890,117,120. The authored regions in this fixture are disjoint. The 29,224 overrides include 83 distinct non-air codes. This census is independent of the packed slab benchmark.
+
+The fixed census walks distinct reachable octree nodes by identity, including one copy of the model. The estimate assumes 24 bytes per node plus 48 per branch child array with compressed references. It excludes handles, histories and caches. Active CSV counts cover the entire changing loaded set, including the fixed region where present. Never add those populations. Logical nodes exclude model definitions. Installed and submitted detail geometry, whole-scene Mesh draws and triangles, and distant cut statistics measure different work. Submission does not count individual visible cells.
+
+Cold time starts at replay class initialization, includes district creation, loading, 9×9 column preload and at least 16 settling frames, and excludes Java source compilation. Warm intervals run between frame callbacks across update, rendering, swap and instrumentation. The time-based flying player enters and turns in a lobby, exits and circles the roofs. All eleven route segments must occur. There are 4,097 player collision samples and 128 downward ray and single mesh surface checks straddling the road seam at X=16. Missing area is the distant cut coverage metric. These checks cover specific test seams and hits.
+
+The opening stop alternates a local blue LED edit and undo, ending blue. Visibility runs from before the history and world mutation through the first clean detailed replacement showing the expected dominant colour at a framebuffer pixel beside the crosshair. Synchronous readback can stall rendering. This measures rendered output before presentation. The replay also checks picking distance, face and block, material and the cold reloaded seed, generator, models and canonical edit digest against the expected final fixture. A separate TLS test compares all overrides and model fingerprint across reconnect and server restart after trusted blue, red and blue deltas.
+
+### Observed limits
+
+An initial 60-second 1080p development run on Mesa llvmpipe GL 4.5 took 21.57 s to warm. Across 51 warm frames p50/p95/p99 were 1,160/1,697/2,977 ms and three edit observations gave p95 3,746 ms. All route segments ran with zero detected wrong hits or missing frames and the save reloaded. This preliminary software run missed the timing targets.
+
+Functional completion is separate from hardware qualification. Compare nearest-rank warm p95 ≤16.7 ms, p99 <33.3 ms and local edit p95 <100 ms per run. Heap, JVM buffer pools, render targets and mesh plus brick buffers are frame samples. Mesh allocation high water includes staged overlap, distant CPU charges include reservations, and Linux VmHWM covers the entire process. These overlapping measures cannot be summed and can miss temporary copies or driver storage. Require independent peak allocation evidence including transients against 3 GiB GPU and 6 GiB CPU voxel budgets, zero errors and the full repeated runs on 8 GiB discrete GPUs with 16 GiB system RAM. Hardware qualification remains open.

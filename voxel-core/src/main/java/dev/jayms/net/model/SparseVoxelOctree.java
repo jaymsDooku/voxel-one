@@ -231,6 +231,23 @@ public final class SparseVoxelOctree {
         return count;
     }
 
+    /** Offline census of distinct reachable nodes across immutable roots.
+     * Compressed references, 8-byte alignment, excludes owning handles. */
+    public record Storage(long nodes,long branches,long estimatedBytes) {}
+    public static Storage storage(java.util.Collection<SparseVoxelOctree> roots) {
+        var seen=new java.util.IdentityHashMap<Node,Boolean>();
+        long branches=0;
+        for(var tree:roots) branches+=countBranches(tree.root,seen);
+        return new Storage(seen.size(),branches,24L*seen.size()+48L*branches);
+    }
+
+    private static long countBranches(Node node,java.util.IdentityHashMap<Node,Boolean> seen) {
+        if(node==null || seen.put(node,true)!=null || node.children==null) return 0;
+        long n=1;
+        for(var child:node.children) n+=countBranches(child,seen);
+        return n;
+    }
+
     public int occupied() {
         return occupied(root, size);
     }

@@ -27,7 +27,7 @@ public final class Mesh implements AutoCloseable {
 
     private static final int SURFACE_ATTRIBUTE = 4;
     private static final int BOX_FLOATS = 9;
-    private static long residentBytes, drawCalls, triangles;
+    private static long residentBytes, peakResidentBytes, drawCalls, triangles;
 
     private enum UploadMode {
         IMMEDIATE,
@@ -61,6 +61,14 @@ public final class Mesh implements AutoCloseable {
     public static long estimatedResidentBytes() {
         return residentBytes;
     }
+
+    private static void account(long bytes) {
+        residentBytes += bytes;
+        peakResidentBytes = Math.max(peakResidentBytes, residentBytes);
+    }
+
+    /** Process high water, including overlapping old and staged buffers. */
+    public static long peakResidentBytes() { return peakResidentBytes; }
 
     public Mesh(MeshData data) {
         this(data, UploadMode.IMMEDIATE);
@@ -112,7 +120,7 @@ public final class Mesh implements AutoCloseable {
             bindTriple(SURFACE_ATTRIBUTE, SURFACE_FLOATS * Float.BYTES, 0);
         }
         glBindVertexArray(0);
-        residentBytes += bytes;
+        account(bytes);
     }
 
     private static void bindTriple(int location, int stride, long offset) {
@@ -299,7 +307,7 @@ public final class Mesh implements AutoCloseable {
         if (count == 0) return;
         bindWithSurface(count);
         long positionBytes = (long) count*3 * Float.BYTES;
-        residentBytes += positionBytes - instanceBytes;
+        account(positionBytes - instanceBytes);
         instanceBytes = positionBytes;
 
         if (instances == 0) {
@@ -335,7 +343,7 @@ public final class Mesh implements AutoCloseable {
         if (instanceData == null) {
             instanceData = MemoryUtil.memAllocFloat(boxes.length);
             instanceBytes = (long) boxes.length * Float.BYTES;
-            residentBytes += instanceBytes;
+            account(instanceBytes);
             glBindBuffer(GL_ARRAY_BUFFER, instances);
             glBufferData(GL_ARRAY_BUFFER, instanceBytes, GL_STREAM_DRAW);
         }
