@@ -187,9 +187,12 @@ alignment, but the storage census excludes token objects and tree handles.
 compare seeded edits, fills and clears with a map across sizes 1 through 256.
 The pre-change SHA-256 of all serialized trees still matches. Additional checks
 cover generated trees, terrain values, uniform collapse, nested regions,
-sibling snapshots, stream callbacks, invalid inputs and frozen trees.
+sibling snapshots, stream callbacks, invalid inputs and frozen trees. Review identified that an
+identical write must still collapse a uniform branch accepted from the wire.
+The final revision checks for that case. Flat and nested all-air and all-blue
+wire fixtures verify canonical output and unchanged snapshot bytes.
 
-Measured `150144b0fc2fb367e9123ed3ddd3fd89223ff2ef` with three fresh JVMs.
+Measured `801ad451a515cd12cfc0e6e72a4ee5b09e05c58f` with three fresh JVMs.
 [Final sustained report](sparse.report) and raw [1](sparse-1.json),
 [2](sparse-2.json), [3](sparse-3.json) include the early windows.
 
@@ -197,12 +200,14 @@ Measured `150144b0fc2fb367e9123ed3ddd3fd89223ff2ef` with three fresh JVMs.
 |---|---:|---:|---:|---:|---:|
 | Baseline | 253.934 | 407.296 | 707.129 | 394.566–417.701 | 614400 |
 | Bit selection and deferred clones | 154.273 | 289.547 | 452.744 | 222.917–357.120 | 614400 |
-| Exclusive branch reuse | 70.928 | 90.908 | 132.110 | 89.645–142.505 | 24576 |
+| Exclusive branch reuse | 75.404 | 109.926 | 169.316 | 100.311–137.508 | 24576 |
 
-Water p95s were 3.405/8.062/13.130 µs and four channels used 352 B.
-One two-channel fork reached 17.497 µs. Mixed full and scheduled medians
-passed at 136.636/152.791 µs. The retained grid missed at 627.739 µs
-(range 516.431–657.293). These are controls, since the change targets point
+Water p95s were 3.385/7.672/13.160 µs and four channels used 352 B.
+One two-channel fork reached 17.386 µs. Mixed full missed at 151.569 µs
+(range 130.377–163.026), while scheduled passed at 152.260 µs.
+The retained grid passed at 540.336 µs (range 511.022–653.998).
+The earlier run at `150144b` passed full mixed but missed grid, illustrating
+variation near these thresholds. These are controls, since the change targets point
 edits. Run the following from the repository root to reproduce both comparisons.
 
 ```sh
@@ -212,6 +217,6 @@ python3 tools/physics_perf.py docs/physics-perf/round2/sparse-short --base docs/
 ```
 
 The separate [short controls](sparse-short.report) passed all seven original
-checks. Sparse p95 changed from 13.901 to 4.597 µs at 64 cells, from 100.382
-to 20.852 µs at 256, and from 350.409 to 103.526 µs at 1,024. Median bytes
+checks. Sparse p95 changed from 13.901 to 5.017 µs at 64 cells, from 100.382
+to 20.601 µs at 256, and from 350.409 to 107.282 µs at 1,024. Median bytes
 fell from 38,400/153,600/614,400 to 1,536/6,144/24,576 respectively.
