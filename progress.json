@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T11:43:22+00:00",
+  "updatedAt": "2026-12-15T11:54:28+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7289,6 +7289,15 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #323 merged at 5e0428d. 1322 local distribution tests passed, one optional test skipped. All 24 stories and 9 epics completed.",
       "updatedAt": "2026-12-15T10:35:43+00:00"
+    },
+    {
+      "id": "dense-frame-cost",
+      "title": "Dense geometry, lighting and edit frame times",
+      "description": "Continue after #324. Recheck the clouds-off path at unchanged density, measure complete frame and edit latencies, verify exact rendering and keep unsupported paths gated.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Continue after #324. Recheck the clouds-off path at unchanged density, measure complete frame and edit latencies, verify exact rendering and keep unsupported paths gated.",
+      "updatedAt": "2026-12-15T11:54:28+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
