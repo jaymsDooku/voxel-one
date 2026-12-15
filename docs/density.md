@@ -525,3 +525,11 @@ Build the two revisions separately and use the frame-indexed district commands a
 Separate same-state replay checks found identical raw HDR and depth. One pixel on frame 93 had invalid RGB values with either shader. Those three channels also appeared with the trial disabled.
 
 Run `java -cp "$JAR" deploy/AxisMaterialSmoke.java` on modern GL and repeat with `-Dvoxel.gl33=true` on a capped GL 3.3 context. This standalone test injects the trial into an in-memory copy of the shader and checks the selected branch. It compares HDR and depth before post-processing across six signed axes, rotated and near-axis controls, negative coordinates, two layers, varying scale, both filters, mipmaps and anisotropy. Keep its synchronous readbacks separate from timings.
+
+### FT-014 · Finite Fresnel terms and direct sunlight
+
+Both Schlick terms in the voxel shader clamp the cosine to the physical range [0, 1] before computing the fifth power. A dot product of two normalized vectors reached the next representable float above one on district frame 93. Subtracting that value from one gave GLSL `pow` a negative base and invalidated all three HDR colour channels at one pixel. The clamp remains active in both comparison paths.
+
+The direct sunlight calculation uses the final material normal. If its cosine with the light, the sky visibility or the contact visibility is exactly zero, the direct term is zero. The shader can then skip the direct BRDF, solar transmittance and surface shadow lookup. It retains contact evaluation, indirect light, reflections, emission, clustered lights and aerial perspective. The single-level atmosphere and shadow textures use explicit level zero within this variant so a neighbouring fragment can take a different branch safely.
+
+Use `-Dvoxel.skipDarkSun=false` to compare against the full calculation with the same Fresnel repair. Run `java -cp "$JAR" deploy/LightingParitySmoke.java` on modern GL and repeat with `-Dvoxel.gl33=true` on capped GL 3.3. The test probes both Fresnel terms through the one-step overshoot, checks 80 atmosphere cases around the horizon and shell, and compares HDR and depth with direct light, grazing and back faces, blocked sky, contact shadows, held objects, unlit rendering, fog, fractional geometry and LED lighting. Time the frame-indexed district replay separately.
