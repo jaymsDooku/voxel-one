@@ -18,7 +18,8 @@ public final class SustainedTrial {
     static final String PASSWORD = UUID.randomUUID().toString();
     final MultiplayerClient[] clients = new MultiplayerClient[64];
     final int[][] cells = new int[64][16];
-    final long[][] times = new long[64][64];
+    static final int HISTORY = 256;
+    final long[][] times = new long[64][HISTORY];
     final long[] dispatched = new long[64];
     final int[] expected = new int[64];
     String pin;
@@ -155,7 +156,7 @@ public final class SustainedTrial {
         for (int i=0;i<n;i++) {
             var c=clients[i];
             check(c.inventory.countType(Blocks.STONE)==expected[i],"inventory "+i);
-            check(c.drops.isEmpty(),"unclaimed drop");
+            check(c.drops.isEmpty(),"unclaimed drops on peer "+i+": "+c.drops.size());
             for (int j=0;j<16;j++)
                 check(cells[i][j]==(expected[j*4]==1 ? Blocks.AIR : Blocks.STONE),"cell mismatch "+i+"/"+j);
         }
@@ -190,6 +191,16 @@ public final class SustainedTrial {
         Work() { Arrays.setAll(schedule,i -> new EditSchedule()); }
         final int[] moves=new int[64];
         long stale, invalid, late, actions;
+        int slowestReceiver;
+        long worstAge;
+        final long[] maxAge=new long[64], staleCount=new long[64], above3200=new long[64];
+        Map<String,Object> byReceiver(int n) {
+            var rows=new TreeMap<String,Object>();
+            for (int i=0;i<n;i++) if (maxAge[i]!=0)
+                rows.put(String.valueOf(i),Map.of("maxMs",maxAge[i]/1e6,
+                        "above200",staleCount[i],"above3200",above3200[i]));
+            return rows;
+        }
     }
 
     void receive(Work w,int n) {
@@ -211,7 +222,7 @@ public final class SustainedTrial {
         long now=nanoTime();
         w.lag.add(now-due);
         if (now-due>=STEP) w.late++;
-        times[i][sequence%64]=now;
+        times[i][sequence%HISTORY]=now;
         c.move(p);
         w.moves[i]++;
         var schedule=w.schedule[i];
@@ -237,13 +248,22 @@ public final class SustainedTrial {
         var sample=remote==null?null:remote.sample(now);
         double yaw=sample==null?Double.NaN:sample.yaw();
         int a=(int)yaw, b=(int)Math.ceil(yaw);
-        if (!Double.isFinite(yaw) || a<=0 || b>dispatched[other] || dispatched[other]-a>=64) {
+        if (!Double.isFinite(yaw) || a<=0 || b>dispatched[other] || dispatched[other]-a>=HISTORY) {
             w.invalid++;
             return;
         }
-        long t=times[other][a%64];
-        long age=now-t-(long)((times[other][b%64]-t)*(yaw-a));
-        if (age>200_000_000L) w.stale++;
+        long t=times[other][a%HISTORY];
+        long age=now-t-(long)((times[other][b%HISTORY]-t)*(yaw-a));
+        if (age>w.worstAge) {
+            w.worstAge=age;
+            w.slowestReceiver=i;
+        }
+        w.maxAge[i]=Math.max(w.maxAge[i],age);
+        if (age>3_200_000_000L) w.above3200[i]++;
+        if (age>200_000_000L) {
+            w.staleCount[i]++;
+            w.stale++;
+        }
         w.pose.add(age);
     }
 
@@ -276,6 +296,8 @@ public final class SustainedTrial {
         data.put("outstanding",Arrays.stream(w.schedule).mapToInt(item -> item.outstanding).sum());
         data.put("pending",Arrays.stream(w.pending).filter(time -> time!=0).count());
         data.put("poseMs",w.pose.report());
+        data.put("slowestReceiver",w.slowestReceiver);
+        if (!phase.endsWith("Minute")) data.put("byReceiver",w.byReceiver(n));
         data.put("stale",w.stale);
         data.put("invalid",w.invalid);
         log(phase,data);
@@ -313,6 +335,22 @@ public final class SustainedTrial {
         }
     }
 
+    boolean caughtUp(Work w,int n) {
+        for (int i=0;i<n;i++) {
+            var c=clients[i];
+            if (w.pending[i]!=0 || !c.drops.isEmpty()
+                    || c.inventory.countType(Blocks.STONE)!=expected[i]) return false;
+            for (int j=0;j<16;j++)
+                if (cells[i][j]!=(expected[j*4]==1?0:Blocks.STONE)) return false;
+            // Also require the last movement of every healthy sender at each other peer.
+            for (int j=0;j<n;j++) if (i!=j) {
+                var p=c.players.get(clients[j].id);
+                if (p==null || p.yaw()!=dispatched[j]) return false;
+            }
+        }
+        return true;
+    }
+
     void schedule(String phase,int seconds,boolean fault,Work w,int n) throws Exception {
         long start=nanoTime();
         for (int cohort=0;cohort<=seconds*80;cohort++) {
@@ -327,8 +365,16 @@ public final class SustainedTrial {
             if ((cohort+1)%4800==0) record(phase+"Minute",w,n);
         }
         // No more actions until the server counters, receipts, drops and replicas settle.
-        long end=nanoTime()+1_000_000_000L;
-        while (nanoTime()<end) { receive(w,n); Thread.sleep(5); }
+        long stopped=nanoTime();
+        do {
+            receive(w,n);
+            if (nanoTime()-stopped>10_000_000_000L) {
+                verify(n);
+                throw new AssertionError("movement or receipt convergence");
+            }
+            Thread.sleep(5);
+        } while (!caughtUp(w,n));
+        log(phase+"DrainMs",(nanoTime()-stopped)/1e6);
         var host=record(phase,w,n);
         verify(n);
         check(w.actions==seconds*16 && w.edits.count==w.actions && Json.integer(host,"BLOCK")==w.actions,"edits");
@@ -395,6 +441,15 @@ public final class SustainedTrial {
             log("ramp",Map.of("host",sample(),"generator",ramp.process(),"cpuStat",cpu()));
             play("warmup",pilot?10:600,false);
             play("steady",pilot?60:7200,false);
+            // Negotiate a small TCP receive window on a new connection, after all
+            // steady observations are complete. No impaired socket participates in steady.
+            clients[--size].close();
+            await(size);
+            relay.prepareFault=true;
+            admit(false);
+            relay.prepareFault=false;
+            verify(size);
+            Thread.sleep(300);
             play("impaired",61,true);
             admit(false);
             verify(size);

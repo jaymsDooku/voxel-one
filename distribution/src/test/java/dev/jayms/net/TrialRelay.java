@@ -14,7 +14,7 @@ final class TrialRelay implements AutoCloseable {
     final int[] ports = new int[65];
     final int target;
     final Thread worker;
-    volatile boolean stall, done;
+    volatile boolean prepareFault, stall, done;
     volatile Throwable failure;
     volatile long maxLag, forwarded;
     private final PriorityQueue<Chunk> queue = new PriorityQueue<>(Comparator.comparingLong(Chunk::due));
@@ -52,7 +52,7 @@ final class TrialRelay implements AutoCloseable {
         int index = (Integer)key.attachment();
         var client = register(((ServerSocketChannel)key.channel()).accept());
         var socket = SocketChannel.open();
-        if (index == 63) socket.setOption(StandardSocketOptions.SO_RCVBUF, 8192);
+        if (index==63 && prepareFault) socket.setOption(StandardSocketOptions.SO_RCVBUF,8192);
         socket.bind(new InetSocketAddress("127.0.0." + (2 + index % 4), 0));
         socket.connect(new InetSocketAddress("127.0.0.1", target));
         var server = register(socket);
