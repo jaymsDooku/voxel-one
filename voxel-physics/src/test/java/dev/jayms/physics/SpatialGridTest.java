@@ -89,6 +89,37 @@ class SpatialGridTest {
         assertEquals(Set.of(2048), grid.query(many));
     }
 
+    @Test void refreshChecksIdentityOrderAndSpansEvenAfterFailedRead() {
+        var grid = new SpatialGrid<String>(2);
+        var a = new String("same");
+        var b = new String("same");
+        var near = new Aabb(0, 0, 0, 1, 1, 1);
+        var shifted = new Aabb(.1f, 0, 0, 1, 1, 1);
+        var far = new Aabb(4, 0, 0, 5, 1, 1);
+        assertTrue(grid.refresh(List.of(a, b), item -> near));
+        var visited = new ArrayList<String>();
+        assertFalse(grid.refresh(List.of(a, b), item -> {
+            visited.add(item);
+            return shifted;
+        }));
+        assertEquals(2, visited.size());
+        assertSame(a, visited.get(0));
+        assertSame(b, visited.get(1));
+        assertTrue(grid.refresh(List.of(b, a), item -> near));
+        assertSame(b, grid.query(near).iterator().next());
+        assertThrows(IllegalArgumentException.class, () -> grid.refresh(List.of(b, a), item -> {
+            if (item == a) throw new IllegalArgumentException();
+            return far;
+        }));
+        assertTrue(grid.refresh(List.of(b, a), item -> item == b ? far : near));
+        assertSame(b, grid.query(far).iterator().next());
+        assertSame(a, grid.query(near).iterator().next());
+        grid.rebuild(Collections.nCopies(4097, a), item -> far);
+        assertSame(a, grid.query(far).iterator().next());
+        grid.rebuild(List.of(), item -> near);
+        assertTrue(grid.query(far).isEmpty());
+    }
+
     @Test void boundsAreCheckedBeforeTraversal() {
         var grid = new SpatialGrid<Integer>(1);
         for (var invalid : List.of(new Aabb(-2.147483648e9f,0,0,0,0,0),

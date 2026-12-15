@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ScalingTest {
-    @Test void mixedWorkRemainsWithinTheRouteAndWaterBounds() throws Exception { DistrictWorkload.verify(1); }
+    @Test void mixedWorkRemainsWithinTheRouteAndWaterBounds() throws Exception {
+        for (int count : new int[]{1, 2, 4}) DistrictWorkload.verify(count);
+    }
 
     @Test void noContextUsesCpuAndPreservesPins() {
         try (var compute = new ComputeParticles()) {

@@ -15,6 +15,13 @@ public final class SpatialGrid<T> {
         Bucket<T> next;
         final ArrayList<T> items = new ArrayList<>(4);
     }
+    private static final int MAX_TRACKED = 4096;
+    private static final class Membership<T> {
+        T item;
+        final Span span = new Span();
+    }
+    private final ArrayList<Membership<T>> members = new ArrayList<>();
+    private boolean current;
     private final ArrayList<Bucket<T>> buckets = new ArrayList<>();
     private Bucket<T>[] heads = table(MIN_SLOTS);
     private int used;
@@ -73,6 +80,26 @@ public final class SpatialGrid<T> {
         return (int) Math.floor(scaled);
     }
 
+    static final class Span {
+        private int x0, y0, z0, x1, y1, z1;
+    }
+
+    /** Compare all six integer limits using the same closed-cell rules as visit. */
+    boolean update(Span span, Aabb bounds) {
+        int x0 = coordinate(bounds.x0()), y0 = coordinate(bounds.y0()), z0 = coordinate(bounds.z0());
+        int x1 = coordinate(bounds.x1()), y1 = coordinate(bounds.y1()), z1 = coordinate(bounds.z1());
+        checkSize(x0, y0, z0, x1, y1, z1);
+        if (span.x0 == x0 && span.y0 == y0 && span.z0 == z0
+                && span.x1 == x1 && span.y1 == y1 && span.z1 == z1) return false;
+        span.x0 = x0;
+        span.y0 = y0;
+        span.z0 = z0;
+        span.x1 = x1;
+        span.y1 = y1;
+        span.z1 = z1;
+        return true;
+    }
+
     void validate(Aabb bounds) {
         checkSize(coordinate(bounds.x0()), coordinate(bounds.y0()), coordinate(bounds.z0()),
                 coordinate(bounds.x1()), coordinate(bounds.y1()), coordinate(bounds.z1()));
@@ -84,21 +111,66 @@ public final class SpatialGrid<T> {
             throw new IllegalArgumentException("Broadphase bounds too large");
     }
 
-    // A null result selects insertion, allowing null items and a single traversal order.
-    private void visit(Aabb bounds, T item, LinkedHashSet<T> result) {
+    private void insert(Span span, T item) {
+        for (int x = span.x0; x <= span.x1; x++)
+            for (int y = span.y0; y <= span.y1; y++)
+                for (int z = span.z0; z <= span.z1; z++)
+                    bucket(x, y, z, true).items.add(item);
+    }
+
+    private void visit(Aabb bounds, LinkedHashSet<T> result) {
         int x0 = coordinate(bounds.x0()), y0 = coordinate(bounds.y0()), z0 = coordinate(bounds.z0());
         int x1 = coordinate(bounds.x1()), y1 = coordinate(bounds.y1()), z1 = coordinate(bounds.z1());
         checkSize(x0, y0, z0, x1, y1, z1);
         for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) {
-            var b = bucket(x, y, z, result == null);
-            if (result == null) b.items.add(item);
-            else if (b != null) {
+            var b = bucket(x, y, z, false);
+            if (b != null) {
                 for (int i = 0; i < b.items.size(); i++) result.add(b.items.get(i));
             }
         }
     }
 
     public void rebuild(Collection<T> bodies, Function<T, Aabb> bounds) {
+        refresh(bodies, bounds);
+    }
+
+    /** Return true if bucket membership was rebuilt. Always read bounds exactly once
+     * per item and compare identity, order and every occupied cell limit. */
+    boolean refresh(Collection<T> bodies, Function<T, Aabb> bounds) {
+        int size = bodies.size();
+        boolean changed = !current || members.size() != size;
+        current = false; // A failed bounds callback must invalidate the next comparison.
+        if (size <= MAX_TRACKED) {
+            while (members.size() < size) members.add(new Membership<>());
+            if (members.size() > size) members.subList(size, members.size()).clear();
+            int i = 0;
+            for (T body : bodies) {
+                var member = members.get(i++);
+                changed |= member.item != body;
+                member.item = body;
+                changed |= update(member.span, bounds.apply(body));
+            }
+            if (!changed) {
+                current = true;
+                return false;
+            }
+            clearBuckets();
+            for (var member : members) insert(member.span, member.item);
+            current = true;
+        } else {
+            members.clear();
+            clearBuckets();
+            var span = new Span();
+            for (T body : bodies) {
+                update(span, bounds.apply(body));
+                insert(span, body);
+            }
+        }
+        shrink();
+        return true;
+    }
+
+    private void clearBuckets() {
         Arrays.fill(heads, null);
         for (var bucket : buckets) {
             bucket.next = null;
@@ -108,7 +180,9 @@ public final class SpatialGrid<T> {
             if (oversized) items.trimToSize();
         }
         used = 0;
-        for (T body : bodies) visit(bounds.apply(body), body, null);
+    }
+
+    private void shrink() {
         // Discard surplus buckets after shrinkage, including the backing arrays after a large spike.
         if (used < buckets.size()) buckets.subList(used, buckets.size()).clear();
         if (heads.length > MIN_SLOTS && used < heads.length / 8) {
@@ -124,7 +198,7 @@ public final class SpatialGrid<T> {
     /** Reuse caller-owned scratch between non-overlapping queries, preserving candidate order. */
     public Set<T> query(Aabb bounds, LinkedHashSet<T> result) {
         result.clear();
-        visit(bounds, null, result);
+        visit(bounds, result);
         return result;
     }
 }

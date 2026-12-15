@@ -32,6 +32,7 @@ public final class PhysicsWorld {
 
     final ContactCache contacts = new ContactCache();
     private final SpatialGrid<RigidBody> grid=new SpatialGrid<>(2);
+    private final ContactGrid contactGrid = new ContactGrid(grid);
     private final LinkedHashSet<RigidBody> candidates = new LinkedHashSet<>();
     public record Overlap(RigidBody a,RigidBody b) {}
     private Set<Overlap> overlaps=Set.of(),entered=Set.of(),exited=Set.of();
@@ -65,7 +66,13 @@ public final class PhysicsWorld {
         if(dt==0)return;int steps=Math.max(1,(int)Math.ceil(dt/(1f/120)));float h=dt/steps;
         if (diagnostics != null) diagnostics.begin(this);
         entered=new LinkedHashSet<>();exited=new LinkedHashSet<>();
-        for(int s=0;s<steps;s++) substep(h, diagnostics);
+        for (int s = 0; s < steps; s++) {
+            try {
+                substep(h, diagnostics);
+            } finally {
+                contactGrid.finish();
+            }
+        }
         entered=Set.copyOf(entered);exited=Set.copyOf(exited);
         for(RigidBody b:bodies){b.force.zero();b.torque.zero();}
         if (diagnostics != null) diagnostics.finish(index);
@@ -85,36 +92,48 @@ public final class PhysicsWorld {
             }
         }
         if (d != null) d.phase(JOINTS);
-        for(var joint:joints)joint.beginStep();
+        // Only these final joint classes are known to leave body membership and order alone.
+        boolean custom = false;
+        for (var joint : joints) {
+            custom |= !(joint instanceof Constraints.Distance || joint instanceof Constraints.Spring
+                    || joint instanceof Constraints.Hinge || joint instanceof TravelJoint);
+            joint.beginStep();
+        }
         if (d != null) d.phase(CCD);
-        if (!joints.isEmpty()) ids = refreshOrder(ids);
+        if (custom) ids = refreshOrder(ids);
         sweepMotion(h, d, ids);
         for(int iteration=0;iteration<iterations;iteration++) {
             if (schedule != null && !schedule.pending(iteration)) break;
             if (d != null) d.phase(BROADPHASE);
-            rebuildPairs(RigidBody::bounds);
+            contactGrid.prepare(bodies, firstPositiveWeight());
             if (d != null) d.phase(CONTACTS);
-            for(RigidBody a:bodies)for(RigidBody b:query(a.bounds().expanded(.002f), d, CONTACTS)) {
-                if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)||!a.bounds().expanded(.002f).overlaps(b.bounds()))continue;
-                float sum = weight(a) + weight(b);
-                if (sum == 0 || schedule != null && !schedule.solve(a, b, iteration)) continue;
-                for (int i = 0; i < a.boxCount(); i++) for (int j = 0; j < b.boxCount(); j++) {
-                    var pair = new ContactCache.Pair(a, i, b, j);
-                    var hit = contacts.contact(pair);
-                    if (hit == null) continue;
-                    if (schedule != null && !contacts.patches.containsKey(pair)) schedule.impact(a, b);
-                    if (d != null) d.contact(pair, hit.normal(), false);
-                    contacts.resolve(pair, hit.normal(), iteration == 0);
-                    float correction = Math.max(0, hit.depth() - .0001f) / sum * .8f;
-                    a.position.fma(correction * weight(a), hit.normal());
-                    b.position.fma(-correction * weight(b), hit.normal());
+            for (int index = 0; index < bodies.size(); index++) {
+                var a = bodies.get(index);
+                var bounds = a.bounds().expanded(.002f);
+                if (d != null) d.phase(BROADPHASE);
+                var hits = contactGrid.query(index, bounds);
+                if (d != null) d.phase(CONTACTS);
+                for (var b : hits) {
+                    if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)||!a.bounds().expanded(.002f).overlaps(b.bounds()))continue;
+                    float sum = weight(a) + weight(b);
+                    if (sum == 0 || schedule != null && !schedule.solve(a, b, iteration)) continue;
+                    for (int i = 0; i < a.boxCount(); i++) for (int j = 0; j < b.boxCount(); j++) {
+                        var pair = new ContactCache.Pair(a, i, b, j);
+                        var hit = contacts.contact(pair);
+                        if (hit == null) continue;
+                        if (schedule != null && !contacts.patches.containsKey(pair)) schedule.impact(a, b);
+                        if (d != null) d.contact(pair, hit.normal(), false);
+                        contacts.resolve(pair, hit.normal(), iteration == 0);
+                        float correction = Math.max(0, hit.depth() - .0001f) / sum * .8f;
+                        a.position.fma(correction * weight(a), hit.normal());
+                        b.position.fma(-correction * weight(b), hit.normal());
+                    }
                 }
             }
-            candidates.clear();
             if (d != null) d.phase(JOINTS);
             for (var joint : joints) if (!(joint instanceof Constraints.Spring)
                     && (schedule == null || schedule.solve(joint, iteration))) joint.solve(h);
-            if (!joints.isEmpty()) ids = refreshOrder(ids);
+            if (custom) ids = refreshOrder(ids);
         }
         if (d != null) d.phase(JOINTS);
         for(var joint:joints)if(joint instanceof Constraints.Spring)joint.solve(h);
@@ -189,11 +208,15 @@ public final class PhysicsWorld {
 
     // Only the later body in a pair needs to be in the grid. Nothing before the
     // first positive weight can be that body. Query every earlier body as usual.
-    private void rebuildPairs(Function<RigidBody, Aabb> bounds) {
+    private int firstPositiveWeight() {
         int first = 0;
-        while (first < bodies.size() && weight(bodies.get(first)) == 0) {
-            grid.validate(bounds.apply(bodies.get(first++)));
-        }
+        while (first < bodies.size() && weight(bodies.get(first)) == 0) first++;
+        return first;
+    }
+
+    private void rebuildPairs(Function<RigidBody, Aabb> bounds) {
+        int first = firstPositiveWeight();
+        for (int i = 0; i < first; i++) grid.validate(bounds.apply(bodies.get(i)));
         grid.rebuild(first == 0 ? bodies : bodies.subList(first, bodies.size()), bounds);
     }
 

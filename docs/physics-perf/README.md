@@ -1,5 +1,7 @@
 # Physics performance roadmap
 
+See the [final results and controls](#final-comparison-and-mixed-districts-351) for the measured revision and reproducible budget check.
+
 1. [#341 Timing and regression checks](https://github.com/jaymsDooku/voxel-one/issues/341) starts with [#346 baseline and comparison tool](https://github.com/jaymsDooku/voxel-one/issues/346).
 2. [#342 Voxel colliders and broad phase](https://github.com/jaymsDooku/voxel-one/issues/342) covers [#347 skip unchanged loaded voxel collider replacements](https://github.com/jaymsDooku/voxel-one/issues/347), then [#348 cut spatial-grid rebuild and lookup time](https://github.com/jaymsDooku/voxel-one/issues/348).
 3. [#345 Full physics updates](https://github.com/jaymsDooku/voxel-one/issues/345) covers [#350 remove redundant solver and trigger scans](https://github.com/jaymsDooku/voxel-one/issues/350), then [#351 optimise mixed district ticks and verify the complete roadmap](https://github.com/jaymsDooku/voxel-one/issues/351).
@@ -127,3 +129,41 @@ mvn -pl voxel-physics -am -Dtest=CrossingProfileBenchmark -Dsurefire.failIfNoSpe
 After one warm-up pass, instrumented broadphase totals over 840 ticks fell from 83.81 to 31.36 ms overloaded and 124.58 to 33.84 ms reinforced relative to `2c8c5cb`. These single-run diagnostics include phase timing overhead. On both revisions, SHA-256 of the concatenated ASCII replay hashes for all 2,520 ticks in mode order was `570b4ced2fb8840022a035f27d5bd494a3698cd76c00e2320d40fcada909327b`.
 
 All 596 reactor tests passed with stack drift enabled. After 360 settling ticks, all four boxes slept for all 7,200 measured ticks. Maximum horizontal and vertical displacement, speed and spin were zero. Maximum angular drift was 1.45519152e-11 radians.
+
+## Final comparison and mixed districts (#351)
+
+All seven p95 targets and both allocation targets passed on clean revision `f1633ee5800be01bcc7364a336e01b792a6d29f3`. Compare the [first](final-1.json), [second](final-2.json) and [third](final-3.json) scaling reports and corresponding [first](final-1.log), [second](final-2.log) and [third](final-3.log) benchmark extracts to the original archive with the command below. It returns 0 and reproduces the full comparison from the unfiltered logs.
+
+```sh
+python3 tools/physics_perf.py docs/physics-perf/final --gate
+```
+
+| Workload | Unit | Original p95 µs | Final p50 µs | Final p95 µs | Change p95 | Final p99 µs | Limit p95 µs | Original → final / limit p50 bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| collider 1024 | batch | 2458.546 | 198.720 | 242.647 | −90.13% | 299.042 | 600 | 1196032 → 24576 / 400000 |
+| grid-reused 1024 | batch | 884.217 | 433.456 | 513.426 | −41.93% | 648.720 | 650 | 1224352 → 706672 / 850000 |
+| crossing overloaded | tick | 381.517 | 61.072 | 202.757 | −46.86% | 262.026 | 320 | — |
+| crossing reinforced | tick | 443.029 | 58.428 | 145.980 | −67.05% | 192.831 | 360 | — |
+| mixed-full 4 | tick | 297.880 | 103.397 | 169.165 | −43.21% | 217.498 | 250 | — |
+| mixed-bands 4 | tick | 355.467 | 118.119 | 198.810 | −44.07% | 297.119 | 300 | — |
+| islands route | tick | 168.034 | 49.204 | 101.013 | −39.89% | 175.234 | 160 | — |
+
+### What changed
+
+The opt-in `DistrictProfileBenchmark` runs the existing mixed scene with phase diagnostics. Over 120 measured four-district ticks, broadphase totals fell from 17.06 to 6.71 ms full and 18.04 to 6.40 ms scheduled in single diagnostic runs relative to `8e12e2c`. These measurements include instrumentation overhead.
+
+Grid rebuilds still evaluate every supplied bound. Up to 4,096 items, matching identity, order and all six integer cell limits allow the existing buckets to stand. Larger grids rebuild directly. Contact iterations cache up to 32 ordered candidates per query in worlds of at most 2,048 bodies. A changed grid, omitted prefix length or live query span invalidates reuse. Larger cases still visit all candidates. Each substep releases cached candidate references, including on exceptions. Contacts use current geometry on every pass. CCD and scheduling make independent queries. Only the four known final joint classes skip the order check. Timestep, tolerances and pass counts are unchanged.
+
+The first attempt (`5539573`) cached only contact-pass work. Reused-grid p95 missed at 665.215 µs. Sharing membership checks across ordinary rebuilds brought its three p95 values to 517.502, 501.868 and 513.426 µs. The fresh grid cost 884.567 µs p95 and 1187560 bytes p50 versus the original 1286.625 µs and 1520504 bytes. Tracking spans raised fresh allocation from 1106960 bytes in #348. Both grid modes retained 15,618 visits.
+
+### Controls and limitations
+
+Two-district full and scheduled p95 rose to 226.202 and 245.441 µs in #350. They finished at 89.686 and 129.816 µs against the original 164.609 and 178.039 µs. One-district p95 improved slightly, though p50 rose from 63.496 to 73.211 µs full and 66.771 to 75.494 µs scheduled.
+
+Four controls were slower at p95 than in the original archive. Sparse 1,024 rose from 395.808 to 421.687 µs. Water 1, 2 and 4 rose from 8.864, 12.339 and 26.660 µs to 68.063, 14.462 and 37.977 µs. Water 4 had already risen to 29.374 µs in #350. These controls have no fixed budget. The water implementation and benchmark inputs did not change. Water 1 varied from 7.992 to 72.039 µs across the three final JVMs without a recorded collection.
+
+A separate warm-up experiment repeated the water loop from PhysicsScalingBenchmark in three JVMs with the same heap cap. For each of 40 rounds, create fresh DistrictWorkload.channels for counts 1, 2 and 4 in order. Warm each for 120 ticks, time the next 120 ticks individually and take sorted sample 114 (one-based). Compare each JVM's median p95 over rounds 1–8 and 33–40, then take the median across JVMs. The three counts went from 23.380 to 6.049 µs, 59.225 to 12.064 µs and 111.930 to 27.452 µs. This shows sensitivity to warm-up. The cause of the official regressions remains uncertain, and the table uses only the fixed protocol.
+
+### Correctness
+
+All 600 reactor tests passed with stack drift enabled. The stack slept for all 7,200 ticks with zero positional drift. The 2,520-state crossing digest matched #350. Scaling checks, all four crossing hashes and island diagnostics matched the original archive. Across 240 ticks each at 1, 2 and 4 districts, peak position difference was 4.322 mm or less, peak water error was below 0.000004 m³, and CCD and structural scans never exhausted their budgets. Scheduled runs visited 240, 480 and 960 edited cells respectively. Full and scheduled particles matched exactly.
