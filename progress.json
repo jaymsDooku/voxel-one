@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:27:34+00:00",
+  "updatedAt": "2026-12-15T02:42:48+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5929,11 +5929,51 @@
           "kind": "image",
           "label": "den002 failure.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den002-failure.png"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-003 \u00b7 Page expensive terrain meshes before overflow",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/273"
+        },
+        {
+          "kind": "report",
+          "label": "den003 mesh.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den003-mesh.csv"
+        },
+        {
+          "kind": "image",
+          "label": "den003 14 before.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den003-14-before.png"
+        },
+        {
+          "kind": "image",
+          "label": "den003 14 after.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den003-14-after.png"
+        },
+        {
+          "kind": "image",
+          "label": "den003 20 before.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den003-20-before.png"
+        },
+        {
+          "kind": "image",
+          "label": "den003 20 after.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den003-20-after.png"
+        },
+        {
+          "kind": "video",
+          "label": "den003 20 render.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den003-20-render.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "den003 28 fallback.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den003-28-fallback.png"
         }
       ],
       "status": "in_progress",
-      "note": "Measurement epic merged in #266 and #270. Linux llvmpipe F3 and F10 replays confirmed one budget failure and one missing mesh in the 14-block scene. The bridge recorded neither. Starting DEN-003 terrain paging.",
-      "updatedAt": "2026-12-15T02:20:07+00:00"
+      "note": "DEN-003 merged in #273. Linux llvmpipe restored missing 14-block V3 and 20-block V6 structures. 28 blocks showed a coarse fallback. All six CI checks passed. DEN-004 model rendering is next.",
+      "updatedAt": "2026-12-15T02:42:48+00:00"
     },
     {
       "id": "phy-003",
