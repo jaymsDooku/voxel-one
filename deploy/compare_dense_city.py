@@ -27,8 +27,8 @@ GRAPHICS = """AA ANISOTROPY AO ATMOSPHERE AUTO_EXPOSURE BLOOM CLOUDS CONTACT DET
               TEXTURE VSYNC WATER""".split()
 PASSES = """gpu_smoothed_ms shadows_last_ms probes_last_ms terrain_last_ms water_last_ms post_last_ms
             atmosphere_smoothed_ms table_smoothed_ms atmosphere_last_ms table_last_ms""".split()
-WORK = """active_cells installed_quads visible_chunks submitted_detail_quads draws triangles
-          far_submitted far_deferred pending_pages detail_upload_bytes far_upload_bytes""".split()
+WORK = """active_cells active_chunks logical_nodes installed_quads visible_chunks submitted_detail_quads draws triangles
+          far_submitted far_deferred temp_roots pending_pages detail_upload_bytes far_upload_bytes""".split()
 COLD = ("fixture_ns", "preload_ns", "startup_to_warm_ns")
 METRICS = ("p50_ms", "p95_ms", "p99_ms", "edit_p95_ms", "startup_to_warm_ms")
 # Segment starts in hundredths, then position and camera angles, as in DenseDistrict.camera.
@@ -139,8 +139,13 @@ def trial(directory, reference, seen):
                 and (not index or elapsed == previous+duration), f"bad interval {index}")
         previous = elapsed
         require((int(row["render_width"]), int(row["render_height"])) == size, "render dimensions")
+        chunks = int(row["active_chunks"])
+        # Each chunk spans 256³ cells. A full octree has levels 0 through 8.
+        require(0 < chunks <= 2**31-1 and int(row["active_cells"]) <= chunks * 256**3
+                and 0 < int(row["logical_nodes"]) <= chunks * ((8**9-1)//7)
+                and 0 <= int(row["temp_roots"]) <= 2**31-1, "invalid terrain counts")
         require(int(row["missing_area"]) == 0 and int(row["active_cells"]) > 2_000_000_000
-                and int(row["active_windows"]) == 608 and int(row["visible_chunks"]) > 0
+                and int(row["active_windows"]) == 608 and 0 < int(row["visible_chunks"]) <= chunks
                 and 0 < int(row["submitted_detail_quads"]) <= int(row["installed_quads"])
                 and int(row["submitted_detail_bytes"]) == 216*int(row["submitted_detail_quads"])
                 and int(row["installed_bytes"]) == 216*int(row["installed_quads"]), "incomplete detail")

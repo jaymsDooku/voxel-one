@@ -41,7 +41,8 @@ def fixture(directory, revision, reference=False, ns=100):
             row.update(dict.fromkeys(replay.WORK,1))
             row.update(dict(zip(("x","y","z","yaw","pitch"),pose)))
             row.update(phase=phase, frame=i+1, elapsed_ns=(i+1)*ns, wall_ns=ns, timing_valid=timing,
-                       active_cells=3007365056, active_windows=608, segment=segment, render_width=8,
+                       active_cells=3007365056, active_chunks=810, logical_nodes=209139, temp_roots=0,
+                       active_windows=608, segment=segment, render_width=8,
                        render_height=6, missing_area=0, installed_bytes=216, submitted_detail_bytes=216,
                        gpu_samples=0, atmosphere_samples=0, late_sky="false", simple_post="false")
             rows.append(row)
@@ -82,6 +83,19 @@ class CompareTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.compare()
 
+    def test_terrain_work_requires_review_even_when_images_match(self):
+        path = self.head/"frames.csv"
+        data = list(replay.rows(path))
+        for key in ("temp_roots", "active_chunks", "logical_nodes"):
+            with self.subTest(key=key):
+                changed = dict(data[-1], **{key: int(data[-1][key])+1})
+                write_csv(path, data[:-1]+[changed])
+                result = self.compare()
+                self.assertEqual(result["quality"], "review_required")
+                differences = result["pairs"][0]["work_changed_frames"]
+                self.assertEqual(differences[key], 1)
+                self.assertEqual(sum(differences.values()), 1)
+
     def test_duplicate_and_swapped_modes(self):
         with self.assertRaises(ValueError):
             replay.compare([(self.base,self.head)]*2,self.refs)
@@ -106,7 +120,8 @@ class CompareTest(unittest.TestCase):
 
     def test_bad_rows(self):
         for filename,changes in [("frames.csv",dict(frame=33,wall_ns=0,elapsed_ns=0,x="NaN",pitch=4,
-                timing_valid="false",missing_area=2,segment=8,render_width=7,submitted_detail_quads=0)),
+                timing_valid="false",missing_area=2,segment=8,render_width=7,submitted_detail_quads=0,
+                temp_roots=-1,active_chunks=0,logical_nodes=0)),
                 ("edits.csv",dict(action=1,latency_ns=-1,start_index=5,visible_index=12,b=1,operation="undo"))]:
             path = self.head/filename
             data = list(replay.rows(path))
