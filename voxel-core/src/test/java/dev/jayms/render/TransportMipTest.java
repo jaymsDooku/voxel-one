@@ -4,6 +4,18 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TransportMipTest {
+    @Test
+    void signedDistanceCountsFaceStepsAndCapsAtLongestAxis() {
+        int[] material = new int[3 * 2 * 2];
+        material[0] = dev.jayms.net.WorldVoxels.encode(dev.jayms.net.Blocks.STONE);
+        var field = new TransportField(3, 2, 2, material, new byte[material.length * 4]);
+        float step = 1f / (float) Math.sqrt(3);
+        assertEquals(.5f - step, field.distance[0], 1e-6f);
+        assertEquals(step - .5f, field.distance[1], 1e-6f);
+        assertEquals(2 * step - .5f, field.distance[4], 1e-6f);
+        assertEquals(3 * step - .5f, field.distance[11], 1e-6f);
+    }
+
     static float fromHalf(int bits){
         int e=bits>>>10&31,m=bits&1023;float value=e==31?(m==0?Float.POSITIVE_INFINITY:Float.NaN):e==0?Math.scalb((float)m,-24):Math.scalb(1+m/1024f,e-15);
         return (bits&0x8000)==0?value:-value;

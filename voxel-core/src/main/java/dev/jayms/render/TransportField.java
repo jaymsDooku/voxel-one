@@ -15,8 +15,9 @@ public final class TransportField {
     final short[] halfDistance;
     public final float[][] probes = new float[3][];
     public final int[][] probeSize = new int[3][3];
-    private static final int[][] DIRECTIONS={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1},
-            {1,1,1},{-1,1,1},{1,1,-1},{-1,1,-1},{1,-1,1},{-1,-1,1},{1,-1,-1},{-1,-1,-1}};
+    private static final int[][] FACE_OFFSETS = {
+        {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
+    };
 
     public TransportField(int width, int height, int length, int[] material, byte[] light) {
         this(width, height, length, material, light, false);
@@ -186,22 +187,48 @@ public final class TransportField {
         }
     }
 
-    private int index(int x,int y,int z){return x+width*(y+height*z);}
-    private float[] distances(boolean[] solid,boolean target){
-        int n=solid.length;float[] d=new float[n];Arrays.fill(d,Math.max(width,Math.max(height,length)));
-        int[] queue=new int[n];int head=0,tail=0;
-        for(int i=0;i<n;i++)if(solid[i]==target){d[i]=0;queue[tail++]=i;}
-        while(head<tail){if((head&8191)==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();int i=queue[head++],x=i%width,y=i/width%height,z=i/(width*height);
-            for(int direction=0;direction<6;direction++){
-                int[] dir=DIRECTIONS[direction];
-                int a=x+dir[0],b=y+dir[1],c=z+dir[2];if(a<0||b<0||c<0||a>=width||b>=height||c>=length)continue;
-                int j=index(a,b,c);if(d[j]>d[i]+1){d[j]=d[i]+1;queue[tail++]=j;}
+    private int index(int x, int y, int z) {
+        return x + width * (y + height * z);
+    }
+
+    private boolean inBounds(int x, int y, int z) {
+        return x >= 0 && y >= 0 && z >= 0 && x < width && y < height && z < length;
+    }
+
+    private float[] distances(boolean[] solid, boolean targetSolid) {
+        // Cap the search at the longest axis, including when no target cells exist.
+        float[] steps = new float[solid.length];
+        Arrays.fill(steps, Math.max(width, Math.max(height, length)));
+        int[] queue = new int[solid.length];
+        int tail = 0;
+        for (int cell = 0; cell < solid.length; cell++) {
+            if (solid[cell] != targetSolid) continue;
+            steps[cell] = 0;
+            queue[tail++] = cell;
+        }
+
+        // All sources start at zero. Breadth-first traversal enqueues each cell at most once.
+        for (int head = 0; head < tail; head++) {
+            if ((head & 8191) == 0 && Thread.currentThread().isInterrupted())
+                throw new java.util.concurrent.CancellationException();
+            int cell = queue[head];
+            int x = cell % width, y = cell / width % height, z = cell / (width * height);
+            float next = steps[cell] + 1;
+            for (int[] offset : FACE_OFFSETS) {
+                int nx = x + offset[0], ny = y + offset[1], nz = z + offset[2];
+                if (!inBounds(nx, ny, nz)) continue;
+                int neighbor = index(nx, ny, nz);
+                if (steps[neighbor] <= next) continue;
+                steps[neighbor] = next;
+                queue[tail++] = neighbor;
             }
         }
+
         // Manhattan distance divided by sqrt(3) is a conservative Euclidean lower bound.
-        for(int i=0;i<n;i++)d[i]/=1.7320508f;
-        return d;
+        for (int i = 0; i < steps.length; i++) steps[i] /= 1.7320508f;
+        return steps;
     }
+
     private static float[][] directions(int count){
         float[][] d=new float[count][3];
         for(int i=0;i<count;i++){
