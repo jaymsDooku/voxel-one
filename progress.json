@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:51:40+00:00",
+  "updatedAt": "2026-12-15T17:55:38+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8399,11 +8399,26 @@
           "kind": "report",
           "label": "ft12 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-results.md"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 ci.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-ci.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 merged smoke.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-merged-smoke.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 merged.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-merged.zip"
         }
       ],
-      "status": "in_progress",
-      "note": "FT-012 reduced median 1080p p95 by 60.3% in visible-cloud rooftop views and 5.7% on the standard district route. Only the rooftop gain repeated in every pair. Mesa software rendering. Empty-cache startup cost rose by 4.2 seconds.",
-      "updatedAt": "2026-12-15T17:51:40+00:00"
+      "status": "complete",
+      "note": "Merged #379 and #385 after independent reviews and 12 successful checks. All nine cloud-heavy pairs improved, with 1080p p95 down 60.3% on Mesa software. District results mixed and first startup slower. Merged 4f406248 passed 12 GL smoke runs and four replays. Rooftop p95 at 640\u00d7360 was 191.3 ms with rollback and 126.7 ms by default in one final pair.",
+      "updatedAt": "2026-12-15T17:55:38+00:00"
     },
     {
       "id": "perf-06",
