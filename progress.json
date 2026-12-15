@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T08:59:38+00:00",
+  "updatedAt": "2026-12-15T09:01:25+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6904,11 +6904,21 @@
           "kind": "image",
           "label": "phy021 client.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy021-client.png"
+        },
+        {
+          "kind": "video",
+          "label": "phy021 predict.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy021-predict.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "phy021 predict.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy021-predict.png"
         }
       ],
       "status": "in_progress",
-      "note": "Linux X11 TLS client display check on synthetic bridge. Server body 1 settled all five planks. Slow software rendering, 7 F10 frames. Restart checked separately in automated tests.",
-      "updatedAt": "2026-12-15T08:55:17+00:00"
+      "note": "Linux X11 network client with 109612b. F10 7 frames decoded. Overlapping load prediction corrected and regression tested.",
+      "updatedAt": "2026-12-15T09:01:25+00:00"
     },
     {
       "id": "frame-time",
