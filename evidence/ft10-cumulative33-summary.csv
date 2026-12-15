@@ -1,0 +1,3 @@
+run,revision,frames,cold_ms,p50_ms,p95_ms,p99_ms,edit_p95_ms,edits,peak_detail_quads,median_gpu_smoothed_ms,median_shadows_last_ms,median_probes_last_ms,median_terrain_last_ms,median_water_last_ms,median_post_last_ms,median_atmosphere_smoothed_ms,median_table_smoothed_ms,median_atmosphere_last_ms,median_table_last_ms
+base10GL33,14966da4f429d8f42f8ca4d2ebb40662514e52b7,100,12078.32,486.824,679.806,873.083,1167.506,3,24359,490.028,0.0,0.0,2.288,0.0,44.221,0.775,0.378,0.111,0.0
+final10GL33,3eb785dcc50c63a499c639503b1921d036f39f1d,100,12261.68,470.649,597.502,650.62,949.162,3,24359,466.923,0.0,0.0,2.109,0.0,49.39,0.264,0.13,0.106,0.0
