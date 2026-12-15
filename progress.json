@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:10:44+00:00",
+  "updatedAt": "2026-12-15T02:10:47+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5944,6 +5944,21 @@
       "status": "in_progress",
       "note": "Planning seeded synthetic sessions and reproducible edit, pickup and reconnect tests.",
       "updatedAt": "2026-12-15T01:59:18+00:00"
+    },
+    {
+      "id": "phy-004",
+      "title": "PHY-004 \u00b7 Resolve oriented box contacts",
+      "description": "Planning and testing in isolated feature worktree after PR #268 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 189",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/189"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #268 merged.",
+      "updatedAt": "2026-12-15T02:10:47+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
