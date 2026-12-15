@@ -42,6 +42,14 @@ class DistantSurfaceTest {
             }
             MeshData coarse = flat(version, Blocks.GRASS, 8);
             assertNull(coarse.surface());
+            int vertices = coarse.vertices().length/9;
+            assertEquals(vertices,coarse.coarseLayers().length);
+            assertEquals(vertices + 4L*(coarse.vertices().length+coarse.indices().length),
+                    DetailedMeshScheduler.bytes(coarse));
+            for (int i=0;i<vertices;i++) {
+                int type=coarse.vertices()[i*9+4]==1 ? Blocks.GRASS : Blocks.DIRT;
+                assertEquals(-2-MaterialTextures.layer(type),coarse.coarseLayers()[i]);
+            }
             float mean = MaterialTextures.mean(MaterialTextures.layer(Blocks.GRASS));
             assertEquals(Blocks.color(Blocks.GRASS)[0] * mean, coarse.vertices()[6], .0001f);
         }
@@ -58,6 +66,50 @@ class DistantSurfaceTest {
                 }
             }
         }
+    }
+
+    @Test void groundLayersAreExplicitAndExcludeNonTerrainColours() {
+        for (int type:new int[]{Blocks.WATER,Blocks.LED,Blocks.ICE,Blocks.GLASS,Blocks.ASPHALT,
+                Blocks.ROAD_LINE_X,Blocks.LEAVES,Blocks.PINE_NEEDLES,Blocks.WOOD,Blocks.BRICKS}) {
+            var mesh=flat(6,type,8);
+            for (byte code:mesh.coarseLayers()) assertEquals(-1,code);
+        }
+        for (int type:new int[]{Blocks.DIRT,Blocks.STONE,Blocks.SAND,Blocks.SNOW,Blocks.FIRN,
+                Blocks.SHALE,Blocks.GRAVEL}) {
+            var mesh=flat(6,type,64);
+            for (byte code:mesh.coarseLayers()) assertEquals(-2-MaterialTextures.layer(type),code);
+        }
+    }
+
+    @Test void authoredStoneDoesNotInheritTheGroundLayer() {
+        var terrain = new Terrain(1234,6);
+        terrain.stressGrid(new Terrain.SurfaceOverlay() {
+            public boolean contains(int x,int z) { return true; }
+            public int grade() { return 12; }
+            public int surface(int x,int z) { return Blocks.STONE; }
+        });
+        var edit=new dev.jayms.net.Protocol.Edit(-2,40,3,Blocks.STONE);
+        var prepared=new DistantTerrainMesher(terrain,List.of(edit))
+                .prepare(new DistantTerrainPlan.Tile(-256,0,256));
+        var mesh=prepared.data();
+        int authored=0;
+        for (int i=0;i<prepared.ranges().casters();i++) {
+            int j=mesh.indices()[i];
+            if (mesh.vertices()[9*j+1]>=40) {
+                assertEquals(-1,mesh.coarseLayers()[j]);
+                authored++;
+            } else assertEquals(-2-MaterialTextures.layer(Blocks.STONE),mesh.coarseLayers()[j]);
+        }
+        assertEquals(36,authored);
+    }
+
+    @Test void coarseLimitIncludesLayerBytes() {
+        var mesh=DistantTerrainMesher.Builder.coarse();
+        int quads=(int)(TerrainBuildQueue.RESULT/172);
+        for (int i=0;i<quads;i++) mesh.face(Face.TOP,0,0,0,1,1,1,Blocks.GRASS);
+        assertThrows(DistantTerrainMesher.Oversize.class,
+                () -> mesh.face(Face.TOP,0,0,0,1,1,1,Blocks.GRASS));
+        assertEquals(172L*quads,DetailedMeshScheduler.bytes(mesh.finish()));
     }
 
     @Test

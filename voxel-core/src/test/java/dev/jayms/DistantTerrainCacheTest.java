@@ -7,8 +7,8 @@ import java.util.*;
 import org.junit.jupiter.api.Test;
 
 class DistantTerrainCacheTest {
-    // 256 top faces and 64 border skirts, with 36 floats and 6 indices per face.
-    private static final long FLAT_BYTES = 320L * 42 * 4;
+    // 256 top faces and 64 border skirts, with 36 floats, 6 indices and 4 layer bytes per face.
+    private static final long FLAT_BYTES = 320L * (42 * 4 + 4);
     private final DistantTerrainCache cache = new DistantTerrainCache(384);
 
     private DistantTerrainPlan plan(int x, int z, int mib) {
@@ -35,7 +35,7 @@ class DistantTerrainCacheTest {
         var plan = plan(0, 0, 384);
         assertEquals(4432, cache.wanted());
         var resident = fill(FLAT_BYTES);
-        assertEquals(227, resident.size() * FLAT_BYTES / 1048576);
+        assertEquals(232, resident.size() * FLAT_BYTES / 1048576);
         assertEquals(0, cache.deferred());
         assertEquals(new HashSet<>(plan.tiles()), resident);
         var reached = new HashSet<Tile>();

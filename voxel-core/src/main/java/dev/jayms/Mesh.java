@@ -3,6 +3,7 @@ package dev.jayms;
 import static dev.jayms.MeshData.SURFACE_FLOATS;
 import static dev.jayms.MeshData.VERTEX_FLOATS;
 
+import static org.lwjgl.opengl.GL11.GL_BYTE;
 import static org.lwjgl.opengl.GL11.GL_FLOAT;
 import static org.lwjgl.opengl.GL11.GL_NO_ERROR;
 import static org.lwjgl.opengl.GL11.glGetError;
@@ -118,6 +119,21 @@ public final class Mesh implements AutoCloseable {
                 glBufferData(GL_ARRAY_BUFFER, data.surface(), GL_STATIC_DRAW);
             }
             bindTriple(SURFACE_ATTRIBUTE, SURFACE_FLOATS * Float.BYTES, 0);
+        } else if (data.coarseLayers()!=null) {
+            surfaceBuffer = glGenBuffers();
+            glBindBuffer(GL_ARRAY_BUFFER,surfaceBuffer);
+            byte[] layers = data.coarseLayers();
+            if (mode==UploadMode.STAGED) glBufferData(GL_ARRAY_BUFFER,layers.length,GL_STATIC_DRAW);
+            else {
+                ByteBuffer buffer = MemoryUtil.memAlloc(layers.length);
+                try {
+                    glBufferData(GL_ARRAY_BUFFER,buffer.put(layers).flip(),GL_STATIC_DRAW);
+                } finally {
+                    MemoryUtil.memFree(buffer);
+                }
+            }
+            glVertexAttribPointer(SURFACE_ATTRIBUTE,1,GL_BYTE,false,1,0L);
+            glEnableVertexAttribArray(SURFACE_ATTRIBUTE);
         }
         glBindVertexArray(0);
         account(bytes);
@@ -131,7 +147,7 @@ public final class Mesh implements AutoCloseable {
     /** One upload in flight. Buffer copies are split into bounded slices on the GL thread. */
     public static final class Upload implements AutoCloseable {
         private static final int SCRATCH_BYTES = 256 * 1024;
-        // Both float attributes and integer indices use four-byte elements.
+        // Each upload unit is a float, an index or four signed layer bytes.
         private static final int ELEMENT_BYTES = Float.BYTES;
         private static final int VERTICES = 0;
         private static final int INDICES = 1;
@@ -192,7 +208,7 @@ public final class Mesh implements AutoCloseable {
             return switch (buffer) {
                 case VERTICES -> data.vertices().length;
                 case INDICES -> data.indices().length;
-                case SURFACE -> data.surface().length;
+                case SURFACE -> data.coarseLayers()==null ? data.surface().length : data.coarseLayers().length/4;
                 default -> throw new IllegalStateException("No remaining buffer");
             };
         }
@@ -203,6 +219,9 @@ public final class Mesh implements AutoCloseable {
             if (buffer == INDICES) {
                 scratch.asIntBuffer().put(data.indices(), elementOffset, count);
                 target = mesh.ebo;
+            } else if (buffer==SURFACE && data.coarseLayers()!=null) {
+                scratch.put(data.coarseLayers(),elementOffset*4,count*4).flip();
+                target = mesh.surfaceBuffer;
             } else {
                 float[] values = buffer == VERTICES ? data.vertices() : data.surface();
                 scratch.asFloatBuffer().put(values, elementOffset, count);
@@ -215,7 +234,7 @@ public final class Mesh implements AutoCloseable {
         }
 
         public boolean ready() {
-            return buffer > SURFACE || (buffer == SURFACE && data.surface() == null);
+            return buffer > SURFACE || (buffer == SURFACE && mesh.surfaceBuffer == 0);
         }
 
         /** Transfer ownership to the caller. Closing an abandoned upload frees its mesh. */

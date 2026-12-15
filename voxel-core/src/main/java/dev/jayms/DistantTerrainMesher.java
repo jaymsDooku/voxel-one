@@ -140,7 +140,7 @@ public final class DistantTerrainMesher {
 
     Prepared prepare(DistantTerrainPlan.Tile tile) {
         int step = tile.step();
-        Builder mesh = new Builder(step <= 4);
+        Builder mesh = step<=4 ? new Builder(true) : Builder.coarse();
         boolean fine = step == 1;
         boolean evolved = Terrain.evolvedVersion(terrain.version);
         int canopy = evolved ? 14 : 9;
@@ -272,6 +272,7 @@ public final class DistantTerrainMesher {
                     }
                 }
             }
+        mesh.groundPass = false;
         if (!fine) {
             forest(mesh, tile, heights, materials, groundFaces, buildings, volume, ridges);
             for (var box : buildings)
@@ -281,6 +282,7 @@ public final class DistantTerrainMesher {
         var volumeStats = volume.emit(mesh);
         int base = mesh.i;
         mesh.partition = false; // Subsequent skirts must stay outside the caster prefix.
+        mesh.groundPass = true;
         if (detailed) skirts(mesh,heights,materials,step,true);
         int border = mesh.i;
         if (ridges!=null && step<=16) {
@@ -509,15 +511,24 @@ public final class DistantTerrainMesher {
         private int v, i, casters;
         private boolean partition;
         private float[] surface;
+        private byte[] layers;
+        private boolean groundPass = true;
 
         Builder(boolean textured) {
             partition = !textured; // The shadow cut never descends below 128 blocks.
             if (textured) surface = new float[3 * 2048];
         }
 
+        static Builder coarse() {
+            var mesh = new Builder(false);
+            mesh.layers = new byte[2048];
+            return mesh;
+        }
+
         private void check(int points,int elements) {
             long floats=v+(long)points;
-            if (4*(floats+i+elements+(surface==null?0:floats/3))>TerrainBuildQueue.RESULT)
+            long layerBytes = layers==null ? 0 : floats/9;
+            if (4*(floats+i+elements+(surface==null?0:floats/3))+layerBytes>TerrainBuildQueue.RESULT)
                 throw new Oversize();
         }
 
@@ -554,6 +565,11 @@ public final class DistantTerrainMesher {
             int material = type == Blocks.GRASS && face != Face.TOP ? Blocks.DIRT : type;
             int layer = material == Blocks.LED || material == Blocks.WATER ? -1 : MaterialTextures.layer(material);
             attributes(4, layer);
+            if (layers!=null) {
+                if (first+4>layers.length) layers=Arrays.copyOf(layers,layers.length*2);
+                int code = groundPass && layer>=0 && layer<=4 ? -2-layer : -1;
+                Arrays.fill(layers,first,first+4,(byte)code);
+            }
             boolean road = type >= Blocks.ASPHALT && type <= Blocks.ROAD_LINE_Z;
             float shade = surface == null && layer >= 0 && (road || face != Face.TOP && TerrainPalette.ground(type))
                     ? MaterialTextures.mean(layer) : 1;
@@ -601,7 +617,8 @@ public final class DistantTerrainMesher {
 
         MeshData finish() {
             return new MeshData(Arrays.copyOf(vertices, v), Arrays.copyOf(indices, i),
-                    surface == null ? null : Arrays.copyOf(surface, v / 9 * 3));
+                    surface == null ? null : Arrays.copyOf(surface, v / 9 * 3),
+                    layers == null ? null : Arrays.copyOf(layers,v/9));
         }
     }
 }

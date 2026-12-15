@@ -88,3 +88,26 @@ Run `mvn -pl voxel-core -Dtest=AlpineRidgeTest test`. The comparison uses V6 sna
 Costs include complete mesh arrays and skirts for four step-eight tiles or one tile at each larger step, even outside the crop. The increase ranges from 8% to 19%. On the forest fixture above the foliage ray counts remain unchanged. Total bytes now reach 313,824, 170,856 and 182,448 at steps 16, 32 and 64 respectively.
 
 The largest mean overfill increase is 0.143 blocks along Z at step 32. Gains at step 64 are small, especially along X. Peaks outside the probes or in the perimeter can still be lost. This test measures fixed geometry without perspective, lighting, cache pressure or frame timing. It also checks a mixed step-four/eight join, a wall that changes ownership halfway across a cell, internal skirts and flat high snow with no extra tops.
+
+## World-space material filtering
+
+Terrain steps 1–4 keep the existing three-float surface attribute. Coarser steps use one signed byte per vertex in the same attribute slot. A negative first component identifies this layout. Code −1 leaves colour alone and −2 through −6 select dirt, grass, stone, sand or snow, including their existing material aliases. Only terrain tops, walls and skirts receive those codes. Ice, glass, water, lights, roads, authored geometry and vegetation retain their coarse colours. Provisional root covers keep the original layout. The material pass follows the LOD debug override.
+
+A coarse quad grows from 168 to 172 bytes (+2.38%). The worker counts the layer stream before growing arrays and the result stays capped at 4 MiB. The temporary byte array doubles from 2,048 bytes to at most 131,072 bytes within the existing mesh growth allowance. Staged uploads copy four codes at a time through the shared 256 KiB scratch buffer. Immediate uploads temporarily copy one stream. Mesh, upload and cache accounting include the final stream. For example, the four step-eight Alpine tiles above now use 960,964 bytes, up from 938,616, with the same 11,174 triangles.
+
+The fragment shader uses the larger of the two world-plane derivative lengths as the footprint in blocks per pixel. It blends adjacent scales of the existing 32×32 tile at periods of 1, 8, 64 and 256 world blocks, then fades to the layer mean between 3 and 10 blocks per pixel. Each ground fragment requests at most two texture samples, dropping to zero at 10 blocks per pixel. Coarse ground already contains the mean, so it receives the ratio of filtered shade to mean. Other textured materials retain their previous two-sample filter.
+
+### Reproduce the material check
+
+Compile `deploy/DistantMaterialSmoke.java` with the compiled core classes, resources and LWJGL/JOML dependencies on the classpath. Run `DistantMaterialSmoke` on that classpath with LWJGL natives, using `xvfb-run -a` for headless Linux. The check uses production meshes and shaders, a 64×64 floating-point target and a V6 grass patch centred at (−1024, −1024). It compares steps 4, 8, 16, 32 and 64, including a staged upload at step 8. It also checks water and debug colour. The following green-channel results matched at all five steps with linear filtering, mipmaps both enabled and disabled, under Mesa 22.3.6 OpenGL 4.5.
+
+| Blocks/pixel | Mean | Contrast (standard deviation / mean) | Mean absolute change / mean after ⅛-pixel pan |
+| ---: | ---: | ---: | ---: |
+| 0.125 | 0.50334 | 3.356% | 0.330% |
+| 0.5 | 0.50539 | 3.583% | 0.171% |
+| 1.5 | 0.50481 | 2.331% | 0.273% |
+| 3 | 0.50229 | 3.341% | 0.230% |
+| 6 | 0.50238 | 1.949% | 0.283% |
+| 12 | 0.50237 | 0% | 0% |
+
+At revision `b7ca2749`, step 8 contrast was zero throughout. The step 4→8 mean absolute change relative to the step-eight mean at 0.5 blocks per pixel fell from 2.485% to below 0.001%. These results isolate material filtering on a flat patch. They exclude perspective, lighting changes, geometry changes during a transition and GPU timing.
