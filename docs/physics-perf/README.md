@@ -80,3 +80,18 @@ A separate changed-input comparison observed 1105920 → 1228800 bytes p50 and a
 Checking the integer type before comparing resolved solids saved 65536 bytes per changed batch at the median versus original reuse. Every round verified all replacements. The p95 ranges overlap and the new median is higher, so these runs do not establish a changed-input speedup.
 
 The official unchanged workload at clean revision `1e9c3256739008cd8cd4211dd789f50c58aabe88` recorded p95 values of 226.503, 286.844 and 256.718 µs. Median p50/p95/p99 were 200.823/256.718/260.774 µs. Each run recorded 24576 bytes p50 and 15618 candidates. All scaling checks, island diagnostics and crossing hashes matched. Collider and islands route passed their budgets. Grid, both mixed and both budgeted crossing workloads missed.
+
+## Spatial grid (#348)
+
+At clean revision `ee481d51c10ed2ba934b7297938d061624b31ebb`, the same three-JVM comparison gave the following times for rebuilding and querying 1,024 boxes. Both modes visited 15,618 candidates in every run. The ordered reference test also compares each query before and after reversing insertion order.
+
+| Grid | p95 µs by run | Median p50 µs | Median p95 µs | Median p99 µs | Median p50 bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Reused | 653.646, 582.820, 605.403 | 507.065 | 605.403 | 755.140 | 706640 |
+| Fresh | 849.974, 1251.930, 883.964 | 756.272 | 883.964 | 1274.133 | 1106960 |
+
+Reused-grid median p95 fell 31.53% from 884.217 µs, with one run above 650 µs. Median allocation fell from 1224352 to 706640 bytes. Both median budgets passed. Fresh-grid p95 fell from 1286.625 to 883.964 µs and allocation from 1520504 to 1106960 bytes.
+
+The grid compares all three coordinates on hash collisions. Rebuild clears bucket contents and links, reuses lists in first-encounter order, drops surplus buckets, and shrinks the hash table below one-eighth occupancy. Lists with more than 256 items release their backing arrays at the next rebuild, so repeatedly dense buckets may allocate again. CCD and contact queries share a world-local ordered set. Island scheduling owns another. These sets clear their references after each pass and retain table capacity for later queries. Public queries without caller scratch still return independent sets.
+
+Scaling checks, island diagnostics and all four crossing hashes matched. Median tick p95 passed for islands route (118.999 µs), mixed-bands 4 (277.128 µs) and reinforced crossing (342.347 µs). Mixed-full 4 (268.254 µs) and overloaded crossing (322.016 µs) missed. The unchanged collider batch remained within budget at 266.582 µs and 24576 bytes.
