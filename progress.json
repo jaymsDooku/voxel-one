@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T13:27:21+00:00",
+  "updatedAt": "2026-12-15T13:27:29+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7684,6 +7684,26 @@
       "status": "in_progress",
       "note": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
       "updatedAt": "2026-12-15T13:27:21+00:00"
+    },
+    {
+      "id": "dense-light-time",
+      "title": "Local shadows and atmospheric perspective at high voxel density",
+      "description": "FT-009 and FT-010 continue from #339. Compare actual rendered frame times and exact image parity at fixed density. Hardware qualification remains open.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Point-light epic",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/343"
+        },
+        {
+          "kind": "link",
+          "label": "Atmosphere epic",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/352"
+        }
+      ],
+      "status": "in_progress",
+      "note": "FT-009 and FT-010 continue from #339. Compare actual rendered frame times and exact image parity at fixed density. Hardware qualification remains open.",
+      "updatedAt": "2026-12-15T13:27:29+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
