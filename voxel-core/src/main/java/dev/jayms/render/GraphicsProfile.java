@@ -23,6 +23,7 @@ public final class GraphicsProfile {
         SCENERY(Tab.WORLD,"Scenery density (V6)","NORMAL","SPARSE","NORMAL","DENSE"),
         HORIZON(Tab.WORLD,"Distant horizon (blocks)","2048","512","1024","1536","2048"),
         LOD(Tab.WORLD,"LOD screen error (pixels)","12","6","8","12","18","24"),
+        TERRAIN_CACHE(Tab.WORLD,"Distant terrain cache (MiB)","128","64","128","256","384","512"),
         SHADOW_DISTANCE(Tab.WORLD,"Shadow distance (blocks)","256","32","64","128","256"),
         SHADOWS(Tab.LIGHTING,"Shadow quality","HIGH","OFF","LOW","MEDIUM","HIGH","ULTRA"),
         AO(Tab.LIGHTING,"Ambient occlusion","ON","OFF","ON"),
@@ -45,6 +46,7 @@ public final class GraphicsProfile {
         Key(Tab tab,String label,String initial,String...values){this.tab=tab;this.label=label;this.initial=initial;this.values=List.of(values);}
         public String help(){return switch(this){
             case SCENERY->"Adjust grass, twigs, shrubs and loose stones without changing collisions.";
+            case TERRAIN_CACHE->"More GPU memory keeps finer distant terrain visible. The horizon stays unchanged.";
             case DETAIL,HORIZON,LOD->"Visual terrain only. Loading, simulation, collisions and multiplayer do not change.";
             case SHADOWS,SHADOW_DISTANCE->"Changes shadow texture size and rendered shadow range; Low uses fewer cascades.";
             case AA->"TAA uses one sample. MSAA falls back to TAA with dynamic or fractional render scale.";
@@ -80,9 +82,9 @@ public final class GraphicsProfile {
     public static GraphicsProfile preset(Preset preset){
         var v=new EnumMap<Key,String>(Key.class);for(Key k:Key.values())v.put(k,k.initial);
         switch(preset){
-            case LOW->{for(Key k:List.of(Key.AO,Key.CONTACT,Key.GI,Key.REFLECTIONS,Key.WATER,Key.CLOUDS,Key.BLOOM))v.put(k,"OFF");v.put(Key.SHADOWS,"LOW");v.put(Key.ATMOSPHERE,"LOW");v.put(Key.ANISOTROPY,"2");}
-            case HIGH->{v.put(Key.ATMOSPHERE,"HIGH");}
-            case ULTRA->{v.put(Key.ATMOSPHERE,"HIGH");v.put(Key.SHADOWS,"ULTRA");v.put(Key.ANISOTROPY,"16");v.put(Key.LOD,"6");}
+            case LOW->{v.put(Key.TERRAIN_CACHE,"64");for(Key k:List.of(Key.AO,Key.CONTACT,Key.GI,Key.REFLECTIONS,Key.WATER,Key.CLOUDS,Key.BLOOM))v.put(k,"OFF");v.put(Key.SHADOWS,"LOW");v.put(Key.ATMOSPHERE,"LOW");v.put(Key.ANISOTROPY,"2");}
+            case HIGH->{v.put(Key.TERRAIN_CACHE,"256");v.put(Key.ATMOSPHERE,"HIGH");}
+            case ULTRA->{v.put(Key.TERRAIN_CACHE,"384");v.put(Key.ATMOSPHERE,"HIGH");v.put(Key.SHADOWS,"ULTRA");v.put(Key.ANISOTROPY,"16");v.put(Key.LOD,"6");}
             default->{}
         }
         return new GraphicsProfile(preset,v);

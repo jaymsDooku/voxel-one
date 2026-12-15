@@ -7,11 +7,11 @@ import org.joml.Matrix4f;
 
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Predicate;
 
 /** CPU generation stays on one worker; GL uploads and disposal stay on the render thread. */
 public final class DistantTerrainRenderer implements AutoCloseable {
-    public static final int MAX_TILES = 4096, MAX_PENDING = 8;
-    public static final long MAX_BYTES = 128L * 1024 * 1024;
+    public static final int MAX_PENDING = 8;
     private RenderDebug debug = RenderDebug.OFF;
     private volatile long lastBuildNanos;
     private long uploadNanos, uploadBytes;
@@ -22,13 +22,15 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         debug = mode;
     }
 
-    public record Stats(int wanted, int resident, long bytes, int pending, int capacityRejected,
+    public record Stats(int wanted, int resident, long bytes, int pending, int deferred,
+                        int maxTiles, long maxBytes, boolean pressure,
                         int selected, int submitted, int parentDraws, List<Integer> lodDraws,
                         long lastBuildNanos, long uploadNanos, long uploadBytes) {}
 
     /** Snapshot on the render thread. Submitted and step counts exclude transition parents. */
     public Stats stats() {
-        return new Stats(wanted.size(), meshes.size(), meshBytes, pending.size(), capacityRejected.size(),
+        return new Stats(cache.wanted(), meshes.size(), meshBytes, pending.size(), cache.deferred(),
+                cache.maxTiles(), cache.maxBytes(), cache.deferred() > 0,
                 selectedCache.size(), rendered - parentDraws, parentDraws,
                 Arrays.stream(lodDraws).boxed().toList(), lastBuildNanos, uploadNanos, uploadBytes);
     }
@@ -48,20 +50,30 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private Map<String, Protocol.Edit> edits = Map.of();
     private long revision = -1;
     private DistantTerrainPlan plan;
-    private List<DistantTerrainPlan.Tile> order = List.of();
+    private int cacheMiB = 128;
+    private final DistantTerrainCache cache = new DistantTerrainCache(cacheMiB);
     private boolean planDirty;
-    private Set<DistantTerrainPlan.Tile> wanted = Set.of();
     private int centerX = Integer.MIN_VALUE, centerZ = Integer.MIN_VALUE;
     private int rendered;
     private int radius=DistantTerrainPlan.RADIUS;private float errorPixels=12;
     private long meshBytes,meshGeneration;
-    private final Set<DistantTerrainPlan.Tile> capacityRejected=new HashSet<>();
     private java.util.List<DistantTerrainPlan.Tile> selectedCache=java.util.List.of();private long selectedGeneration=-1;
     private Set<DistantTerrainPlan.Tile> selectedSet=Set.of();
     private final Map<DistantTerrainPlan.Tile,Float> fadingParents=new HashMap<>();
     private final List<DistantTerrainPlan.Tile> transitionDraws=new ArrayList<>();
     private final Matrix4f modelScratch=new Matrix4f();
-    public void settings(int radius,float errorPixels){if(this.radius!=radius||this.errorPixels!=errorPixels){this.radius=radius;this.errorPixels=errorPixels;planDirty=true;}}
+    public void settings(int radius, float errorPixels) {
+        settings(radius, errorPixels, cacheMiB);
+    }
+
+    public void settings(int radius, float errorPixels, int cacheMiB) {
+        if (this.radius != radius || this.errorPixels != errorPixels || this.cacheMiB != cacheMiB) {
+            this.radius = radius;
+            this.errorPixels = errorPixels;
+            this.cacheMiB = cacheMiB;
+            planDirty = true;
+        }
+    }
 
     private int projectionPixels;
     private float screenProjection,elevation; private int screenHeight; private boolean orthographic;
@@ -115,81 +127,130 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             centerX = px;
             centerZ = pz;
             plan = new DistantTerrainPlan(px,pz,screenProjection,screenHeight,orthographic,Math.max(0,elevation-24),radius,errorPixels);
-            order = new ArrayList<>(plan.tiles());
-            if (Terrain.detailedVersion(terrain.version))
-                order.sort(Comparator.comparing(t -> !nearFamily(t,px,pz)));
-            wanted = new HashSet<>(order);selectedGeneration=-1;capacityRejected.clear();
-            remove(t -> !wanted.contains(t));
+            cache.replan(plan, px, pz, cacheMiB);
+            selectedGeneration = -1;
+            remove(t -> !cache.admitted(t));
+            reprioritize();
         }
         if (revision != world.editsVersion()) {
             Map<String, Protocol.Edit> next = world.editsSnapshot();
             var changed =
                     next.values().stream().filter(e -> !e.equals(edits.get(e.key()))).toList();
             var removed=edits.values().stream().filter(e->!next.containsKey(e.key())).toList();
-            remove(t -> t.step() == 1 && (changed.stream().anyMatch(e -> t.touches(e.x(), e.z()))||removed.stream().anyMatch(e->t.touches(e.x(),e.z()))));
+            Predicate<DistantTerrainPlan.Tile> dirty = t -> t.step() == 1
+                    && (changed.stream().anyMatch(e -> t.touches(e.x(), e.z()))
+                        || removed.stream().anyMatch(e -> t.touches(e.x(), e.z())));
+            remove(dirty);
+            cache.invalidate(dirty);
+            reprioritize();
             edits = next;
             mesher = new DistantTerrainMesher(terrain, edits.values());
-            revision = world.editsVersion();capacityRejected.clear();
+            revision = world.editsVersion();
         }
         uploadNanos = 0;
         long deadline=System.nanoTime()+1_500_000L,uploadedBytes=0;
-        var it = pending.entrySet().iterator();
-        while (it.hasNext() && System.nanoTime()<deadline && uploadedBytes<2*1024*1024) {
-            var entry = it.next();
-            if (!entry.getValue().isDone()) continue;
+        while (System.nanoTime() < deadline && uploadedBytes < 2 * 1024 * 1024) {
+            int first = cache.firstMissing(meshes.keySet());
+            if (first >= cache.limit()) break;
             try {
-                var ready = entry.getValue().get();
+                if (!reserveGroup(first)) break;
+                var tile = cache.tile(first);
+                var ready = pending.remove(tile).get();
                 MeshData data = ready.data();
                 long bytes = DetailedMeshScheduler.bytes(data);
-                if (meshBytes + bytes <= MAX_BYTES && meshes.size() < MAX_TILES) {
-                    long start = System.nanoTime();
-                    meshes.put(entry.getKey(), new Mesh(data));
-                    uploadNanos += System.nanoTime() - start;
-                    if (Terrain.detailedVersion(terrain.version)) ranges.put(entry.getKey(),ready.ranges());
-                    meshBytes += bytes;
-                    meshGeneration++;
-                    uploadedBytes += bytes;
-                    transitionStart.put(entry.getKey(), (float) org.lwjgl.glfw.GLFW.glfwGetTime());
-                } else capacityRejected.add(entry.getKey());
+                long start = System.nanoTime();
+                meshes.put(tile, new Mesh(data));
+                uploadNanos += System.nanoTime() - start;
+                if (Terrain.detailedVersion(terrain.version)) ranges.put(tile, ready.ranges());
+                meshBytes += bytes;
+                meshGeneration++;
+                uploadedBytes += bytes;
+                transitionStart.put(tile, (float) org.lwjgl.glfw.GLFW.glfwGetTime());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("Terrain generation interrupted", e);
             } catch (ExecutionException e) {
                 throw new IllegalStateException("Terrain generation failed", e.getCause());
             }
-            it.remove();
         }
         uploadBytes = uploadedBytes;
-        for (var tile : order) {
-            if (pending.size() >= MAX_PENDING||meshes.size()>=MAX_TILES||meshBytes>=MAX_BYTES) break;
-            if (!meshes.containsKey(tile) && !pending.containsKey(tile) && !capacityRejected.contains(tile)) {
-                var snapshot = mesher;
-                worker.purge();
-                pending.put(tile, worker.submit(() -> {
-                    long start = System.nanoTime();
-                    var result = snapshot.prepare(tile);
-                    lastBuildNanos = System.nanoTime() - start;
-                    return result;
-                }));
-            }
+        for (int i = cache.firstMissing(meshes.keySet()); i < cache.limit() && pending.size() < MAX_PENDING; i++) {
+            var tile = cache.tile(i);
+            if (meshes.containsKey(tile) || pending.containsKey(tile)) continue;
+            var snapshot = mesher;
+            pending.put(tile, worker.submit(() -> {
+                long start = System.nanoTime();
+                var result = snapshot.prepare(tile);
+                lastBuildNanos = System.nanoTime() - start;
+                return result;
+            }));
         }
     }
 
-    private void remove(java.util.function.Predicate<DistantTerrainPlan.Tile> obsolete) {
+    // Wait for every missing sibling without blocking the render thread. Reserve
+    // the whole group before its first GL allocation, even across paced frames.
+    private boolean reserveGroup(int first) throws InterruptedException, ExecutionException {
+        int end = cache.groupEnd(first);
+        for (int i = first; i < end; i++) {
+            var tile = cache.tile(i);
+            if (meshes.containsKey(tile)) continue;
+            var job = pending.get(tile);
+            if (job == null || !job.isDone()) return false;
+        }
+        int oldLimit = cache.limit();
+        for (int i = first; i < end && i < cache.limit(); i++) {
+            var tile = cache.tile(i);
+            if (!meshes.containsKey(tile))
+                cache.measure(tile, DetailedMeshScheduler.bytes(pending.get(tile).get().data()));
+        }
+        if (cache.limit() < oldLimit) {
+            for (int i = oldLimit - 1; i >= cache.limit(); i--) {
+                var tile = cache.tile(i);
+                Mesh mesh = meshes.remove(tile);
+                if (mesh != null) dispose(tile, mesh);
+            }
+            cancel(t -> !cache.admitted(t));
+        }
+        return first < cache.limit();
+    }
+
+    private void reprioritize() {
+        var next = new HashSet<DistantTerrainPlan.Tile>();
+        for (int i = cache.firstMissing(meshes.keySet()); i < cache.limit() && next.size() < MAX_PENDING; i++) {
+            var tile = cache.tile(i);
+            if (!meshes.containsKey(tile)) next.add(tile);
+        }
+        cancel(t -> !next.contains(t));
+    }
+
+    private void dispose(DistantTerrainPlan.Tile tile, Mesh mesh) {
+        meshBytes -= mesh.byteSize();
+        mesh.close();
+        transitionStart.remove(tile);
+        ranges.remove(tile);
+        meshGeneration++;
+    }
+
+    private void remove(Predicate<DistantTerrainPlan.Tile> obsolete) {
         meshes.entrySet()
                 .removeIf(
                         e -> {
                             if (!obsolete.test(e.getKey())) return false;
-                            meshBytes-=e.getValue().byteSize();e.getValue().close();transitionStart.remove(e.getKey());ranges.remove(e.getKey());meshGeneration++;
+                            dispose(e.getKey(), e.getValue());
                             return true;
                         });
+        cancel(obsolete);
+    }
+
+    private void cancel(Predicate<DistantTerrainPlan.Tile> obsolete) {
         pending.entrySet()
                 .removeIf(
                         e -> {
                             if (!obsolete.test(e.getKey())) return false;
-                            e.getValue().cancel(false);
+                            e.getValue().cancel(true);
                             return true;
                         });
+        worker.purge();
     }
 
     private final Set<ChunkPos> near = new HashSet<>();

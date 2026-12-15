@@ -91,6 +91,8 @@ public final class DistantTerrainPlan {
         return bounds;
     }
 
+    List<Node> roots() { return Collections.unmodifiableList(roots); }
+
     public List<Tile> tiles() {
         return Collections.unmodifiableList(tiles);
     }
