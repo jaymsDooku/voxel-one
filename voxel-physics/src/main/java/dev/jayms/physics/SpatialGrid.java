@@ -73,6 +73,26 @@ public final class SpatialGrid<T> {
         return (int) Math.floor(scaled);
     }
 
+    static final class Span {
+        private int x0, y0, z0, x1, y1, z1;
+    }
+
+    /** Compare all six integer limits using the same closed-cell rules as visit. */
+    boolean update(Span span, Aabb bounds) {
+        int x0 = coordinate(bounds.x0()), y0 = coordinate(bounds.y0()), z0 = coordinate(bounds.z0());
+        int x1 = coordinate(bounds.x1()), y1 = coordinate(bounds.y1()), z1 = coordinate(bounds.z1());
+        checkSize(x0, y0, z0, x1, y1, z1);
+        if (span.x0 == x0 && span.y0 == y0 && span.z0 == z0
+                && span.x1 == x1 && span.y1 == y1 && span.z1 == z1) return false;
+        span.x0 = x0;
+        span.y0 = y0;
+        span.z0 = z0;
+        span.x1 = x1;
+        span.y1 = y1;
+        span.z1 = z1;
+        return true;
+    }
+
     void validate(Aabb bounds) {
         checkSize(coordinate(bounds.x0()), coordinate(bounds.y0()), coordinate(bounds.z0()),
                 coordinate(bounds.x1()), coordinate(bounds.y1()), coordinate(bounds.z1()));
