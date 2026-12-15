@@ -15,6 +15,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     private final DataOutputStream out;
     public final int id;
     public final int serverProtocol, sessionLimit;
+    private BrickEdits.Cursor bricks;
     public final String username;
     public final Protocol.Pose spawn;
     public final long seed;
@@ -83,15 +84,21 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             models = ModelLibrary.read(in);
             inventory = Inventory.read(in,serverProtocol>=29);
             health = in.readUnsignedByte();
-            int count = in.readInt();
-            if (count < 0 || count > 2000000) throw new IOException("Invalid world snapshot");
-            for (int i = 0; i < count; i++) {
-                var e = Protocol.Edit.read(in);
-                if (!e.validFor(generatorVersion) || !models.has(e.type()))
-                    throw new IOException("Invalid snapshot block");
-                initialEdits.add(e);
+            if (serverProtocol == SessionProfile.BRICKS.version) {
+                var baseline = BrickEdits.read(in, generatorVersion, models, true);
+                bricks = new BrickEdits.Cursor(baseline);
+                initialEdits.addAll(baseline.edits());
+            } else {
+                int count = in.readInt();
+                if (count < 0 || count > 2000000) throw new IOException("Invalid world snapshot");
+                for (int i = 0; i < count; i++) {
+                    var e = Protocol.Edit.read(in);
+                    if (!e.validFor(generatorVersion) || !models.has(e.type()))
+                        throw new IOException("Invalid snapshot block");
+                    initialEdits.add(e);
+                }
             }
-            count = in.readInt();
+            int count = in.readInt();
             if (count < 0 || count >= sessionLimit) throw new IOException("Invalid player snapshot");
             for (int i = 0; i < count; i++) {
                 var p = Protocol.Pose.read(in);
@@ -164,7 +171,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 // Reconnect because old servers close on mismatch.
                 if (requested == Protocol.VERSION && version >= Protocol.CITY_BASE_VERSION
                         && (version <= Protocol.SPECIAL_BUILDINGS_VERSION || version == 22 || version == 29
-                                || version == SessionProfile.STAGING.version)) {
+                                || version == SessionProfile.STAGING.version || version == SessionProfile.BRICKS.version)) {
                     if (in.readBoolean()) throw new IOException("Unexpected protocol acceptance");
                     Protocol.readText(in, 256);
                     socket.close();
@@ -317,6 +324,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     private void read() {
         // Track wire order independently of game-thread polling and its queued READY reset.
         var roster = new HashSet<>(players.keySet());
+        // Model definitions may be queued for the game thread when a dependent delta arrives.
+        var wireModels = models.copy();
         try {
             while (connected) {
                 int type = in.readUnsignedByte();
@@ -330,13 +339,17 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     var state = CityFrame.read(in, serverProtocol < 16 ? 6 : serverProtocol < 19 ? 8 : serverProtocol < 20 ? 9 : serverProtocol < 21 ? 10 : serverProtocol < 22 ? 11 : serverProtocol < 24 ? 12 : serverProtocol < 25 ? 13 : serverProtocol < 26 ? 14 : serverProtocol < 27 ? 15 : serverProtocol < 28 ? 16 : 17);
                     long time = System.nanoTime();
                     event = () -> acceptCity(state, time);
+                } else if (type == Protocol.CITY_WORLD && bricks != null) {
+                    var delta = BrickEdits.read(in, generatorVersion, wireModels, false);
+                    if (!bricks.advance(delta)) continue;
+                    event = () -> pendingEdits.addAll(delta.edits());
                 } else if (type == Protocol.CITY_WORLD) {
                     int n = in.readInt();
                     if (n < 0 || n > 8192) throw new IOException("Invalid city edit batch");
                     var batch = new ArrayList<Protocol.Edit>();
                     for (int i = 0; i < n; i++) {
                         var edit = Protocol.Edit.read(in);
-                        if (!edit.validFor(generatorVersion) || !models.has(edit.type()))
+                        if (!edit.validFor(generatorVersion) || !wireModels.has(edit.type()))
                             throw new IOException("Invalid city edit");
                         batch.add(edit);
                     }
@@ -368,6 +381,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                         throw new IOException("Invalid live player roster");
                     event = () -> join(p, name);
                 } else if (type == Protocol.BLOCK) {
+                    if (bricks != null) throw new IOException("Unversioned brick change");
                     var e = Protocol.Edit.read(in);
                     event = () -> pendingEdits.add(e);
                 } else if (type == Protocol.EDIT_RESULT) {
@@ -405,6 +419,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     event = () -> respawn = p;
                 } else if (type == Protocol.MODEL_DEFINE) {
                     var model = ModelLibrary.Entry.read(in);
+                    wireModels.accept(model);
                     event =
                             () -> {
                                 try {

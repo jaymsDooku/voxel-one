@@ -41,7 +41,9 @@ public final class MultiplayerServer implements AutoCloseable {
     private final Map<Integer, Peer> peers = new HashMap<>();
     private final Set<String> sessions = new HashSet<>();
     // City paving emits many edits. Index by cell so replacement never scans the whole world.
-    private final Map<String, Protocol.Edit> edits = new WorldVoxels.History();
+    private WorldVoxels.History edits = new WorldVoxels.History();
+    private boolean brickSave;
+    private final Set<Peer> joining = new HashSet<>();
     private final Map<String, Inventory> inventories = new HashMap<>();
     private final Map<String, Integer> health = new HashMap<>();
     private final Map<Integer, ItemDrop> drops = new LinkedHashMap<>();
@@ -134,6 +136,7 @@ public final class MultiplayerServer implements AutoCloseable {
             SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
             int requestedGenerator, Streams streams, SessionProfile profile) throws IOException {
         this.profile = Objects.requireNonNull(profile);
+        brickSave = profile == SessionProfile.BRICKS;
         this.streams = streams;
         terrain = new Terrain(seed, requestedGenerator);
         this.save = save;
@@ -143,7 +146,9 @@ public final class MultiplayerServer implements AutoCloseable {
                 if (in.readInt() != Protocol.MAGIC) throw new IOException("Invalid world save");
                 int count = in.readInt();
                 terrain = new Terrain(seed, Terrain.LEGACY_VERSION);
-                boolean itemFormat = count == -8;
+                boolean packed = count == -9;
+                brickSave |= packed;
+                boolean itemFormat = count == -8 || packed;
                 boolean versioned = count == -7 || itemFormat;
                 boolean colored = count == -6 || versioned;
                 boolean fractional = count == -5 || colored;
@@ -158,7 +163,11 @@ public final class MultiplayerServer implements AutoCloseable {
                         throw new IOException("Unsupported terrain generator", e);
                     }
                     if (withModels) models = ModelLibrary.read(in);
-                    count = in.readInt();
+                    if (packed) {
+                        var baseline = BrickEdits.read(in, generator, models, true);
+                        edits = WorldVoxels.History.restore(baseline, generator, models);
+                        count = 0;
+                    } else count = in.readInt();
                 }
                 if (count < 0 || count > 2000000) throw new IOException("Invalid edit count");
                 for (int i = 0; i < count; i++) {
@@ -170,7 +179,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                             : Protocol.Edit.readLegacy(in);
                     if (!e.validFor(terrain.version) || !models.has(e.type()))
                         throw new IOException("Invalid saved block");
-                    edits.put(e.key(), e);
+                    WorldVoxels.remember(edits, e);
                 }
                 if (modern) {
                     int players = in.readInt();
@@ -196,6 +205,7 @@ public final class MultiplayerServer implements AutoCloseable {
                         nextDrop = Math.max(nextDrop, d.id());
                     }
                 }
+                if (packed && in.read() != -1) throw new IOException("Trailing server save data");
             }
         }
         voxels = new WorldVoxels(terrain);
@@ -395,6 +405,7 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             username = AccountStore.normalize(username);
             Map<String, Protocol.Edit> snapshot;
+            BrickEdits.Frame baseline = null;
             List<Peer> initialPlayers;
             Map<Integer, ItemDrop> initialDrops;
             ModelLibrary initialModels;
@@ -426,7 +437,11 @@ public final class MultiplayerServer implements AutoCloseable {
                 metrics.outboxes.add(peer.box);
                 inventories.computeIfAbsent(username, k -> new Inventory());
                 health.putIfAbsent(username, 20);
-                snapshot = new LinkedHashMap<>(edits);
+                if (profile == SessionProfile.BRICKS) {
+                    baseline = BrickEdits.Frame.snapshot(terrain.version, edits);
+                    joining.add(peer);
+                    snapshot = Map.of();
+                } else snapshot = new LinkedHashMap<>(edits);
                 initialPlayers = new ArrayList<>(peers.values());
                 initialDrops = new LinkedHashMap<>(drops);
                 initialModels = models.copy();
@@ -447,8 +462,11 @@ public final class MultiplayerServer implements AutoCloseable {
             initialModels.write(out);
             initialInventory.write(out);
             out.writeByte(initialHealth);
-            out.writeInt(snapshot.size());
-            for (var e : snapshot.values()) e.write(out);
+            if (baseline != null) BrickEdits.write(out, baseline, initialModels);
+            else {
+                out.writeInt(snapshot.size());
+                for (var e : snapshot.values()) e.write(out);
+            }
             out.writeInt(initialPlayers.size());
             for (var p : initialPlayers) {
                 p.pose.write(out);
@@ -469,12 +487,19 @@ public final class MultiplayerServer implements AutoCloseable {
             snapshots.release();
             snapshotHeld = false;
             synchronized (this) {
+                if (peer.catchupOverflow) return; // No partial admission or READY acknowledgement.
                 peer.enqueue(new Event(Protocol.READY, null, null, null, 0, false));
                 for (var model : models.entries())
                     if (initialModels.get(model.id()) == null) peer.enqueue(modelEvent(model));
-                for (var e : edits.values())
-                    if (!e.equals(snapshot.get(e.key())))
-                        peer.enqueue(new Event(Protocol.BLOCK, null, e, null, 0, true));
+                if (joining.remove(peer)) {
+                    // The current map alone cannot capture a removed child of an unchanged parent.
+                    for (Frame frame : peer.catchup) peer.enqueue(frame);
+                    peer.catchup.clear();
+                } else {
+                    for (var e : edits.values())
+                        if (!e.equals(snapshot.get(e.key())))
+                            peer.enqueue(new Event(Protocol.BLOCK, null, e, null, 0, true));
+                }
                 for (var p : peers.values())
                     peer.enqueue(new Event(Protocol.JOIN, p.pose, null, p.name, 0, true));
                 sendInventory(peer);
@@ -623,6 +648,7 @@ public final class MultiplayerServer implements AutoCloseable {
                             boolean accepted =
                                     e.validFor(terrain.version)
                                             && models.has(e.type())
+                                            && edits.canRemember(e)
                                             && distance <= 49
                                             && (e.type() != 0 || drops.size() < 100000)
                                             && (e.type() == 0
@@ -673,7 +699,9 @@ public final class MultiplayerServer implements AutoCloseable {
                                 sendInventory(peer);
                                 voxels.apply(e);
                                 WorldVoxels.remember(edits, e);
-                                broadcast(new Event(Protocol.BLOCK, null, e, null, 0, true));
+                                if (profile == SessionProfile.BRICKS)
+                                    brickDelta(edits.revision() - 1, List.of(e));
+                                else broadcast(new Event(Protocol.BLOCK, null, e, null, 0, true));
                                 broadcast(new Event(Protocol.MOVE, peer.pose, null, null, 0, true));
                             }
                             if (!accepted) metrics.reject(Rejection.EDIT_DENIED);
@@ -812,6 +840,7 @@ public final class MultiplayerServer implements AutoCloseable {
                     sessions.remove(username);
                     metrics.reserved.decrementAndGet();
                 }
+                joining.remove(peer);
                 if (peer != null) metrics.outboxes.remove(peer.box);
                 if (peer != null && peers.remove(peer.pose.id()) != null) {
                     city.release(peer.pose.id());
@@ -1135,6 +1164,10 @@ public final class MultiplayerServer implements AutoCloseable {
         long lastModel, lastCity, lastHistory;
         final java.util.concurrent.atomic.AtomicBoolean historyPending=new java.util.concurrent.atomic.AtomicBoolean();
         int lastCraftRequest;
+        // Before READY, retain the same immutable ordered frames sent to live peers.
+        final List<Frame> catchup = new ArrayList<>();
+        int catchupBytes;
+        boolean catchupOverflow;
         final Outbox box = new Outbox(metrics);
         final ServerMetrics.Output output;
 
@@ -1236,7 +1269,36 @@ public final class MultiplayerServer implements AutoCloseable {
         }
     }
 
-    private void applyCityEdits(List<Protocol.Edit> batch) {
+    // All revision cuts and publication happen under the world owner lock.
+    private void brickDelta(long base, List<Protocol.Edit> changes) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        bytes.write(Protocol.CITY_WORLD);
+        BrickEdits.write(new DataOutputStream(bytes),
+                BrickEdits.Frame.delta(terrain.version, base, changes), models);
+        var frame = new Frame(Family.CITY_WORLD, 0, false, bytes.toByteArray());
+        for (var peer : joining) {
+            if (peer.catchupOverflow) continue;
+            peer.catchupBytes += frame.bytes().length;
+            if (peer.catchup.size() >= 256 || peer.catchupBytes > Outbox.MAX_BYTES) {
+                peer.catchupOverflow = true;
+                peer.catchup.clear();
+                peer.rejectOutput();
+            } else peer.catchup.add(frame);
+        }
+        broadcast(frame);
+    }
+
+    /** Trusted simulation batches only. Player requests must go through the normal gameplay checks. */
+    synchronized void applyCityEdits(List<Protocol.Edit> batch) {
+        if (profile == SessionProfile.BRICKS) {
+            try {
+                for (var e : batch) BrickEdits.validate(e, terrain.version, models);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        if (!edits.canRememberAll(batch)) throw new IllegalStateException("World edit limit exceeded");
+        long base = edits.revision();
         for (var edit : batch) {
             voxels.apply(edit);
             WorldVoxels.remember(edits, edit);
@@ -1246,6 +1308,10 @@ public final class MultiplayerServer implements AutoCloseable {
                 var bytes = new ByteArrayOutputStream();
                 var out = new DataOutputStream(bytes);
                 int end = Math.min(start + 8192, batch.size());
+                if (profile == SessionProfile.BRICKS) {
+                    brickDelta(base + start, batch.subList(start, end));
+                    continue;
+                }
                 out.writeInt(end - start);
                 for (int i = start; i < end; i++) batch.get(i).write(out);
                 broadcast(
@@ -1286,12 +1352,15 @@ public final class MultiplayerServer implements AutoCloseable {
         Path temp = absolute.resolveSibling(absolute.getFileName() + ".tmp");
         try (var out = new DataOutputStream(streams.checkpoint(temp))) {
             out.writeInt(Protocol.MAGIC);
-            out.writeInt(-8);
+            out.writeInt(brickSave ? -9 : -8);
             out.writeLong(terrain.seed);
             out.writeInt(terrain.version);
             models.write(out);
-            out.writeInt(edits.size());
-            for (var e : edits.values()) e.write(out);
+            if (brickSave) BrickEdits.write(out, BrickEdits.Frame.snapshot(terrain.version, edits), models);
+            else {
+                out.writeInt(edits.size());
+                for (var e : edits.values()) e.write(out);
+            }
             out.writeInt(inventories.size());
             for (var e : inventories.entrySet()) {
                 out.writeUTF(e.getKey());
@@ -1336,7 +1405,7 @@ public final class MultiplayerServer implements AutoCloseable {
         Integer explicitPort = null;
         var terrainOptions = new TerrainOptions();
         long seed = Terrain.DEFAULT_SEED;
-        boolean cityGame = false, cycle = true;
+        boolean cityGame = false, cycle = true, bricks = false;
         double daySeconds = 1200, startHour = 8;
         String atmospherePreset="earth";double atmosphereHaze=1,atmosphereThickness=1;
         Path save = Path.of("world.dat"),
@@ -1360,6 +1429,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--atmosphere" -> atmospherePreset=args[++i];
                 case "--atmosphere-haze" -> atmosphereHaze=Double.parseDouble(args[++i]);
                 case "--atmosphere-thickness" -> atmosphereThickness=Double.parseDouble(args[++i]);
+                case "--brick-edits" -> bricks = true;
                 case "--session-limit" -> profile = SessionProfile.parse(args[++i]);
                 case "--bind" -> bind = args[++i];
                 case "--terrain-version", "--alpine-year", "--alpine-season" -> terrainOptions.read(args, i++);
@@ -1371,10 +1441,15 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--create-account" -> create = args[++i];
                 default ->
                         throw new IllegalArgumentException(
-                                "Usage: --session-limit 32|64 --bind ADDRESS --port PORT --world FILE --accounts FILE"
+                                "Usage: --session-limit 32|64 [--brick-edits] --bind ADDRESS --port PORT --world FILE --accounts FILE"
                                         + " --tls-dir DIRECTORY --seed NUMBER --terrain-version 1|2|3|4|5|6 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --create-account NAME"
                                         + " --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
+        if (bricks) {
+            if (profile != SessionProfile.STANDARD)
+                throw new IllegalArgumentException("--brick-edits supports 32 sessions");
+            profile = SessionProfile.BRICKS;
+        }
         int generator = terrainOptions.generator(seed);
         int port = GameIdentity.of(cityGame).launchPort(explicitPort);
         var atmosphere=dev.jayms.net.atmosphere.AtmosphereConfig.preset(atmospherePreset).withHaze(atmosphereHaze).withThickness(atmosphereThickness);
