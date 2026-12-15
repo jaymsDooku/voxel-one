@@ -21,6 +21,12 @@ public final class PhysicsLab {
     public PhysicsClock clock = new PhysicsClock();
     public PhysicsDiagnostics diagnostics;
 
+    private void resetClock() {
+        clock = new PhysicsClock();
+        overload = false;
+        if (diagnostics != null) diagnostics = new PhysicsDiagnostics();
+    }
+
     public void run(Observer observer) throws Exception {
         if(!glfwInit())throw new IllegalStateException("GLFW initialization failed");
         glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR,4);glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR,3);glfwWindowHint(GLFW_OPENGL_PROFILE,GLFW_OPENGL_CORE_PROFILE);
@@ -38,7 +44,19 @@ public final class PhysicsLab {
                 if(action!=GLFW_PRESS)return;lastKey=key;
                 try {
                     if(key==GLFW_KEY_ESCAPE)glfwSetWindowShouldClose(w,true);
-                    if(key>=GLFW_KEY_1&&key<=GLFW_KEY_5)scene.scene=key-GLFW_KEY_1+1;
+                    if (key >= GLFW_KEY_1 && key <= GLFW_KEY_5) {
+                        int next = key - GLFW_KEY_1 + 1;
+                        if ((next == 5) != (scene.scene == 5)) resetClock();
+                        scene.scene = next;
+                    }
+                    if (scene.scene == 5 && (key == GLFW_KEY_C || key == GLFW_KEY_R)) {
+                        boolean loaded = scene.route().truck.loaded;
+                        scene.restartTruck(key == GLFW_KEY_C ? !loaded : loaded);
+                        resetClock();
+                        return;
+                    }
+                    if (scene.scene == 5 && key != GLFW_KEY_SPACE && key != GLFW_KEY_F3
+                            && key != GLFW_KEY_O && key != GLFW_KEY_F10) return;
                     if(key==GLFW_KEY_D)scene.destroySupport();if(key==GLFW_KEY_X)scene.explode();if(key==GLFW_KEY_F)scene.fracture();
                     if(key==GLFW_KEY_SPACE)scene.paused=!scene.paused;
                     if (key == GLFW_KEY_R) {
@@ -46,9 +64,7 @@ public final class PhysicsLab {
                         scene.close();
                         scene = new PhysicsScene();
                         scene.scene = tab;
-                        clock = new PhysicsClock();
-                        overload = false;
-                        if (diagnostics != null) diagnostics = new PhysicsDiagnostics();
+                        resetClock();
                     }
                     if (key == GLFW_KEY_F3) diagnostics = diagnostics == null ? new PhysicsDiagnostics() : null;
                     if (key == GLFW_KEY_O && diagnostics != null && !scene.paused) overload = true;
@@ -68,7 +84,10 @@ public final class PhysicsLab {
                 long elapsed = now - before;
                 before = now;
                 float dt = Math.min(.1f, elapsed * 1e-9f);
-                if(glfwGetKey(window,GLFW_KEY_LEFT)==GLFW_PRESS)yaw-=dt;if(glfwGetKey(window,GLFW_KEY_RIGHT)==GLFW_PRESS)yaw+=dt;
+                float steer = (glfwGetKey(window,GLFW_KEY_RIGHT)==GLFW_PRESS ? 1 : 0)
+                        - (glfwGetKey(window,GLFW_KEY_LEFT)==GLFW_PRESS ? 1 : 0);
+                float brake = glfwGetKey(window,GLFW_KEY_LEFT_SHIFT)==GLFW_PRESS ? 1 : 0;
+                if (scene.scene != 5) yaw += steer * dt;
                 float drive=(glfwGetKey(window,GLFW_KEY_UP)==GLFW_PRESS?1:0)-(glfwGetKey(window,GLFW_KEY_DOWN)==GLFW_PRESS?1:0);
                 Vector3f walking=new Vector3f((glfwGetKey(window,GLFW_KEY_L)==GLFW_PRESS?3:0)-(glfwGetKey(window,GLFW_KEY_J)==GLFW_PRESS?3:0),0,(glfwGetKey(window,GLFW_KEY_K)==GLFW_PRESS?3:0)-(glfwGetKey(window,GLFW_KEY_I)==GLFW_PRESS?3:0));
                 if (paused || previousClock != clock) elapsed = 0;
@@ -76,7 +95,7 @@ public final class PhysicsLab {
                 overload = false;
                 boolean jump = glfwGetKey(window, GLFW_KEY_U) == GLFW_PRESS;
                 clock.advance(elapsed, scene.paused,
-                        tick -> scene.step(PhysicsClock.DT, drive, walking, jump, diagnostics, tick));
+                        tick -> scene.step(PhysicsClock.DT, drive, steer, brake, walking, jump, diagnostics, tick));
                 gpuActive=gpuRequested&&compute.available();
                 if(gpuRequested&&!scene.paused&&scene.scene==4) {
                     float[] data=new float[scene.particles.positions.size()*8];
@@ -107,11 +126,21 @@ public final class PhysicsLab {
         shader.setInt("uTransmittance",15);
         Vector3f eye=new Vector3f(8+(float)Math.sin(yaw)*distance,12,8+(float)Math.cos(yaw)*distance);
         var projection = new Matrix4f().perspective((float)Math.toRadians(48),(float)width/Math.max(1,height),.1f,100);
-        var view = new Matrix4f().lookAt(eye,new Vector3f(8,2,8),new Vector3f(0,1,0));
+        var truckView = scene.scene == 5 ? new TruckView(scene.route(), shader, cube) : null;
+        var view = truckView != null ? truckView.camera() : new Matrix4f().lookAt(eye,new Vector3f(8,2,8),new Vector3f(0,1,0));
         shader.setMatrix4("uProjection",projection);
         shader.setMatrix4("uView",view);
         shader.setInt("uVertexColor",0);shader.setInt("uInstanced",0);shader.setInt("uLightingEnabled",0);shader.setFloat("uTransparency",0);shader.setVector3("uLightDirection",-.5f,-1,-.3f);
-        if(scene.scene==1||scene.scene==2||scene.scene==5) {
+        if (truckView != null) {
+            truckView.draw();
+            ui.begin(width,height);
+            truckView.hud(ui,width,height,scene.paused);
+            if (diagnostics != null)
+                PhysicsOverlay.draw(ui, projection.mul(view), width, height, scene, clock, diagnostics);
+            ui.end();
+            return;
+        }
+        if(scene.scene==1||scene.scene==2) {
             for (var parent : scene.physics.bodies) for (int i = 0; i < parent.boxCount(); i++) {
                 if (parent.trigger) continue;
                 var body = parent.box(i);
@@ -156,7 +185,7 @@ public final class PhysicsLab {
         }
         ui.begin(width,height);ui.rectangle(0,0,width,105,.04f,.06f,.09f,.95f);
         ui.text("VOXEL ONE / PHYSICS LAB",18,15,2);
-        ui.text("1 Collapse   2 Joints   3 Water / fire   4 Cloth / SPH   5 Vehicle",18,43,1.4f);
+        ui.text("1 Collapse   2 Joints   3 Water / fire   4 Cloth / SPH   5 Truck route",18,43,1.4f);
         ui.text("D Cut support  X Blast  F Fracture  R Reset  SPACE Pause  F10 Record  F3 Diagnostics",18,67,1.2f);
         if (scene.lastFailure != null) {
             var failure = scene.lastFailure;

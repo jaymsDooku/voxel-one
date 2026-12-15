@@ -7,6 +7,35 @@ public final class VehicleForces {
     public static final class Wheel {
         public float radius=.4f, restLength=.6f, stiffness=18000, damping=1800;
         public float angularSpeed, rotation;
+        public float compression, normalForce, slipSpeed, sideSpeed, traction, lateralForce, grip;
+
+        /** Wheel-local forces for the truck. Slip and torque signs use positive forward travel. */
+        public void drive(float distance, float normalSpeed, float forward, float side,
+                          float driveTorque, float brakeTorque, float friction, float dt) {
+            if (!(dt > 0 && dt <= 1f / 30) || !(radius > 0)) throw new IllegalArgumentException("Wheel step");
+            compression = Math.max(0, Math.min(restLength, restLength + radius - distance));
+            normalForce = compression > 0 ? Math.max(0, stiffness * compression - damping * normalSpeed) : 0;
+            grip = Math.max(0, friction) * normalForce;
+            float inertia = 16 * radius * radius;
+            angularSpeed += driveTorque * dt / inertia;
+            slipSpeed = angularSpeed * radius - forward;
+            sideSpeed = side;
+            // Solve linear tyre stiffness against the wheel's own response so
+            // free rolling converges without alternating impulses at low speeds.
+            traction = slipSpeed / (1f / 4000 + dt * radius * radius / inertia);
+            lateralForce = -4200 * side;
+            float demand = (float) Math.hypot(traction, lateralForce);
+            if (demand > grip) {
+                traction *= grip / demand;
+                lateralForce *= grip / demand;
+            }
+            angularSpeed -= traction * radius * dt / inertia;
+            float brake = Math.max(0, brakeTorque) * dt / inertia;
+            angularSpeed -= Math.signum(angularSpeed) * Math.min(brake, Math.abs(angularSpeed));
+            rotation += angularSpeed * dt;
+        }
+
+        /** Original longitudinal-only demo and callers with an external wheel-load cap. */
         public Vector3f force(float groundDistance,float verticalSpeed,float forwardSpeed,
                 float driveTorque,float brakeTorque,float friction,float normalLoad,float dt) {
             if(dt<=0||radius<=0) return new Vector3f();

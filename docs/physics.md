@@ -2,7 +2,7 @@
 
 Launch the native playground with `java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-lab` after `mvn package`. The lab uses synthetic scenes. It does not open a network connection, load an account, or edit a city or sandbox save. Escape closes it. F10 records the framebuffer through the game's recorder.
 
-Use 1–5 to switch scenes. D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles wind. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
+Use 1–5 to switch scenes. Scene 5 has its own driving controls described below. In scenes 1–4, D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles wind. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
 
 The engine package `dev.jayms.physics` exposes the following systems. Units are blocks/metres, seconds, kilograms and newtons. Simulations use bounded steps; the playground advances at 120 Hz.
 
@@ -52,7 +52,7 @@ Hinge anchor corrections likewise update linear velocity and accumulate anchor r
 
 `PhysicsWorld.entered()` and `exited()` collect transitions across every substep and actual CCD motion segment of one `step` call. A complete trigger crossing can appear in both sets while `overlaps()` is empty at the final pose. The sets reset on the next positive-duration step. Swept trigger checks use relative linear box motion, bilateral masks and a positive overlap interval; grazing touches do not count. Solid obstacles limit the tested motion segments. Trigger events are pair sets, so repeated transitions of the same pair within one call are coalesced. Meaningful contact impulses also wake sleeping dynamic bodies, including slow impacts below the restitution threshold.
 
-The lab vehicle rotates wheel mount offsets with the chassis and samples mount velocity including `angularVelocity × offset`. Suspension uses vertical ground rays. Support acts vertically; traction follows the chassis's horizontal forward direction. Each wheel force adds `contactOffset × force` to chassis torque. Wheel traction requires compression and positive available normal load, capped by suspension support and the supplied load limit. An airborne wheel retains spin without drive/brake torque; engine and brake torque still affect free spin.
+The suspension demonstration in scenes 1–4 rotates wheel mount offsets with the chassis and samples mount velocity including `angularVelocity × offset`. Suspension uses vertical ground rays. Support acts vertically; traction follows the chassis's horizontal forward direction. Each wheel force adds `contactOffset × force` to chassis torque. Wheel traction requires compression and positive available normal load, capped by suspension support and the supplied load limit. An airborne wheel retains spin without drive/brake torque; engine and brake torque still affect free spin.
 
 ## Headless Physics Lab baseline (PHY-001)
 
@@ -313,3 +313,33 @@ The pair search allows 64 advances. A stall or exhausted search holds all bodies
 Run `mvn -pl voxel-physics -am -Dtest=ShapeSweepTest,ShapeResistanceTest,PhysicsReplayTest,StackDriftTest -DstackDrift=true -Dsurefire.failIfNoSpecifiedTests=false test`. The 120 Hz fixtures include a 4 m beam making a half turn with clear endpoints, a 480 m/s capsule, reversed body orders, a clear spin, a rounded corner miss and an exact graze. A 12,000 rad/s probe intentionally exhausts the advance budget and compares its orientation with an independent translating body at the same served time. Resistance checks compare 10 N and 30 N loads on a 1 kg prism under 24 m/s² gravity and roll a horizontal capsule with and without resistance.
 
 In the 720-tick asymmetric fixture the 1 kg prism starts at 5 m/s with −13 rad/s about Z. It tips onto a sloping face, reaches 1.98783 rad and sleeps at x=1.71158 m, y=0.33996 m. All three nearby cubes sleep with maximum displacement 0.0000041 m. No motion time was withheld. The separate seed-186 four-box stack stayed asleep for all 7,200 measured ticks after 360 settling ticks, with zero measured translation. Use the PHY-001 benchmark above for same-host comparisons of step cost and allocation.
+
+## Truck test route (PHY-013)
+
+Start `--physics-lab` and press **5**. Use **Up** for throttle, **Down** for reverse, **Left/Right** to steer and **Left Shift** for the service brake. **C** swaps between empty and loaded and restarts the route. **R** restarts with the current cargo. **Space** pauses, **F3** shows rigid-body diagnostics and **F10** records. Returning to scenes 1–4 resumes the separate playground.
+
+Follow the yellow line onto blue ice at x=16–34 m. Leave room to brake. The 0.9 m crest ahead can unload the wheels at speed. Slow to about 8 m/s (29 km/h) for the left bend and follow it to the chequered finish. If you leave the elevated track, use R. The trees, grass, lane markings and posts are visual references. The HUD reports signed speed, cargo, braking and each wheel's surface, suspension compression, longitudinal slip speed and available grip in kN. FL and FR are front left and front right. RL and RR are rear left and rear right.
+
+### Model and limits
+
+`TruckController.apply` supplies forces once before each 120 Hz `PhysicsWorld` step. Local +X is forward, +Z is right. The route uses 9.81 m/s² gravity and fixed, full-width road colliders on layer 1. The other playgrounds and Sandbox Jeep keep their existing controls and physics.
+
+- The chassis and cab weigh 1,200 kg. Four 200 kg rear cargo cells raise the centre of mass from 0.20 to 0.52 m above the chassis reference and move it from x=0.10 to −0.34 m. `VoxelCompound` recomputes inertia including products of inertia. The 2.72 m wheelbase and rear hitch stay fixed in chassis coordinates.
+- Wheel rays follow the chassis down axis. A spring (40 kN/m) and damper (4 kN·s/m) support each compressed wheel. Tyre forces use relative contact velocity including angular motion. Longitudinal slip compares wheel peripheral speed with road speed. Lateral slip opposes motion across the steered wheel. The combined force is limited to normal load times 0.95 for asphalt, 0.12 for ice or 0.55 for other materials. All forces act at the road contact and contribute chassis torque.
+- Four driven wheels each supply up to 980 N·m with torque tapering to zero at 60 rad/s. Service braking cuts drive and applies up to 2,600 N·m per wheel without reversing wheel spin. Airborne wheels can spin under torque but supply no tyre force. This simplified drivetrain omits gears, differentials and ABS. Cargo is fixed to the body. There is no trailer, articulated lift or persistent vehicle state in this scene. Wheel and driver state live outside rigid-body snapshots. Each test starts with a fresh controller and world.
+
+### Reproducible comparisons
+
+Run `mvn -pl voxel-physics -am -Dtest=TruckControllerTest,WheelContactTest,TruckBenchmark -Dsurefire.failIfNoSpecifiedTests=false test`. For both comparisons the truck settles for three seconds with the brake on. The fixture then sets chassis speed and matches all four wheel speeds to free rolling before applying the same inputs.
+
+- From 8 m/s the empty truck slowed below 0.1 m/s under full braking in **3.795 m on asphalt** and **26.099 m on ice**.
+- Starting at 9 m/s on asphalt, one second of 55% right steering without throttle or braking produced the following measurements.
+
+| Bed | Lateral centre-of-mass travel (m) | Final heading (rad) | Peak roll (rad) | Peak lateral slip (m/s) |
+| --- | ---: | ---: | ---: | ---: |
+| Empty | 2.278 | 0.536 | 0.050 | 0.841 |
+| Loaded | 1.670 | 0.551 | 0.124 | 1.312 |
+
+Other fixtures verify mixed road materials, the combined grip bound, airborne torque without traction, recontact, pause and restart. A headless steering test drove the loaded truck through the bend to x=95.86 m, z=−49.01 m. The native smoke test uses keyboard input to drive both loads, steer, brake on ice and restart. It captures `physics-vehicle.png` and records the loaded run as `physics-truck.mp4`.
+
+On OpenJDK 21.0.13, median headless time per route tick was **1.091 ms empty** and **1.118 ms loaded**. The opt-in benchmark alternates both configurations, using three warmup runs and seven measured runs per load. Each run starts on a fresh route and applies full throttle for 360 ticks. This measures the complete controller and world step, excluding setup, drawing and recording. The trucks cover different distances at full throttle. Timings are observations on one host.

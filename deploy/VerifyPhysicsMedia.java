@@ -18,7 +18,7 @@ public final class VerifyPhysicsMedia {
                 if(frames==0)first=hash;last=hash;frames++;
             }
             if(frames<3 || frames!=meta.getTotalFrames() || first==last)throw new AssertionError("Missing or static decoded frames");
-            Files.writeString(Path.of(args[1]),"{\"status\":\"passed\",\"source\":\"production F10 recorder in native physics collapse playtest\",\"codec\":\"H264\",\"bytes\":"+bytes+",\"decodedFrames\":"+frames+",\"width\":"+width+",\"height\":"+height+",\"durationSeconds\":"+meta.getTotalDuration()+",\"checks\":[\"Every frame decoded\",\"Frame count matches MP4 metadata\",\"First and last images differ\",\"Below 6 MB artifact limit\"]}\n");
+            Files.writeString(Path.of(args[1]),"{\"status\":\"passed\",\"source\":\"production F10 recorder in native Physics Lab\",\"codec\":\"H264\",\"bytes\":"+bytes+",\"decodedFrames\":"+frames+",\"width\":"+width+",\"height\":"+height+",\"durationSeconds\":"+meta.getTotalDuration()+",\"checks\":[\"Every frame decoded\",\"Frame count matches MP4 metadata\",\"First and last images differ\",\"Below 6 MB artifact limit\"]}\n");
             System.out.println("Media PASS: "+frames+" frames decoded, "+bytes+" bytes");
         }
     }
