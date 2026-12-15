@@ -14,7 +14,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     private final DataInputStream in;
     private final DataOutputStream out;
     public final int id;
-    public final int serverProtocol;
+    public final int serverProtocol, sessionLimit;
     public final String username;
     public final Protocol.Pose spawn;
     public final long seed;
@@ -69,6 +69,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         out = connection.out();
         serverProtocol = connection.version();
         try {
+            sessionLimit = SessionProfile.readCapacity(in, serverProtocol);
             id = in.readInt();
             spawn = Protocol.Pose.read(in);
             this.username = Protocol.readText(in, 16);
@@ -91,10 +92,12 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 initialEdits.add(e);
             }
             count = in.readInt();
-            if (count < 0 || count > 32) throw new IOException("Invalid player snapshot");
+            if (count < 0 || count >= sessionLimit) throw new IOException("Invalid player snapshot");
             for (int i = 0; i < count; i++) {
                 var p = Protocol.Pose.read(in);
                 String name = Protocol.readText(in, 16);
+                if (p.id() == id || players.containsKey(p.id()))
+                    throw new IOException("Invalid player identity");
                 join(p, name);
             }
             count = in.readInt();
@@ -160,7 +163,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 // Protocols 14/15 use frame format 6; reviewed aviation protocol 22 uses format 12.
                 // Reconnect because old servers close on mismatch.
                 if (requested == Protocol.VERSION && version >= Protocol.CITY_BASE_VERSION
-                        && (version <= Protocol.SPECIAL_BUILDINGS_VERSION || version == 22 || version == 29)) {
+                        && (version <= Protocol.SPECIAL_BUILDINGS_VERSION || version == 22 || version == 29
+                                || version == SessionProfile.STAGING.version)) {
                     if (in.readBoolean()) throw new IOException("Unexpected protocol acceptance");
                     Protocol.readText(in, 256);
                     socket.close();
@@ -311,6 +315,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     }
 
     private void read() {
+        // Track wire order independently of game-thread polling and its queued READY reset.
+        var roster = new HashSet<>(players.keySet());
         try {
             while (connected) {
                 int type = in.readUnsignedByte();
@@ -344,6 +350,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     };
                 } else if (type == Protocol.MOVE) {
                     var p = Protocol.Pose.read(in);
+                    if (!roster.contains(p.id())) continue;
                     long received = System.nanoTime();
                     event =
                             () -> {
@@ -356,6 +363,9 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 } else if (type == Protocol.JOIN) {
                     var p = Protocol.Pose.read(in);
                     String name = Protocol.readText(in, 16);
+                    if (p.id() == id) continue; // Server broadcasts JOIN to the joining peer too.
+                    if (!roster.add(p.id()) || roster.size() >= sessionLimit)
+                        throw new IOException("Invalid live player roster");
                     event = () -> join(p, name);
                 } else if (type == Protocol.BLOCK) {
                     var e = Protocol.Edit.read(in);
@@ -419,6 +429,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                                 modelResults++;
                             };
                 } else if (type == Protocol.READY) {
+                    roster.clear();
                     event =
                             () -> {
                                 players.clear();
@@ -427,6 +438,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                             };
                 } else if (type == Protocol.LEAVE) {
                     int leaving = in.readInt();
+                    roster.remove(leaving);
                     event =
                             () -> {
                                 players.remove(leaving);

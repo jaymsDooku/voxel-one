@@ -245,4 +245,91 @@ class ServerMetricsTest {
         assertTrue(work.totalNanos() > 0);
         assertTrue(m.gcCollections() >= 0 && m.gcMillis() >= 0);
     }
+    // Fill the actual TLS send buffer while the test clients stop reading.
+    // The worker must escape via socket closure, even while the world lock is held.
+    static class StalledSnapshots implements MultiplayerServer.Streams {
+        final CountDownLatch entered = new CountDownLatch(4), exited = new CountDownLatch(4);
+        final java.util.Set<Thread> writers = ConcurrentHashMap.newKeySet();
+        volatile long deadline = 8_000;
+        volatile boolean stall = true;
+
+        @Override public long admissionTimeoutMillis() { return deadline; }
+
+        @Override public OutputStream socket(Socket socket) throws IOException {
+            if (!stall) return socket.getOutputStream();
+            socket.setSendBufferSize(16_384);
+            return new FilterOutputStream(socket.getOutputStream()) {
+                int flushes;
+                @Override public void write(byte[] bytes, int off, int len) throws IOException {
+                    out.write(bytes, off, len);
+                }
+                @Override public void flush() throws IOException {
+                    if (++flushes == 2) {
+                        writers.add(Thread.currentThread());
+                        entered.countDown();
+                        var padding = new byte[16_384];
+                        try {
+                            while (true) out.write(padding);
+                        } finally {
+                            exited.countDown();
+                        }
+                    }
+                    super.flush();
+                }
+            };
+        }
+    }
+
+    void stallFour(StalledSnapshots streams, java.util.List<Socket> clients) throws Exception {
+        start(streams);
+        for (int i = 0; i < 4; i++) {
+            var socket = SecureTransport.connect("127.0.0.1", server.port(), tls.fingerprint());
+            clients.add(socket);
+            var in = AdmissionTest.request(socket, 30, "slow" + i);
+            assertEquals(30, in.readInt());
+            assertTrue(in.readBoolean());
+            in.readUTF();
+        }
+        assertTrue(streams.entered.await(5, TimeUnit.SECONDS));
+        assertEquals(4, server.metricsSnapshot().reservedSessions());
+        assertEquals(0, server.metricsSnapshot().activeSessions());
+    }
+
+    @Test void snapshotDeadlineInterruptsBlockedTlsWritesAndSpareSessionsSurvive() throws Exception {
+        var streams = new StalledSnapshots();
+        var clients = new java.util.ArrayList<Socket>();
+        try {
+            stallFour(streams, clients);
+            synchronized (server) {
+                assertTrue(streams.exited.await(12, TimeUnit.SECONDS));
+            }
+            until(() -> server.metricsSnapshot().reservedSessions() == 0);
+            streams.stall = false;
+            streams.deadline = 2_000;
+            try (var client = new MultiplayerClient("127.0.0.1", server.port(), "slow0",
+                    "test-password".toCharArray(), false, tls.fingerprint())) {
+                AdmissionStage.await(server, 1);
+                Thread.sleep(streams.deadline + 250);
+                assertTrue(client.connected());
+                assertEquals(1, server.metricsSnapshot().activeSessions());
+            }
+        } finally {
+            for (var socket : clients) socket.close();
+        }
+    }
+
+    @Test void shutdownClosesAllPendingTlsWritesBeforeDeadline() throws Exception {
+        var streams = new StalledSnapshots();
+        streams.deadline = 120_000;
+        var clients = new java.util.ArrayList<Socket>();
+        try {
+            stallFour(streams, clients);
+            server.close();
+            assertTrue(streams.exited.await(5, TimeUnit.SECONDS));
+            until(() -> streams.writers.stream().noneMatch(Thread::isAlive));
+            assertEquals(0, server.metricsSnapshot().reservedSessions());
+        } finally {
+            for (var socket : clients) socket.close();
+        }
+    }
 }

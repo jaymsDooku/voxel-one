@@ -28,6 +28,11 @@ class MobileGatewayTest {
             assertEquals(400,post(host,"login",null,Map.of("game","other","username","ios_fixture","password","fixture-password-123")).statusCode());
             var login=post(host,"login",null,Map.of("game","sandbox","username","ios_fixture","password","fixture-password-123"));assertEquals(200,login.statusCode());
             String bearer=token(login);assertTrue(login.body().contains("\"cells\""));assertTrue(login.body().contains("\"game\":\"sandbox\""));
+            assertTrue(login.body().contains("\"sessionLimit\":32"));
+            assertTrue(login.body().contains("\"gatewayLimit\":32"));
+            var invalid=post(host,"login",null,Map.of("game","sandbox","username","ios_fixture","password","incorrect-password"));
+            assertEquals(401,invalid.statusCode());
+            assertEquals("{\"error\":\"Sign-in failed. Check your account and game server.\"}",invalid.body());
             try(var observer=new MultiplayerClient("127.0.0.1",host.sandbox.port(),"observer","observer-pass-123".toCharArray(),true,host.fingerprint)){
                 var match=java.util.regex.Pattern.compile("\\\"pose\\\":\\[(.*?)\\]").matcher(login.body());assertTrue(match.find());
                 var pose=match.group(1).split(",");int x=(int)Math.floor(Double.parseDouble(pose[0])),ground=(int)Math.floor(Double.parseDouble(pose[1]))-1,z=(int)Math.floor(Double.parseDouble(pose[2]));
