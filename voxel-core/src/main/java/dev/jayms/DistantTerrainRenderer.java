@@ -147,12 +147,8 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         }
         if (revision != world.editsVersion()) {
             Map<String, Protocol.Edit> next = world.editsSnapshot();
-            var changed =
-                    next.values().stream().filter(e -> !e.equals(edits.get(e.key()))).toList();
-            var removed=edits.values().stream().filter(e->!next.containsKey(e.key())).toList();
-            Predicate<DistantTerrainPlan.Tile> dirty = t ->
-                    changed.stream().anyMatch(e -> DistantTerrainMesher.affected(terrain,t,e))
-                    || removed.stream().anyMatch(e -> DistantTerrainMesher.affected(terrain,t,e));
+            var changed = DistantTerrainMesher.changedTiles(terrain, edits, next);
+            Predicate<DistantTerrainPlan.Tile> dirty = changed::contains;
             cancel(dirty);
             var drop = cache.invalidateEdits(dirty, meshes.keySet());
             remove(drop::contains);

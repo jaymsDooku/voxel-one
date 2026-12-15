@@ -15,6 +15,7 @@ public final class DistantTerrainMesher {
     private record Column(int x, int z) {}
 
     private final Terrain terrain;
+    private final DistantStructures structures = new DistantStructures();
     private final Map<Position, Protocol.Edit> edits = new HashMap<>();
     private final Map<Position,List<Protocol.Edit>> pieces = new HashMap<>();
     private final Map<Column, List<Protocol.Edit>> columns = new HashMap<>();
@@ -22,9 +23,9 @@ public final class DistantTerrainMesher {
     public DistantTerrainMesher(Terrain terrain, Collection<Protocol.Edit> snapshot) {
         this.terrain = terrain;
         for (var edit : snapshot) {
+            structures.index(edit);
             Position p = new Position(edit.x(),edit.y(),edit.z());
             if (edit.depth() != 0) {
-                if (!Terrain.detailedVersion(terrain.version)) continue;
                 var group = pieces.computeIfAbsent(p,k -> new ArrayList<>());
                 if (group.isEmpty() && edits.containsKey(p)) group.add(edits.get(p));
                 group.add(edit);
@@ -108,6 +109,7 @@ public final class DistantTerrainMesher {
                 }
             }
         }
+        List<DistantStructures.Box> buildings = fine ? List.of() : structures.build(terrain,tile,heights);
         for (int a = 0; a < 16; a++)
             for (int b = 0; b < 16; b++) {
                 int x = tile.x() + a * step, z = tile.z() + b * step;
@@ -192,7 +194,12 @@ public final class DistantTerrainMesher {
                     }
                 }
             }
-        if (!fine) forest(mesh, tile, heights, materials, groundFaces);
+        if (!fine) {
+            forest(mesh, tile, heights, materials, groundFaces, buildings);
+            for (var box : buildings)
+                for (Face side : Face.values())
+                    mesh.face(side,box.x(),box.y(),box.z(),box.width(),box.height(),box.depth(),box.material());
+        }
         int base = mesh.i;
         if (detailed) skirts(mesh,heights,materials,step,true);
         int border = mesh.i;
@@ -218,9 +225,37 @@ public final class DistantTerrainMesher {
         return stride;
     }
 
+    /** Index the changed columns once, rather than scanning every edit for each cached tile. */
+    static Set<DistantTerrainPlan.Tile> changedTiles(Terrain terrain, Map<String,Protocol.Edit> before,
+                                                     Map<String,Protocol.Edit> after) {
+        var changed = new HashMap<Column,Protocol.Edit>();
+        after.forEach((key,edit) -> {
+            if (!edit.equals(before.get(key))) changed.put(new Column(edit.x(),edit.z()),edit);
+        });
+        before.forEach((key,edit) -> {
+            if (!after.containsKey(key)) changed.put(new Column(edit.x(),edit.z()),edit);
+        });
+        var result = new HashSet<DistantTerrainPlan.Tile>();
+        for (var edit : changed.values()) {
+            for (int size = 16; size <= DistantTerrainPlan.ROOT_SIZE; size *= 2) {
+                boolean halo = size > 16 && Terrain.detailedVersion(terrain.version);
+                int margin = halo ? Math.max(3,size/16) : 3;
+                int left = Math.floorDiv(edit.x()-margin,size)*size;
+                int back = Math.floorDiv(edit.z()-margin,size)*size;
+                for (int x = left; x <= edit.x()+margin; x += size)
+                    for (int z = back; z <= edit.z()+margin; z += size) {
+                        var tile = new DistantTerrainPlan.Tile(x,z,size);
+                        if (halo || affected(terrain,tile,edit)) result.add(tile);
+                    }
+            }
+        }
+        return result;
+    }
+
     static boolean affected(Terrain terrain, DistantTerrainPlan.Tile tile, Protocol.Edit edit) {
         int x = edit.x(), z = edit.z();
         if (tile.step() == 1) return tile.touches(x,z);
+        if (owns(tile,x,z)) return true;
         if (x < tile.x()-3 || x >= tile.x()+tile.size()+3 || z < tile.z()-3 || z >= tile.z()+tile.size()+3)
             return false;
         int spacing = terrain.treeSpacing(), stride = treeStride(tile.size(), spacing);
@@ -252,8 +287,17 @@ public final class DistantTerrainMesher {
         return false;
     }
 
+    private static boolean intersects(List<DistantStructures.Box> boxes, float x, float z,
+                                      float bottom, float top, float radius) {
+        for (var box : boxes)
+            if (box.y() < top && box.y()+box.height() >= bottom
+                    && box.x() < x+radius && box.x()+box.width() > x-radius
+                    && box.z() < z+radius && box.z()+box.depth() > z-radius) return true;
+        return false;
+    }
+
     private void forest(Builder mesh, DistantTerrainPlan.Tile tile, float[][] heights,
-                        int[][] materials, int[] groundFaces) {
+                        int[][] materials, int[] groundFaces, List<DistantStructures.Box> buildings) {
         int step = tile.step(), spacing = terrain.treeSpacing(), stride = treeStride(tile.size(),spacing);
         int firstX = Math.floorDiv(tile.x(),spacing*stride)*stride;
         int firstZ = Math.floorDiv(tile.z(),spacing*stride)*stride;
@@ -268,6 +312,8 @@ public final class DistantTerrainMesher {
                 int u = x/step, v = z/step;
                 float h = heights[u+1][v+1];
                 if (h <= Terrain.MIN_Y || materials[u+1][v+1] == Blocks.WATER || edited(tree)) continue;
+                float radius = step <= 4 ? 2 : step*.4f;
+                if (intersects(buildings,x+.5f,z+.5f,h,h+tree.height(),radius)) continue;
                 if (step <= 4) {
                     float trunk = Math.max(1, tree.height() - (tree.foliage() == Blocks.LEAVES ? 3 : 5));
                     mesh.box(x+.5f,h,z+.5f,1,trunk,Blocks.WOOD);
@@ -387,7 +433,9 @@ public final class DistantTerrainMesher {
             int material = type == Blocks.GRASS && face != Face.TOP ? Blocks.DIRT : type;
             int layer = material == Blocks.LED || material == Blocks.WATER ? -1 : MaterialTextures.layer(material);
             attributes(4, layer);
-            float shade = surface == null && layer >= 0 && face != Face.TOP && TerrainPalette.ground(type) ? MaterialTextures.mean(layer) : 1;
+            boolean road = type >= Blocks.ASPHALT && type <= Blocks.ROAD_LINE_Z;
+            float shade = surface == null && layer >= 0 && (road || face != Face.TOP && TerrainPalette.ground(type))
+                    ? MaterialTextures.mean(layer) : 1;
             float[] color = Blocks.color(type), corners = face.vertices();
             for (int a = 0; a < 4; a++) {
                 vertices[v++] = x + corners[a * 3] * w;
