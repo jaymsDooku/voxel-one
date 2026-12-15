@@ -102,4 +102,45 @@ class DistantTerrainCacheTest {
         assertTrue(cache.admitted(edited));
         assertEquals(start, cache.groupEnd(start - 1));
     }
+
+    @Test void originTreeEditAndRemovalKeepEveryRootCoveredDuringPacedRebuilds() {
+        var terrain = new dev.jayms.net.Terrain(748291, 6);
+        var candidate = terrain.treeCandidate(0, 0);
+        var edit = new dev.jayms.net.Protocol.Edit(candidate.x(), 30, candidate.z(), 0);
+        var plan = plan(0, 0, 384);
+        var resident = fill(FLAT_BYTES);
+        Tile root = new Tile(0, 0, 1024);
+        for (long bytes : new long[]{FLAT_BYTES - 1024, FLAT_BYTES}) {
+            long before = cache.reservedBytes();
+            var drop = cache.invalidateEdits(t -> DistantTerrainMesher.affected(terrain, t, edit), resident);
+            assertTrue(drop.contains(new Tile(0, 0, 16)));
+            resident.removeAll(drop);
+            assertTrue(resident.contains(root));
+            assertTrue(cache.needsBuild(root, resident));
+            assertEquals(before - drop.size() * (bytes == FLAT_BYTES ? FLAT_BYTES - 1024 : FLAT_BYTES),
+                    cache.reservedBytes());
+            int rebuilt = 0;
+            while (cache.firstMissing(resident) < cache.limit()) {
+                assertCoverage(plan, resident);
+                var tile = cache.tile(cache.firstMissing(resident));
+                long prior = cache.reservedBytes();
+                cache.measure(tile, bytes);
+                assertTrue(cache.reservedBytes() >= prior);
+                assertTrue(cache.reservedBytes() <= cache.maxBytes());
+                if (resident.remove(tile)) cache.retired(tile);
+                resident.add(tile);
+                assertFalse(cache.needsBuild(tile, resident));
+                assertTrue(++rebuilt <= cache.wanted());
+            }
+            assertTrue(rebuilt >= 7);
+            assertCoverage(plan, resident);
+            assertEquals((long) cache.wanted() * FLAT_BYTES
+                    - (FLAT_BYTES - bytes) * rebuilt, cache.reservedBytes());
+        }
+    }
+
+    private static void assertCoverage(DistantTerrainPlan plan, Set<Tile> resident) {
+        assertEquals(4096L * 4096, plan.select(resident).stream()
+                .mapToLong(t -> (long) t.size() * t.size()).sum());
+    }
 }

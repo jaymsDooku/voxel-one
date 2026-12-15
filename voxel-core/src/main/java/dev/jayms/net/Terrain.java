@@ -281,23 +281,12 @@ public final class Terrain {
         int gx = Math.floorDiv(x, 12), gz = Math.floorDiv(z, 12);
         for (int a = gx - 1; a <= gx + 1; a++)
             for (int b = gz - 1; b <= gz + 1; b++) {
-                int tx = a * 12 + 2 + (int) (value(a, b, 211) * 8),
-                        tz = b * 12 + 2 + (int) (value(a, b, 277) * 8);
+                int tx = treeX(a,b), tz = treeZ(a,b);
                 if (Math.abs(tx - x) > 2 || Math.abs(tz - z) > 2) continue;
-                Column tree = column(tx, tz);
-                if (geography != null
-                        && (fields(tx, tz).waterLevel() >= tree.height
-                                || fields(tx, tz).settlement()
-                                || fields(tx, tz).rockExposure())) continue;
-                if (tree.biome != Biome.FOREST) continue;
-                double chance = version == ALPINE_VERSION ? fields(tx,tz).ecology().treeChance() : .78;
-                if (value(a, b, 307) > chance) continue;
-                int base = tree.height + 1, top = base + 4 + (int) (value(a, b, 331) * 2);
-                if (x == tx && z == tz && y >= base && y < top) return Blocks.WOOD;
-                if (y >= top - 2
-                        && y <= top + 1
-                        && Math.abs(tx - x) + Math.abs(tz - z) + (y == top + 1 ? 1 : 0) <= 3)
-                    return Blocks.LEAVES;
+                TreeSite tree = treeSite(a,b,tx,tz);
+                if (tree == null) continue;
+                int type = tree.voxel(x,y,z);
+                if (type != Blocks.AIR) return type;
             }
         return 0;
     }
@@ -331,20 +320,75 @@ public final class Terrain {
         return depth == 0 ? Blocks.GRASS : Blocks.DIRT;
     }
 
+    /** Ground is the occupied block below the trunk. Legacy broadleaf sites have no stand. */
+    public record TreeSite(int x, int z, int ground, int height, AlpineStand stand) {
+        public int voxel(int bx, int by, int bz) {
+            int dx = Math.abs(bx-x), dz = Math.abs(bz-z), dy = by-ground;
+            if (stand != null) return stand.voxel(dx,dy,dz);
+            if (dx == 0 && dz == 0 && dy >= 1 && dy < height-1) return Blocks.WOOD;
+            if (dy >= height-3 && dy <= height && dx <= 2 && dz <= 2
+                    && dx + dz + (dy == height ? 1 : 0) <= 3) return Blocks.LEAVES;
+            return Blocks.AIR;
+        }
+
+        public int foliage() {
+            return stand == null || stand.species() == AlpineStand.Species.BIRCH
+                    ? Blocks.LEAVES : Blocks.PINE_NEEDLES;
+        }
+    }
+
+    public int treeSpacing() { return evolution == null ? 12 : 6; }
+
+    private int treeX(int a, int b) {
+        return evolution == null ? a*12 + 2 + (int)(value(a,b,211)*8)
+                : a*6 + 1 + (int)(value(a,b,211)*4);
+    }
+
+    private int treeZ(int a, int b) {
+        return evolution == null ? b*12 + 2 + (int)(value(a,b,277)*8)
+                : b*6 + 1 + (int)(value(a,b,277)*4);
+    }
+
+    public record TreeCandidate(int x, int z) {}
+
+    /** Hash-only check for edit invalidation, without sampling geography on the render thread. */
+    public TreeCandidate treeCandidate(int a, int b) {
+        return new TreeCandidate(treeX(a,b),treeZ(a,b));
+    }
+
+    /** Query the same lattice as block generation. Null means no generated trunk. */
+    public TreeSite treeSite(int a, int b) {
+        return treeSite(a,b,treeX(a,b),treeZ(a,b));
+    }
+
+    private TreeSite treeSite(int a, int b, int x, int z) {
+        if (evolution != null) {
+            if (stressGrid != null && stressGrid.contains(x,z)) return null;
+            var f = fields(x,z);
+            var stand = f.stand();
+            double density = stand.density() * (detailedVersion(version) ? 1.18 : 1);
+            if (value(a,b,307) >= density) return null;
+            return new TreeSite(x,z,f.height(),stand.height(),stand);
+        }
+        Column tree = column(x,z);
+        if (geography != null && (fields(x,z).waterLevel() >= tree.height
+                || fields(x,z).settlement() || fields(x,z).rockExposure())) return null;
+        if (tree.biome != Biome.FOREST) return null;
+        double chance = version == ALPINE_VERSION ? fields(x,z).ecology().treeChance() : .78;
+        if (value(a,b,307) > chance) return null;
+        return new TreeSite(x,z,tree.height,6 + (int)(value(a,b,331)*2),null);
+    }
+
     private int forestBlock(int x, int y, int z) {
         int gx = Math.floorDiv(x, 6), gz = Math.floorDiv(z, 6);
         int result = Blocks.AIR;
         for (int a = gx-1; a <= gx+1; a++)
             for (int b = gz-1; b <= gz+1; b++) {
-                int u = a*6 + 1 + (int)(value(a,b,211)*4);
-                int v = b*6 + 1 + (int)(value(a,b,277)*4);
-                if (Math.abs(u-x)+Math.abs(v-z) > 3 || stressGrid != null && stressGrid.contains(u,v))
-                    continue;
-                var f = fields(u,v);
-                var stand = f.stand();
-                double density = stand.density() * (detailedVersion(version) ? 1.18 : 1);
-                if (value(a,b,307) >= density) continue;
-                int type = stand.voxel(x-u,y-f.height(),z-v);
+                int u = treeX(a,b), v = treeZ(a,b);
+                if (Math.abs(u-x)+Math.abs(v-z) > 3) continue;
+                TreeSite tree = treeSite(a,b,u,v);
+                if (tree == null) continue;
+                int type = tree.voxel(x,y,z);
                 if (type == Blocks.WOOD) return type;
                 if (type != Blocks.AIR) result = type;
             }

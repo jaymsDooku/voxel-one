@@ -150,11 +150,12 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             var changed =
                     next.values().stream().filter(e -> !e.equals(edits.get(e.key()))).toList();
             var removed=edits.values().stream().filter(e->!next.containsKey(e.key())).toList();
-            Predicate<DistantTerrainPlan.Tile> dirty = t -> t.step() == 1
-                    && (changed.stream().anyMatch(e -> t.touches(e.x(), e.z()))
-                        || removed.stream().anyMatch(e -> t.touches(e.x(), e.z())));
-            remove(dirty);
-            cache.invalidate(dirty);
+            Predicate<DistantTerrainPlan.Tile> dirty = t ->
+                    changed.stream().anyMatch(e -> DistantTerrainMesher.affected(terrain,t,e))
+                    || removed.stream().anyMatch(e -> DistantTerrainMesher.affected(terrain,t,e));
+            cancel(dirty);
+            var drop = cache.invalidateEdits(dirty, meshes.keySet());
+            remove(drop::contains);
             reprioritize();
             edits = next;
             mesher = new DistantTerrainMesher(terrain, edits.values());
@@ -173,6 +174,9 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 MeshData data = ready.data();
                 long bytes = DetailedMeshScheduler.bytes(data);
                 long start = System.nanoTime();
+                // Swap in the same frame, freeing the previous allocation before upload.
+                Mesh previous = meshes.remove(tile);
+                if (previous != null) dispose(tile, previous);
                 meshes.put(tile, new Mesh(data));
                 uploadNanos += System.nanoTime() - start;
                 if (Terrain.detailedVersion(terrain.version)) ranges.put(tile, ready.ranges());
@@ -190,7 +194,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         uploadBytes = uploadedBytes;
         for (int i = cache.firstMissing(meshes.keySet()); i < cache.limit() && pending.size() < MAX_PENDING; i++) {
             var tile = cache.tile(i);
-            if (meshes.containsKey(tile) || pending.containsKey(tile)) continue;
+            if (!cache.needsBuild(tile, meshes.keySet()) || pending.containsKey(tile)) continue;
             var snapshot = mesher;
             pending.put(tile, worker.submit(() -> {
                 long start = System.nanoTime();
@@ -207,14 +211,14 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         int end = cache.groupEnd(first);
         for (int i = first; i < end; i++) {
             var tile = cache.tile(i);
-            if (meshes.containsKey(tile)) continue;
+            if (!cache.needsBuild(tile, meshes.keySet())) continue;
             var job = pending.get(tile);
             if (job == null || !job.isDone()) return false;
         }
         int oldLimit = cache.limit();
         for (int i = first; i < end && i < cache.limit(); i++) {
             var tile = cache.tile(i);
-            if (!meshes.containsKey(tile))
+            if (cache.needsBuild(tile, meshes.keySet()))
                 cache.measure(tile, DetailedMeshScheduler.bytes(pending.get(tile).get().data()));
         }
         if (cache.limit() < oldLimit) {
@@ -232,12 +236,13 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         var next = new HashSet<DistantTerrainPlan.Tile>();
         for (int i = cache.firstMissing(meshes.keySet()); i < cache.limit() && next.size() < MAX_PENDING; i++) {
             var tile = cache.tile(i);
-            if (!meshes.containsKey(tile)) next.add(tile);
+            if (cache.needsBuild(tile, meshes.keySet())) next.add(tile);
         }
         cancel(t -> !next.contains(t));
     }
 
     private void dispose(DistantTerrainPlan.Tile tile, Mesh mesh) {
+        cache.retired(tile);
         meshBytes -= mesh.byteSize();
         mesh.close();
         transitionStart.remove(tile);
