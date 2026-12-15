@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:16:06+00:00",
+  "updatedAt": "2026-12-15T02:20:07+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5904,11 +5904,36 @@
           "kind": "report",
           "label": "den001 density packed.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den001-density-packed.csv"
+        },
+        {
+          "kind": "link",
+          "label": "DEN-002 \u00b7 Expose density and pressure in F3",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/270"
+        },
+        {
+          "kind": "video",
+          "label": "den002 bridge.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den002-bridge.mp4"
+        },
+        {
+          "kind": "video",
+          "label": "den002 fragment.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den002-fragment.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "den002 stats.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den002-stats.png"
+        },
+        {
+          "kind": "image",
+          "label": "den002 failure.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/den002-failure.png"
         }
       ],
       "status": "in_progress",
-      "note": "Six epics and twelve linked stories published. DEN-001 merged in #266, with the 13/14-block mesh boundary reproduced on V3 and V6 and every cell of the 2,013,265,920 occupied-cell standalone fixture verified. DEN-002 diagnostics in planning.",
-      "updatedAt": "2026-12-15T02:01:01+00:00"
+      "note": "Measurement epic merged in #266 and #270. Linux llvmpipe F3 and F10 replays confirmed one budget failure and one missing mesh in the 14-block scene. The bridge recorded neither. Starting DEN-003 terrain paging.",
+      "updatedAt": "2026-12-15T02:20:07+00:00"
     },
     {
       "id": "phy-003",
