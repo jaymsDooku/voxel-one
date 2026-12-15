@@ -32,6 +32,13 @@ final class SceneBindings {
     private static final Sampler ROOTS = new Sampler("uFineRoots", 4, GL_TEXTURE_3D);
     private static final Sampler LIGHT = new Sampler("uFineLight", 5, GL_TEXTURE_BUFFER);
 
+    // Unit 1 also hosts the near array, on a separate texture target and program.
+    private static final Sampler DISTANT_SHADOW = new Sampler("uDistantShadow", 1, GL_TEXTURE_2D);
+
+    static void bindDistantShadow(ShaderProgram shader, int texture) {
+        DISTANT_SHADOW.bind(shader, texture);
+    }
+
     static void bindDistant(ShaderProgram shader, int environment, int materials) {
         MATERIALS.bind(shader, materials);
         ENVIRONMENT.bind(shader, environment);

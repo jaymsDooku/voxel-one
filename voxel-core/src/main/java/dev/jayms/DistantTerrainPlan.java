@@ -144,6 +144,25 @@ public final class DistantTerrainPlan {
         return Collections.unmodifiableList(tiles);
     }
 
+    /** Independent of camera visibility, transitions and detail mask. At most 25
+     * roots with 16 tiles each, plus three extra children for each of at most
+     * 25 camera-adjacent 256-block tiles. Keep the parent until all siblings arrive. */
+    List<Tile> shadowCut(Set<Tile> ready) {
+        List<Tile> result = new ArrayList<>();
+        for (Node root : roots) shadowCut(root, ready, result);
+        return result;
+    }
+
+    private void shadowCut(Node node, Set<Tile> ready, List<Tile> out) {
+        Tile tile = node.tile();
+        if (!ready.contains(tile)) return;
+        int target = distance(tile, px, pz) < 512 ? 128 : 256;
+        if (tile.size() > target && !node.children().isEmpty()
+                && node.children().stream().allMatch(child -> ready.contains(child.tile()))) {
+            for (Node child : node.children()) shadowCut(child, ready, out);
+        } else out.add(tile);
+    }
+
     public List<Tile> select(Set<Tile> ready) {
         List<Tile> result = new ArrayList<>();
         roots.forEach(n -> n.select(ready, result));

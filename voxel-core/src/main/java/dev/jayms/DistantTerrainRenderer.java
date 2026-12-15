@@ -61,6 +61,21 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private int rendered;
     private int radius=DistantTerrainPlan.RADIUS;private float errorPixels=12;
     private long meshBytes,meshGeneration;
+    private long casterRevision;
+
+    public long casterRevision() { return casterRevision; }
+
+    public int renderSunCasters(ShaderProgram shader) {
+        int count = 0;
+        for (var tile : plan.shadowCut(meshes.keySet())) {
+            int indices = ranges.get(tile).casters();
+            if (indices == 0) continue;
+            shader.setMatrix4("uModel", modelScratch.translation(tile.x(), 0, tile.z()));
+            meshes.get(tile).renderPrefix(indices);
+            count++;
+        }
+        return count;
+    }
     private java.util.List<DistantTerrainPlan.Tile> selectedCache=java.util.List.of();private long selectedGeneration=-1;
     private Set<DistantTerrainPlan.Tile> selectedSet=Set.of();
     private final Map<DistantTerrainPlan.Tile,Float> fadingParents=new HashMap<>();
@@ -156,6 +171,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             edits = next;
             mesher = new DistantTerrainMesher(terrain, edits.values());
             revision = world.editsVersion();
+            casterRevision++;
         }
         uploadNanos = 0;
         long deadline=System.nanoTime()+1_500_000L,uploadedBytes=0;
@@ -175,7 +191,9 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 if (previous != null) dispose(tile, previous);
                 meshes.put(tile, new Mesh(data));
                 uploadNanos += System.nanoTime() - start;
-                if (Terrain.detailedVersion(terrain.version)) ranges.put(tile, ready.ranges());
+                if (tile.step() >= 8) casterRevision++;
+                if (tile.step() >= 8 || Terrain.detailedVersion(terrain.version))
+                    ranges.put(tile, ready.ranges());
                 meshBytes += bytes;
                 meshGeneration++;
                 uploadedBytes += bytes;
@@ -243,6 +261,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         mesh.close();
         transitionStart.remove(tile);
         ranges.remove(tile);
+        if (tile.step() >= 8) casterRevision++;
         meshGeneration++;
     }
 
