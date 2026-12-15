@@ -9,7 +9,7 @@ import org.lwjgl.opengl.GL;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.opengl.GL33.*;
 
-/** Synchronous correctness only. Both programs draw into the same HDR surface before post. */
+/** Synchronous correctness only. All three programs draw into the same HDR surface before post. */
 public final class LightingParitySmoke {
     private static final int W=161,H=121,N=W*H;
     private static final Vector3f EYE=new Vector3f(7.5f,72.5f,15);
@@ -40,15 +40,17 @@ public final class LightingParitySmoke {
         }
     }
 
-    private static ShaderProgram program(boolean optimized) {
-        System.setProperty("voxel.skipZeroLight",Boolean.toString(optimized));
+    private static ShaderProgram program(boolean skipZero,boolean signPath) {
+        System.setProperty("voxel.skipZeroLight",Boolean.toString(skipZero));
+        System.setProperty("voxel.shadowSign",Boolean.toString(signPath));
         return new ShaderProgram("shaders/voxel.vert","shaders/voxel.frag");
     }
 
     private static void exercise() throws Exception {
         var profile=GraphicsProfile.preset(GraphicsProfile.Preset.LOW)
                 .with(GraphicsProfile.Key.AA,"OFF").with(GraphicsProfile.Key.SHADOWS,"LOW");
-        try (var reference=program(false); var candidate=program(true);
+        try (var baseline=program(false,false); var reference=program(true,false);
+             var candidate=program(true,true);
              var world=new World(7); var models=new VoxelModelRenderer(world.models());
              var renderer=new RenderPipeline(profile); var receiver=new Chunk()) {
             // The receiver can move independently of the fixed shadow casters and light volume.
@@ -80,6 +82,7 @@ public final class LightingParitySmoke {
             for (boolean shadows:new boolean[]{false,true}) {
                 renderer.settings.shadows=shadows;
                 renderer.beginWorld(W,H,PROJECTION,VIEW,EYE,true,reference);
+                bind.invoke(renderer,baseline,PROJECTION,VIEW,EYE,0f,0f);
                 bind.invoke(renderer,candidate,PROJECTION,VIEW,EYE,0f,0f);
                 int id=glGetInteger(GL_CURRENT_PROGRAM);
                 for (String key:new String[]{"uHasIrradiance","uTransportReady","uClusterReady","uAtmosphereEnabled"})
@@ -89,6 +92,7 @@ public final class LightingParitySmoke {
                 for (float face:new float[]{.25f,.5f,.75f,4,10,12.49f,12.5f,12.51f}) {
                     var transform=new Matrix4f().translation(0,64,face-1);
                     float[] expected=draw(reference,receiver,transform,true);
+                    compare(expected,draw(baseline,receiver,transform,true),"Zero-light guard z="+face);
                     compare(expected,draw(candidate,receiver,transform,true),"z="+face+" shadows="+shadows);
                     if (face==4 || face==10) {
                         float[] dark=draw(reference,receiver,transform,false);
@@ -99,6 +103,7 @@ public final class LightingParitySmoke {
                 }
                 var transform=new Matrix4f().translation(0,64,0);
                 float[] terrain=draw(reference,scene,transform,true);
+                compare(terrain,draw(baseline,scene,transform,true),"Zero-light guard terrain");
                 compare(terrain,draw(candidate,scene,transform,true),"Fractional and open");
                 if (shadows) check(!Arrays.equals(noShadows,terrain),"Sun shadows had no effect");
                 else noShadows=terrain;

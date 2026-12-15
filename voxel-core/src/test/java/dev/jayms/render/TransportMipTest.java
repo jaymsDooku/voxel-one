@@ -5,6 +5,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class TransportMipTest {
     @Test
+    void halfDistanceSignMatchesBaseRadianceAlpha() {
+        int stone = dev.jayms.net.WorldVoxels.encode(dev.jayms.net.Blocks.STONE);
+        int glass = dev.jayms.net.WorldVoxels.encode(dev.jayms.net.Blocks.GLASS);
+        int water = dev.jayms.net.WorldVoxels.encode(dev.jayms.net.Blocks.WATER);
+        int led = dev.jayms.net.WorldVoxels.encode(dev.jayms.net.Blocks.LED);
+        for (int[] material : new int[][]{{0}, {stone}, {stone, glass, water, led, -1, 0}}) {
+            var field = new TransportField(material.length, 1, 1, material, new byte[4*material.length]);
+            for (int i=0;i<material.length;i++) {
+                float alpha = fromHalf(field.halfRadianceMips[0][4*i+3]);
+                float distance = fromHalf(field.halfDistance[i]);
+                // At least one face step to an opposite cell, even at the search cap.
+                assertTrue(Math.abs(distance) > .077f);
+                assertEquals(alpha > .5f, distance < 0);
+            }
+        }
+    }
+
+    @Test
     void signedDistanceCountsFaceStepsAndCapsAtLongestAxis() {
         int[] material = new int[3 * 2 * 2];
         material[0] = dev.jayms.net.WorldVoxels.encode(dev.jayms.net.Blocks.STONE);
