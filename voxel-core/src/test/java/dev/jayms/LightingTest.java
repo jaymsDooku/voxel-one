@@ -16,6 +16,20 @@ class LightingTest {
     }
 
     @Test
+    void horizontalBounceUsesNegativeXAndPositiveZWithEqualWeight() {
+        int brick = WorldVoxels.encode(Blocks.BRICKS);
+        var west = LightVolume.bake(0, 0, 0, 3, 1, 1, (x, y, z) -> x == 0 ? brick : 0);
+        var east = LightVolume.bake(0, 0, 0, 3, 1, 1, (x, y, z) -> x == 2 ? brick : 0);
+        var positiveZ = LightVolume.bake(0, 0, 0, 1, 1, 3, (x, y, z) -> z == 2 ? brick : 0);
+        var negativeZ = LightVolume.bake(0, 0, 0, 1, 1, 3, (x, y, z) -> z == 0 ? brick : 0);
+        var lit = west.sample(1, 0, 0);
+        var unlit = east.sample(1, 0, 0);
+        assertTrue(lit[0] > unlit[0]);
+        assertArrayEquals(lit, positiveZ.sample(0, 0, 1));
+        assertArrayEquals(unlit, negativeZ.sample(0, 0, 1));
+    }
+
+    @Test
     void roofBlocksSkyAndColoredLightFallsOffBehindWalls() {
         var dark =
                 LightVolume.bake(

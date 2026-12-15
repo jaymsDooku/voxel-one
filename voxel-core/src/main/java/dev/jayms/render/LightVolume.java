@@ -71,19 +71,43 @@ public final class LightVolume {
     }
 
     /** Separate outdoor visibility from local RGB for profile-dependent sky shading. */
-    public static LightVolume bake(int x,int y,int z,int w,int h,int l,float ambient,Sampler source,boolean separateSky) {
-        LightVolume v = new LightVolume(x, y, z, w, h, l);
-        v.separateSky=separateSky;
-        int n = w * h * l;
-        int[] skyStep = new int[w*l];
-        Arrays.fill(skyStep,UNIT);
+    public static LightVolume bake(
+            int x,
+            int y,
+            int z,
+            int w,
+            int h,
+            int l,
+            float ambient,
+            Sampler source,
+            boolean separateSky) {
+        var volume = new LightVolume(x, y, z, w, h, l);
+        volume.separateSky = separateSky;
+        int[] skyStep = volume.sampleMaterials(source);
+        volume.allocateChannels();
+        volume.seedSky(source, skyStep);
+        volume.propagate(true);
+        volume.seedLocalLight(ambient);
+        volume.propagate(false);
+        volume.packLighting(ambient);
+        volume.transport = new TransportField(w, h, l, volume.material, volume.rgba, separateSky);
+        volume.releaseBakeStorage();
+        return volume;
+    }
+
+    private int[] sampleMaterials(Sampler source) {
+
+        int n = roots.length;
+        int[] skyStep = new int[width * length];
+        Arrays.fill(skyStep, UNIT);
         for (int c = 0; c < n; c++) {
-            if((c&8191)==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-            int dx = c % w, dy = c / w % h, dz = c / (w * h);
+            if ((c & 8191) == 0 && Thread.currentThread().isInterrupted())
+                throw new java.util.concurrent.CancellationException();
+            int dx = c % width, dy = c / width % height, dz = c / (width * height);
             int value = source.value(x + dx, y + dy, z + dz);
-            v.cell[c] = c;
-            v.geometry[c] = UNIT << 18;
-            v.material[c] = value;
+            cell[c] = c;
+            geometry[c] = UNIT << 18;
+            material[c] = value;
             if (value == -1) {
                 var tree =
                         Objects.requireNonNull(
@@ -94,151 +118,147 @@ public final class LightVolume {
                     throw new IllegalArgumentException("Lighting detail resolution");
                 // Even opaque mixed cells retain the fine incoming sky reduction
                 // for other cells in this column, including roofs above the volume.
-                skyStep[dx+w*dz] = Math.min(skyStep[dx+w*dz],UNIT/2);
+                skyStep[dx + width * dz] = Math.min(skyStep[dx + width * dz], UNIT / 2);
                 // In dynamic sky mode a fully opaque stack has no colour bounce.
                 // Keep air gaps, transmitting leaves and emissive materials exact.
-                if (separateSky && opaqueStack(tree,0,0,0,r)) {
-                    v.material[c] = tree.get(0,r-1,0);
+                if (separateSky && opaqueStack(tree, 0, 0, 0, r)) {
+                    material[c] = tree.get(0, r - 1, 0);
                     continue;
                 }
                 var d = new Detail(r, new SparseVoxelOctree(r));
-                v.details.put(c, d);
-                if(v.coarseDetails==null)v.coarseDetails=new Detail[n];
-                v.coarseDetails[c]=d;
-                int first = v.count;
-                v.expand(tree, d, c, 0, 0, 0, r);
-                int column = dx+w*dz;
-                for (int i = first; i < v.count; i++)
-                    skyStep[column] = Math.min(skyStep[column],v.side(i));
+                details.put(c, d);
+                if (coarseDetails == null) coarseDetails = new Detail[n];
+                coarseDetails[c] = d;
+                int first = count;
+                expand(tree, d, c, 0, 0, 0, r);
+                int column = dx + width * dz;
+                for (int i = first; i < count; i++)
+                    skyStep[column] = Math.min(skyStep[column], side(i));
             }
         }
-        v.sky = new short[v.count];
-        v.red = new short[v.count];
-        v.green = new short[v.count];
-        v.blue = new short[v.count];
-        v.queue = new int[v.count];
-        v.queued = new boolean[v.count];
+
+        return skyStep;
+    }
+
+    private void allocateChannels() {
+        sky = new short[count];
+        red = new short[count];
+        green = new short[count];
+        blue = new short[count];
+        queue = new int[count];
+        queued = new boolean[count];
+    }
+
+    private void seedSky(Sampler source, int[] skyStep) {
         // Only columns containing detail need sub-voxel sky rays; ordinary terrain stays coarse.
-        for (int dz = 0; dz < l; dz++)
-            for (int dx = 0; dx < w; dx++) {
-                if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
+        for (int dz = 0; dz < length; dz++)
+            for (int dx = 0; dx < width; dx++) {
+                if (Thread.currentThread().isInterrupted())
+                    throw new java.util.concurrent.CancellationException();
                 // Within a footprint all leaf intersections and attenuation agree.
                 // The old max-per-leaf reduction commutes with monotone attenuation,
                 // including a finer roof above the volume. Stop at the first blocker.
-                int step = skyStep[dx+w*dz];
+                int step = skyStep[dx + width * dz];
                 for (int az = 0; az < UNIT; az += step)
                     for (int ax = 0; ax < UNIT; ax += step) {
-                        int light = incoming(source,x+dx,y+h,z+dz,ax,az,step);
-                        for (int micro = h * UNIT - 1; micro >= 0 && light > 0; ) {
-                            int id = v.at(dx * UNIT + ax, micro, dz * UNIT + az);
-                            int side = v.side(id), op = opacity(v.material[id]);
+                        int light = incoming(source, x + dx, y + height, z + dz, ax, az, step);
+                        for (int micro = height * UNIT - 1; micro >= 0 && light > 0; ) {
+                            int id = at(dx * UNIT + ax, micro, dz * UNIT + az);
+                            int side = side(id), op = opacity(material[id]);
                             if (op == 255) light = 0;
                             else if (op != 0) light = Math.max(0, light - 2 * side);
-                            if (light > v.sky[id]) {
-                                v.sky[id] = (short) light;
-                                v.offer(id);
+                            if (light > sky[id]) {
+                                sky[id] = (short) light;
+                                offer(id);
                             }
                             micro -= side;
                         }
                     }
             }
-        v.propagate(true);
-        for (int i = 0; i < v.count; i++) {
-            if((i&8191)==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-            if (v.material[i] == -1) continue;
-            if (WorldVoxels.decode(v.material[i]) == Blocks.LED) {
-                int color = WorldVoxels.lightColor(v.material[i]);
-                v.red[i] = (short) ((color >> 16 & 255) * FULL / 255);
-                v.green[i] = (short) ((color >> 8 & 255) * FULL / 255);
-                v.blue[i] = (short) ((color & 255) * FULL / 255);
-                v.offer(i);
-            } else if (!separateSky && opacity(v.material[i]) == 0 && v.sky[i] >= 8 * UNIT) {
-                int g = v.geometry[i], s = v.side(i), c = v.cell[i];
-                int a = c % w * UNIT + (g & 63),
-                        b = c / w % h * UNIT + (g >> 6 & 63),
-                        d = c / (w * h) * UNIT + (g >> 12 & 63);
-                for (int f = 0; f < 6; f++) {
-                    float cosine =
-                            switch (f) {
-                                case 1, 4 -> .45f;
-                                case 3 -> .78f;
-                                default -> 0;
-                            };
-                    if (cosine == 0) continue;
-                    int j =
-                            v.at(
-                                    a + (f == 0 ? s : f == 1 ? -1 : s / 2),
-                                    b + (f == 2 ? s : f == 3 ? -1 : s / 2),
-                                    d + (f == 4 ? s : f == 5 ? -1 : s / 2));
-                    if (j < 0 || opacity(v.material[j]) != 255) continue;
-                    int color = WorldVoxels.surfaceColor(v.material[j]);
-                    float strength = 5 * UNIT * cosine * v.sky[i] / FULL * ambient;
-                    v.red[i] =
-                            (short)
-                                    Math.max(
-                                            v.red[i],
-                                            Math.round((color >> 16 & 255) / 255f * strength));
-                    v.green[i] =
-                            (short)
-                                    Math.max(
-                                            v.green[i],
-                                            Math.round((color >> 8 & 255) / 255f * strength));
-                    v.blue[i] =
-                            (short)
-                                    Math.max(
-                                            v.blue[i], Math.round((color & 255) / 255f * strength));
-                    v.offer(i);
-                }
+    }
+
+    private void seedLocalLight(float ambient) {
+        for (int i = 0; i < count; i++) {
+            if ((i & 8191) == 0 && Thread.currentThread().isInterrupted())
+                throw new java.util.concurrent.CancellationException();
+            if (material[i] == -1) continue;
+            if (WorldVoxels.decode(material[i]) == Blocks.LED) {
+                int color = WorldVoxels.lightColor(material[i]);
+                red[i] = (short) ((color >> 16 & 255) * FULL / 255);
+                green[i] = (short) ((color >> 8 & 255) * FULL / 255);
+                blue[i] = (short) ((color & 255) * FULL / 255);
+                offer(i);
+            } else if (!separateSky && opacity(material[i]) == 0 && sky[i] >= 8 * UNIT) {
+                seedBounce(i, ambient);
             }
         }
-        v.propagate(false);
-        int[] colors = new int[v.count];
-        for (int i = 0; i < v.count; i++) {
-            if((i&8191)==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-            float sky = v.sky[i] / (float) FULL;
-            sky *= sky * ambient;
-            if(separateSky)sky=0;
-            int r =
-                    Math.min(
-                            255,
-                            Math.round(
-                                    ((separateSky?0:.015f) + .24f * sky + v.red[i] / (float) FULL * 1.8f) * 127));
-            int g =
-                    Math.min(
-                            255,
-                            Math.round(
-                                    ((separateSky?0:.018f) + .32f * sky + v.green[i] / (float) FULL * 1.8f) * 127));
-            int b =
-                    Math.min(
-                            255,
-                            Math.round(
-                                    ((separateSky?0:.025f) + .45f * sky + v.blue[i] / (float) FULL * 1.8f) * 127));
-            int visibility = 128 + Math.round(v.sky[i] / (float) FULL * 127);
+    }
+
+    private void seedBounce(int i, float ambient) {
+        int g = geometry[i], s = side(i), c = cell[i];
+        int minX = c % width * UNIT + (g & 63);
+        int minY = c / width % height * UNIT + (g >> 6 & 63);
+        int minZ = c / (width * height) * UNIT + (g >> 12 & 63);
+        int midX = minX + s / 2, midY = minY + s / 2, midZ = minZ + s / 2;
+        // Only the three sun-facing neighbors contribute to this first bounce.
+        bounceFrom(i, at(minX - 1, midY, midZ), .45f, ambient);
+        bounceFrom(i, at(midX, minY - 1, midZ), .78f, ambient);
+        bounceFrom(i, at(midX, midY, minZ + s), .45f, ambient);
+    }
+
+    private void bounceFrom(int i, int neighbor, float cosine, float ambient) {
+        if (neighbor < 0 || opacity(material[neighbor]) != 255) return;
+        int color = WorldVoxels.surfaceColor(material[neighbor]);
+        float strength = 5 * UNIT * cosine * sky[i] / FULL * ambient;
+        red[i] = (short) Math.max(red[i], Math.round((color >> 16 & 255) / 255f * strength));
+        green[i] = (short) Math.max(green[i], Math.round((color >> 8 & 255) / 255f * strength));
+        blue[i] = (short) Math.max(blue[i], Math.round((color & 255) / 255f * strength));
+        offer(i);
+    }
+
+    private void packLighting(float ambient) {
+        int[] colors = new int[count];
+        for (int i = 0; i < count; i++) {
+            if ((i & 8191) == 0 && Thread.currentThread().isInterrupted())
+                throw new java.util.concurrent.CancellationException();
+            float visibilityFraction = sky[i] / (float) FULL;
+            float skyLight = separateSky ? 0 : visibilityFraction * (visibilityFraction * ambient);
+            int r = channel(.015f, .24f, skyLight, red[i]);
+            int g = channel(.018f, .32f, skyLight, green[i]);
+            int b = channel(.025f, .45f, skyLight, blue[i]);
+            int visibility = 128 + Math.round(visibilityFraction * 127);
             colors[i] = visibility << 24 | b << 16 | g << 8 | r;
-            if (i < n) {
-                v.rgba[i * 4] = (byte) r;
-                v.rgba[i * 4 + 1] = (byte) g;
-                v.rgba[i * 4 + 2] = (byte) b;
-                v.rgba[i * 4 + 3] = (byte) visibility;
+            if (i < roots.length) {
+                rgba[i * 4] = (byte) r;
+                rgba[i * 4 + 1] = (byte) g;
+                rgba[i * 4 + 2] = (byte) b;
+                rgba[i * 4 + 3] = (byte) visibility;
             }
         }
         var packed = new ArrayList<Integer>();
-        for (var e : v.details.entrySet()) {
-            int root = v.pack(e.getValue(), colors, packed, 0, 0, 0, e.getValue().resolution);
-            v.roots[e.getKey()] = root >= 0 ? root + 1 : root;
+        for (var e : details.entrySet()) {
+            int root = pack(e.getValue(), colors, packed, 0, 0, 0, e.getValue().resolution);
+            roots[e.getKey()] = root >= 0 ? root + 1 : root;
         }
         // Buffer textures require storage even when there are no refined cells.
-        v.fine =
+        fine =
                 packed.isEmpty()
                         ? new int[] {0}
                         : packed.stream().mapToInt(Integer::intValue).toArray();
-        v.transport = new TransportField(w,h,l,v.material,v.rgba,separateSky);
-        v.material = v.cell = v.geometry = v.queue = null;
-        v.sky = v.red = v.green = v.blue = null;
-        v.queued = null;
-        v.uniformRoots=v.details.isEmpty();
-        v.details.clear();v.coarseDetails=null;
-        return v;
+    }
+
+    private int channel(float base, float skyWeight, float skyLight, short local) {
+        float value = (separateSky ? 0 : base) + skyWeight * skyLight + local / (float) FULL * 1.8f;
+        return Math.min(255, Math.round(value * 127));
+    }
+
+    private void releaseBakeStorage() {
+        material = cell = geometry = queue = null;
+        sky = red = green = blue = null;
+        queued = null;
+        uniformRoots = details.isEmpty();
+        details.clear();
+        coarseDetails = null;
     }
 
     private static int incoming(Sampler source, int x, int y, int z, int ax, int az, int step) {
