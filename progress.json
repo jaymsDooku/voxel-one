@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T04:42:01+00:00",
+  "updatedAt": "2026-12-15T04:46:52+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6429,11 +6429,21 @@
           "kind": "link",
           "label": "Story 196",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/196"
+        },
+        {
+          "kind": "video",
+          "label": "phy011 diagnostics.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy011-diagnostics.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "phy011 diagnostics.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy011-diagnostics.png"
         }
       ],
       "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #287 merged.",
-      "updatedAt": "2026-12-15T04:38:56+00:00"
+      "note": "481 tests passed. Native diagnostics overlay and 38 F10 frames verified. Headless overload reported 115 deferred ticks.",
+      "updatedAt": "2026-12-15T04:46:52+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
