@@ -14,6 +14,36 @@ public final class SpatialGrid<T> {
         int x, y, z;
         Bucket<T> next;
         final ArrayList<T> items = new ArrayList<>(4);
+        // A set bit means that entry also occupies the preceding cell
+        // on this axis. Dense buckets fall back to ordinary set insertion.
+        long earlierX, earlierY, earlierZ;
+
+        void add(T item, Span span) {
+            int index = items.size();
+            if (index < Long.SIZE) {
+                long bit = 1L << index;
+                if (x > span.x0) earlierX |= bit;
+                if (y > span.y0) earlierY |= bit;
+                if (z > span.z0) earlierZ |= bit;
+            }
+            items.add(item);
+        }
+
+        void collect(int x0, int y0, int z0, LinkedHashSet<T> result) {
+            int size = items.size();
+            // The first shared cell is the componentwise maximum of the
+            // two lower corners. Preserve insertion order within that cell.
+            if (size > Long.SIZE || (x == x0 && y == y0 && z == z0)) {
+                for (int i = 0; i < size; i++) result.add(items.get(i));
+                return;
+            }
+            long seen = (x > x0 ? earlierX : 0) | (y > y0 ? earlierY : 0) | (z > z0 ? earlierZ : 0);
+            long remaining = (-1L >>> (Long.SIZE - size)) & ~seen;
+            while (remaining != 0) {
+                result.add(items.get(Long.numberOfTrailingZeros(remaining)));
+                remaining &= remaining - 1;
+            }
+        }
     }
     private static final int MAX_TRACKED = 4096;
     private static final class Membership<T> {
@@ -115,7 +145,7 @@ public final class SpatialGrid<T> {
         for (int x = span.x0; x <= span.x1; x++)
             for (int y = span.y0; y <= span.y1; y++)
                 for (int z = span.z0; z <= span.z1; z++)
-                    bucket(x, y, z, true).items.add(item);
+                    bucket(x, y, z, true).add(item, span);
     }
 
     private void visit(Aabb bounds, LinkedHashSet<T> result) {
@@ -124,9 +154,7 @@ public final class SpatialGrid<T> {
         checkSize(x0, y0, z0, x1, y1, z1);
         for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) {
             var b = bucket(x, y, z, false);
-            if (b != null) {
-                for (int i = 0; i < b.items.size(); i++) result.add(b.items.get(i));
-            }
+            if (b != null) b.collect(x0, y0, z0, result);
         }
     }
 
@@ -174,6 +202,7 @@ public final class SpatialGrid<T> {
         Arrays.fill(heads, null);
         for (var bucket : buckets) {
             bucket.next = null;
+            bucket.earlierX = bucket.earlierY = bucket.earlierZ = 0;
             var items = bucket.items;
             boolean oversized = items.size() > 256;
             items.clear();
