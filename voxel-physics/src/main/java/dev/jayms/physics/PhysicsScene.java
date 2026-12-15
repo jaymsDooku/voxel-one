@@ -37,6 +37,17 @@ public final class PhysicsScene implements AutoCloseable {
     public int detached;public float time;public boolean paused;public int scene=1;public boolean xpbd=true;
     private TruckRoute route;
     public StormRun storm;
+    private Crossing crossing;
+
+    public Crossing crossing() {
+        if (crossing==null) crossing = new Crossing(Crossing.Mode.OVERLOADED,false,true);
+        return crossing;
+    }
+
+    public void restartCrossing(Crossing.Mode mode, boolean manual) throws Exception {
+        if (crossing!=null) crossing.close();
+        crossing = new Crossing(mode,manual,true);
+    }
 
     public void restartStorm(boolean assisted) throws Exception {
         if (storm!=null) storm.close();
@@ -50,6 +61,7 @@ public final class PhysicsScene implements AutoCloseable {
 
     public PhysicsWorld activeWorld() {
         if (scene==3 && storm!=null) return storm.physics;
+        if (scene==6) return crossing().physics;
         return scene==5 ? route().physics : physics;
     }
 
@@ -127,6 +139,10 @@ public final class PhysicsScene implements AutoCloseable {
         }
         if ((scene==4 || scene==5) && front!=null && front.tick<RegionalWeather.TICKS)
             front=weather.frame(front.tick+1);
+        if (scene == 6) {
+            crossing().step(drive,brake,diagnostics);
+            return;
+        }
         if (scene == 5) {
             route().step(dt,drive,steer,brake,diagnostics,tick,front);
             return;
@@ -160,6 +176,9 @@ public final class PhysicsScene implements AutoCloseable {
     }
     @Override public void close() throws Exception {
         try { if (storm!=null) storm.close(); }
-        finally { voxels.close(); }
+        finally {
+            try { if (crossing!=null) crossing.close(); }
+            finally { voxels.close(); }
+        }
     }
 }

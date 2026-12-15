@@ -96,6 +96,21 @@ public final class WaterCoupler {
         return after-before;
     }
 
+    /** External outflow with the donor's velocity. Report the actual representable volume. */
+    double discharge(int cell, float volume) {
+        if (!(volume>=0 && Float.isFinite(volume)) || channel.cellSize!=1)
+            throw new IllegalArgumentException("Invalid channel outflow");
+        float before = channel.depth[cell];
+        if (channel.solid[cell] || before<=0) return 0;
+        float after = Math.max(0,before-volume);
+        channel.depth[cell] = after;
+        channel.momentumX[cell] *= after/before;
+        channel.momentumZ[cell] *= after/before;
+        double removed = (double)before-after;
+        inflow -= removed;
+        return removed;
+    }
+
     public double error() { return totals().volume()-initial-inflow; }
     public double tolerance() { return Math.max(1e-6,1e-5*(initial+inflow)); }
     public float capacity(int i) { return capacity[i]; }
