@@ -187,4 +187,29 @@ class WorldSkyVisibilityTest {
             assertEquals(1f, sky.sample(4.25f, 133, 4.25f));
         }
     }
+    @Test
+    void mergedPayloadMatchesDirectPackingWithInterleavedAndOverflowColumns() throws Exception {
+        try (var left = new World(42); var right = new World(42); var both = new World(42)) {
+            for (int i = 0; i <= WorldSkyVisibility.MAX_COLUMN_SEGMENTS; i++) {
+                var glass = new Protocol.Edit(-2, 200 + 2 * i, -3, Blocks.GLASS);
+                left.apply(glass);
+                both.apply(glass);
+            }
+            var stone = new Protocol.Edit(3, 140, 0, Blocks.STONE);
+            left.apply(stone);
+            both.apply(stone);
+            var glass = new Protocol.Edit(0, 130, 1, Blocks.GLASS);
+            right.apply(glass);
+            both.apply(glass);
+
+            var first = WorldSkyVisibility.build(left);
+            var second = WorldSkyVisibility.build(right);
+            assertEquals(-1, first.data[3], "First column uses the overflow height");
+            var empty = WorldSkyVisibility.merge(java.util.List.of());
+            var merged = WorldSkyVisibility.merge(java.util.List.of(second, empty, first));
+            var direct = WorldSkyVisibility.build(both);
+            assertEquals(direct.columns, merged.columns);
+            assertArrayEquals(direct.data, merged.data);
+        }
+    }
 }

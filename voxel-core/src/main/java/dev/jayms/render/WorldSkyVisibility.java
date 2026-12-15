@@ -9,6 +9,8 @@ import dev.jayms.net.model.*;
  * Exact leaf footprints block roofs without allocating a planet-wide light grid. */
 public final class WorldSkyVisibility {
     public static final int MAX_COLUMN_SEGMENTS=128,MAX_INTS=8_000_000;
+    private static final int HEADER_INTS = 4;
+    private static final int SEGMENT_INTS = 7;
     private static void cancelled(){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();}
     private record Column(int x,int z) implements Comparable<Column>{
         public int compareTo(Column b){int c=Integer.compare(x,b.x);return c==0?Integer.compare(z,b.z):c;}
@@ -23,15 +25,15 @@ public final class WorldSkyVisibility {
     public final int indexOrigin,indexSpan,indexOffset;
     private WorldSkyVisibility(int[] payload,int columns){
         cancelled();this.columns=columns;
-        long span=columns==0?0:(long)payload[(columns-1)*4]-payload[0]+1;
+        long span=columns==0?0:(long)payload[(columns-1) * HEADER_INTS]-payload[0]+1;
         if(span<=0||span>512||payload.length+span*3>MAX_INTS){data=payload;indexOrigin=indexSpan=indexOffset=0;return;}
         indexOrigin=payload[0];indexSpan=(int)span;indexOffset=payload.length;
         data=Arrays.copyOf(payload,payload.length+indexSpan*3);
         int cursor=0;
         while(cursor<columns){cancelled();
-            int first=cursor,x=payload[cursor*4],z=payload[cursor*4+1];
-            while(cursor<columns&&payload[cursor*4]==x){cancelled();cursor++;}
-            int count=cursor-first,lastZ=payload[(cursor-1)*4+1],p=indexOffset+(x-indexOrigin)*3;
+            int first=cursor,x=payload[cursor * HEADER_INTS],z=payload[cursor * HEADER_INTS+1];
+            while(cursor<columns&&payload[cursor * HEADER_INTS]==x){cancelled();cursor++;}
+            int count=cursor-first,lastZ=payload[(cursor-1) * HEADER_INTS+1],p=indexOffset+(x-indexOrigin)*3;
             data[p]=z;data[p+1]=(long)lastZ-z+1==count?count:-1;data[p+2]=first;
         }
     }
@@ -49,8 +51,8 @@ public final class WorldSkyVisibility {
             // Negative lengths describe sparse rows. Search their sorted headers below.
         }
         long mask = 0;
-        for (int i = lowerBound(x, minZ); i < columns && data[i * 4] == x; i++) {
-            long bit = (long) data[i * 4 + 1] - minZ;
+        for (int i = lowerBound(x, minZ); i < columns && data[i * HEADER_INTS] == x; i++) {
+            long bit = (long) data[i * HEADER_INTS + 1] - minZ;
             if (bit >= count) break;
             mask |= 1L << bit;
         }
@@ -72,7 +74,7 @@ public final class WorldSkyVisibility {
         int high = columns;
         while (low < high) {
             int middle = (low + high) >>> 1;
-            int header = middle * 4;
+            int header = middle * HEADER_INTS;
             if (data[header] < x || (data[header] == x && data[header + 1] < z)) low = middle + 1;
             else high = middle;
         }
@@ -122,40 +124,131 @@ public final class WorldSkyVisibility {
         }
         return pack(paths);
     }
-    private static WorldSkyVisibility pack(TreeMap<Column,List<Segment>> paths) {
+    private static WorldSkyVisibility pack(TreeMap<Column, List<Segment>> paths) {
         cancelled();
-        paths.replaceAll((column,segments)->compact(segments));
-        int count=paths.size(),length=count*4;
-        for(var segments:paths.values()){cancelled();length=Math.addExact(length,segments.size()<=MAX_COLUMN_SEGMENTS?segments.size()*7:0);}
-        if(length>MAX_INTS)throw new IllegalStateException("Loaded sky visibility exceeds bounded buffer capacity");
-        int[] packed=new int[Math.max(1,length)];int header=0,offset=count*4;
-        for(var entry:paths.entrySet()){cancelled();
-            var segments=entry.getValue();segments.sort((a,b)->{cancelled();return Float.compare(b.y1,a.y1);});
-            packed[header++]=entry.getKey().x;packed[header++]=entry.getKey().z;packed[header++]=offset;
-            if(segments.size()>MAX_COLUMN_SEGMENTS){packed[header-1]=Float.floatToRawIntBits(segments.get(0).y1);packed[header++]=-1;continue;} // Conservative overflow, never an open roof.
-            packed[header++]=segments.size();
-            for(var a:segments){cancelled();for(float value:new float[]{a.x0,a.y0,a.z0,a.x1,a.y1,a.z1,a.transmission})packed[offset++]=Float.floatToRawIntBits(value);}
+        paths.replaceAll((column, segments) -> compact(segments));
+        int length = Math.multiplyExact(paths.size(), HEADER_INTS);
+        for (var segments : paths.values()) {
+            cancelled();
+            if (segments.size() <= MAX_COLUMN_SEGMENTS) {
+                length = Math.addExact(length, segments.size() * SEGMENT_INTS);
+            }
         }
-        return new WorldSkyVisibility(packed,count);
+        var payload = new Payload(paths.size(), length);
+        for (var entry : paths.entrySet()) {
+            cancelled();
+            payload.append(entry.getKey(), entry.getValue());
+        }
+        return payload.finish();
     }
+
     /** Merge immutable, disjoint 16x16 column tiles without rebuilding their geometry. */
     public static WorldSkyVisibility merge(List<WorldSkyVisibility> parts) {
         cancelled();
-        int count=0,length=0;for(var p:parts){cancelled();count=Math.addExact(count,p.columns);if(p.columns!=0)length=Math.addExact(length,p.payloadLength());}
-        if(length>MAX_INTS)throw new IllegalStateException("Loaded sky visibility exceeds bounded buffer capacity");
-        int[] data=new int[Math.max(1,length)];
-        final class Cursor { final WorldSkyVisibility p;int i;Cursor(WorldSkyVisibility p){this.p=p;} }
-        var queue=new PriorityQueue<Cursor>(Comparator.<Cursor>comparingInt(c->c.p.data[c.i]).thenComparingInt(c->c.p.data[c.i+1]));
-        for(var p:parts){cancelled();if(p.columns!=0)queue.add(new Cursor(p));}int header=0,offset=count*4;
-        while(!queue.isEmpty()) {
+        int columns = 0;
+        int length = 0;
+        var queue =
+                new PriorityQueue<Cursor>(
+                        Comparator.comparingInt(Cursor::x).thenComparingInt(Cursor::z));
+        for (var part : parts) {
             cancelled();
-            var c=queue.remove();int n=c.p.data[c.i+3];data[header++]=c.p.data[c.i];data[header++]=c.p.data[c.i+1];
-            data[header++]=n<0?c.p.data[c.i+2]:offset;data[header++]=n;
-            if(n>=0){System.arraycopy(c.p.data,c.p.data[c.i+2],data,offset,n*7);offset+=n*7;}
-            c.i+=4;if(c.i<c.p.columns*4)queue.add(c);
+            if (part.columns == 0) continue;
+            columns = Math.addExact(columns, part.columns);
+            // Each tile's directory is rebuilt once for the combined payload.
+            length = Math.addExact(length, part.payloadLength());
+            queue.add(new Cursor(part));
         }
-        return new WorldSkyVisibility(data,count);
+        var payload = new Payload(columns, length);
+        while (!queue.isEmpty()) {
+            cancelled();
+            var cursor = queue.remove();
+            payload.copyColumn(cursor.part.data, cursor.header);
+            cursor.header += HEADER_INTS;
+            if (cursor.header < cursor.part.columns * HEADER_INTS) queue.add(cursor);
+        }
+        return payload.finish();
     }
+
+    private static final class Cursor {
+        final WorldSkyVisibility part;
+        int header;
+
+        Cursor(WorldSkyVisibility part) {
+            this.part = part;
+        }
+
+        int x() {
+            return part.data[header];
+        }
+
+        int z() {
+            return part.data[header + 1];
+        }
+    }
+
+    /** Headers grow from the start. Variable-length segment data starts after all headers. */
+    private static final class Payload {
+        private final int[] data;
+        private final int columns;
+        private int header;
+        private int offset;
+
+        Payload(int columns, int length) {
+            if (length > MAX_INTS)
+                throw new IllegalStateException(
+                        "Loaded sky visibility exceeds bounded buffer capacity");
+            this.columns = columns;
+            data = new int[Math.max(1, length)];
+            offset = columns * HEADER_INTS;
+        }
+
+        private void writeHeader(int x, int z, int startOrHeight, int count) {
+            data[header++] = x;
+            data[header++] = z;
+            data[header++] = startOrHeight;
+            data[header++] = count;
+        }
+
+        void append(Column column, List<Segment> segments) {
+            segments.sort(
+                    (a, b) -> {
+                        cancelled();
+                        return Float.compare(b.y1, a.y1);
+                    });
+            if (segments.size() > MAX_COLUMN_SEGMENTS) {
+                // Overflow is conservatively opaque below the highest surface.
+                writeHeader(column.x, column.z, Float.floatToRawIntBits(segments.get(0).y1), -1);
+                return;
+            }
+            writeHeader(column.x, column.z, offset, segments.size());
+            for (var segment : segments) {
+                cancelled();
+                data[offset++] = Float.floatToRawIntBits(segment.x0);
+                data[offset++] = Float.floatToRawIntBits(segment.y0);
+                data[offset++] = Float.floatToRawIntBits(segment.z0);
+                data[offset++] = Float.floatToRawIntBits(segment.x1);
+                data[offset++] = Float.floatToRawIntBits(segment.y1);
+                data[offset++] = Float.floatToRawIntBits(segment.z1);
+                data[offset++] = Float.floatToRawIntBits(segment.transmission);
+            }
+        }
+
+        void copyColumn(int[] source, int start) {
+            int count = source[start + 3];
+            int startOrHeight = source[start + 2];
+            writeHeader(
+                    source[start], source[start + 1], count < 0 ? startOrHeight : offset, count);
+            if (count <= 0) return;
+            int length = count * SEGMENT_INTS;
+            System.arraycopy(source, startOrHeight, data, offset, length);
+            offset += length;
+        }
+
+        WorldSkyVisibility finish() {
+            return new WorldSkyVisibility(data, columns);
+        }
+    }
+
     /** Same model footprint contract for streamed chunks and persisted edits. */
     private static void expand(Map<Column,List<Segment>> paths,ModelLibrary models,int type,float x,float y,float z,float size){
         if(Blocks.isModel(type)){
@@ -250,7 +343,7 @@ public final class WorldSkyVisibility {
         int cz = (int) Math.floor(z);
         int column = lowerBound(cx, cz);
         if (column == columns) return unknown;
-        int header = column * 4;
+        int header = column * HEADER_INTS;
         if (data[header] != cx || data[header + 1] != cz) return unknown;
 
         int count = data[header + 3];
@@ -258,7 +351,7 @@ public final class WorldSkyVisibility {
         // A negative count stores the opaque ceiling height directly in the header.
         if (count < 0) return y >= Float.intBitsToFloat(offset) ? 1 : 0;
         float transmission = 1;
-        for (int i = 0; i < count; i++, offset += 7) {
+        for (int i = 0; i < count; i++, offset += SEGMENT_INTS) {
             if (y >= Float.intBitsToFloat(data[offset + 4])) break;
             if (x >= Float.intBitsToFloat(data[offset])
                     && x < Float.intBitsToFloat(data[offset + 3])
