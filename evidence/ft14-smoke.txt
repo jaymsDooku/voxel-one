@@ -1,0 +1,10 @@
+run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.039 s -- in dev.jayms.render.FrameBudgetTest
+run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.074 s -- in dev.jayms.RenderingAlgorithmsTest
+run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.030 s -- in dev.jayms.render.TransportMipTest
+run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in dev.jayms.OpaqueDetailTest
+run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in dev.jayms.render.SimplePostTest
+run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in dev.jayms.render.GpuTimestampRingTest
+run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.698 s -- in dev.jayms.net.BrickSessionTest
+run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.934 s -- in dev.jayms.DenseDistrictTest
+PASS same-frame lighting HDR and depth 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+PASS same-frame lighting HDR and depth 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
