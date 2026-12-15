@@ -62,6 +62,13 @@ public final class PhysicsLab {
                     }
                     if (scene.scene == 5 && key != GLFW_KEY_SPACE && key != GLFW_KEY_F3
                             && key != GLFW_KEY_O && key != GLFW_KEY_F10) return;
+                    if (scene.scene==3 && (key==GLFW_KEY_S || key==GLFW_KEY_A)) {
+                        scene.restartStorm(key==GLFW_KEY_A);
+                        resetClock();
+                        return;
+                    }
+                    if (scene.scene==3 && scene.storm!=null && key!=GLFW_KEY_R && key!=GLFW_KEY_SPACE
+                            && key!=GLFW_KEY_F3 && key!=GLFW_KEY_O && key!=GLFW_KEY_F10) return;
                     if (scene.scene==3 && !scene.paused) {
                         if (key==GLFW_KEY_V) scene.water.open=!scene.water.open;
                         if (key==GLFW_KEY_H) scene.toggleChannel();

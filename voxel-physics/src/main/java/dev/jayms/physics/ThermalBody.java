@@ -11,7 +11,7 @@ public final class ThermalBody {
     private double kg, joules;
 
     private ThermalBody(double kg, double cp, double kelvin, boolean water) {
-        if (!(kg>0 && cp>0 && kelvin>=0) || !Double.isFinite(kg*cp*(kelvin+1)))
+        if (!((kg>0 || water && kg==0) && cp>0 && kelvin>=0) || !Double.isFinite(kg*cp*(kelvin+1)))
             throw new IllegalArgumentException("Invalid thermal body");
         this.kg=kg;
         this.water=water;

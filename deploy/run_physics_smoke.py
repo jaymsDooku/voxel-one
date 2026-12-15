@@ -31,7 +31,7 @@ clips=sorted((root/'target/physics-home/.voxel-one/recordings').glob('*.mp4'))
 if not clips:raise SystemExit('F10 clip missing')
 clip=clips[-1]
 if clip.stat().st_size>6_000_000:raise SystemExit('F10 clip exceeds 6 MB')
-shutil.copyfile(clip,root/'dashboard/evidence/physics-thermal.mp4')
+shutil.copyfile(clip,root/'dashboard/evidence/physics-storm.mp4')
 print('PASS: collapse, safe repeated cut/reset, joints, fluid/fire, cloth/SPH/GPU and sprung vehicle; fresh media saved')
 
 with (root/'target/physics-runtime/walker-private-runtime.txt').open('w') as runtime:
@@ -45,4 +45,4 @@ for file in (root/'target/physics-runtime').glob('physics-walker-*.png'):shutil.
 shutil.copyfile(root/'target/physics-runtime/walker-results.json',root/'dashboard/evidence/physics-walker-playtest.json')
 print('PASS: production sandbox walker partial stair, wall edge and jump/landing regression')
 
-subprocess.run(['java','-Djava.io.tmpdir='+str(root/'target/tmp'),'-cp',cp,'VerifyPhysicsMedia',str(root/'dashboard/evidence/physics-thermal.mp4'),str(root/'dashboard/evidence/physics-media-check.json')],check=True)
+subprocess.run(['java','-Djava.io.tmpdir='+str(root/'target/tmp'),'-cp',cp,'VerifyPhysicsMedia',str(root/'dashboard/evidence/physics-storm.mp4'),str(root/'dashboard/evidence/physics-media-check.json')],check=True)

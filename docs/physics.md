@@ -2,7 +2,7 @@
 
 Launch the native playground with `java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-lab` after `mvn package`. The lab uses synthetic scenes. It does not open a network connection, load an account, or edit a city or sandbox save. Escape closes it. F10 records the framebuffer through the game's recorder.
 
-Use 1–5 to switch scenes. In scene 3, V opens or closes the gate, H changes the channel elevation and N freezes or thaws a sealed water sample. Scene 5 has its own driving controls described below. In scenes 1–4, D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles wind. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
+Use 1–5 to switch scenes. In scene 3, V opens or closes the gate, H changes the channel elevation and N freezes or thaws a sealed water sample. S starts a storm, A repeats it with drainage and R returns to the water lab. Scene 5 has its own driving controls described below. In scenes 1–4, D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles wind. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
 
 The engine package `dev.jayms.physics` exposes the following systems. Units are blocks/metres, seconds, kilograms and newtons. Simulations use bounded steps; the playground advances at 120 Hz.
 
@@ -340,7 +340,7 @@ Run `mvn -pl voxel-physics -am -Dtest=TruckControllerTest,WheelContactTest,Truck
 | Empty | 2.278 | 0.536 | 0.050 | 0.841 |
 | Loaded | 1.670 | 0.551 | 0.124 | 1.312 |
 
-Other fixtures verify mixed road materials, the combined grip bound, airborne torque without traction, recontact, pause and restart. A headless steering test drove the loaded truck through the bend to x=95.86 m, z=−49.01 m. The native smoke test uses keyboard input to drive both loads, steer, brake on ice and restart. It captures `physics-vehicle.png`. The current F10 clip covers the water gate in scene 3.
+Other fixtures verify mixed road materials, the combined grip bound, airborne torque without traction, recontact, pause and restart. A headless steering test drove the loaded truck through the bend to x=95.86 m, z=−49.01 m. The native smoke test uses keyboard input to drive both loads, steer, brake on ice and restart. It captures `physics-vehicle.png`. The current F10 clip covers the storm in scene 3.
 
 On OpenJDK 21.0.13, median headless time per route tick was **1.091 ms empty** and **1.118 ms loaded**. The opt-in benchmark alternates both configurations, using three warmup runs and seven measured runs per load. Each run starts on a fresh route and applies full throttle for 360 ticks. This measures the complete controller and world step, excluding setup, drawing and recording. The trucks cover different distances at full throttle. Timings are observations on one host.
 
@@ -388,7 +388,7 @@ This coupling supports one upright rectangular float, unit cells, an east/west i
 
 ### Evidence and cost
 
-Run `mvn -pl voxel-physics -am -Dtest=WaterCouplerTest,PhysicsFixturesTest,WaterBenchmark -Dsurefire.failIfNoSpecifiedTests=false test`. The native smoke harness also toggles **V**, **H**, **V**, checks the sign of flow and closed-gate conservation, and records the combined water and timber experiment in `physics-thermal.mp4`.
+Run `mvn -pl voxel-physics -am -Dtest=WaterCouplerTest,PhysicsFixturesTest,WaterBenchmark -Dsurefire.failIfNoSpecifiedTests=false test`. The native smoke harness also toggles **V**, **H**, **V**, checks the sign of flow and closed-gate conservation, and captures both water and timber states.
 
 The 2,400-tick moving-hull test checks total volume on every tick against **max(0.000001 m³, 0.00001 × initial volume)**. The 208 m³ fixture allows 0.00208 m³. Maximum absolute error was **0.000159841 m³**. After 120 closed ticks the test opens for 480 ticks, closes for 120, lowers the channel and drains for 600. Basin water changed from **121.600 to 129.807 to 94.147 m³**. Repeated opening and closing followed. No water crossed the sealed partition. Additional tests cover the −1/0 and 15/16 chunk edges, either missing side, solid faces, dry and full cells, shared donors, sill elevation, withdrawal momentum, trapped water recovery, first contact with the water surface, buoyancy torque and moving a hull across an outlet to seal and reopen it in both flow directions. The existing intentional breach still triggers its containment assertion.
 
@@ -400,7 +400,7 @@ Launch `--physics-lab` and select **3**. Two timber samples start equally hot. T
 
 1. Press **N** to start chilling the 1 kg sealed sample in front of the basin. The white fraction shows how much has frozen. Temperature pauses at 0 °C during freezing.
 2. Press **V** to admit water from the raised channel. Compare the flames and smoke. Once the exposed sample falls below ignition temperature, it stops burning while the dry control continues.
-3. Press **N** again to thaw the sample. **H** lowers the channel to drain the basin and **V** closes the gate. Use **R** to reset. The native smoke check records this sequence with F10.
+3. Press **N** again to thaw the sample. **H** lowers the channel to drain the basin and **V** closes the gate. Use **R** to reset. The native smoke check captures this sequence before starting the storm.
 
 ### Model and accounting
 
@@ -429,3 +429,44 @@ Run `mvn -pl voxel-physics -am -Dtest=ThermalTest,ThermalBenchmark,WaterCouplerT
 The exposed timber transferred 4.1392 MJ to water. Heater input was 1.5972 MJ and combustion released 10.5000 MJ. The chiller removed 0.8772 MJ and ventilation removed 6.6616 MJ, leaving a 4.5584 MJ storage increase. Peak ledger error was 1.31 × 10⁻⁸ J against a 0.001 J test limit. Other tests cover conduction equilibrium, liquid enthalpy transfer, oxygen starvation, sealed and open convection, burnout and eight repeated partial and full phase cycles.
 
 On OpenJDK 21.0.13 the same hydraulic run took a median **27.74 µs/tick** with water alone and **28.41 µs/tick** with thermal simulation, about 2.4% more. Directly timing the thermal call gave **0.263 µs/tick** including timer overhead. The benchmark alternates nine warmup and fifteen measured runs per configuration, 1,440 ticks each, excluding setup, rigid-body stepping, HUD and drawing. The total difference is sensitive to timing noise. A shorter preliminary run even reversed the ordering.
+
+## Storm, drainage and fire spread (PHY-017)
+
+In **3**, press **S** to start an eight-second rain pulse. Water travels from the catchment on the right through the channel and into the building. Watch the pillar at the near end of the doorway. Its footing narrows as water washes away soil. The red pillar has detached. The dry control to the left shows how quickly heat can ignite a second piece of timber. Compare it with the lower timber inside the building.
+
+Press **A** to replay the same rain with a pump and pipe. The outfall on the right carries water and sediment away. The building stays dry and its footing holds. The timber inside now catches fire too, since water no longer cools it. **S** and **A** always start fresh runs. **Space** pauses and **R** returns to the original gate and heat experiment. The native smoke test captures `physics-storm.png`, `physics-drain.png` and an F10 clip of the unprotected storm in `physics-storm.mp4`.
+
+### Where the water and soil go
+
+- Rain supplies 22 m³/s for 8 seconds. The catchment absorbs up to 2.5 m³/s until 12 m³ is stored in soil. A pump can draw 20 m³/s from the remaining surface water into a 4 m³ pipe. The outfall first drains up to 18 m³/s of water already in the pipe. A full pipe restricts the next pump stroke. With no power or no pipe capacity, no pumping occurs.
+- Ponding above 1 m³ feeds up to 22 m³/s into six shallow cells at the channel's far end. The channel starts with 24 m³, 0.5 m below the sill. The opening across x=15/16 links it to a dry 8 × 6 m floor. A no-rain control with an open door and a rainy control with a closed door both stay dry.
+- Water balance includes the soil, pond, pipe, outfall, channel, building and any trapped water. The model accounts for accepted inflow and paired gate transfers in double precision. In this connected, unobstructed fixture, each reservoir carries a small float storage discrepancy into a wet cell with room on both sides. Correction stops above four float spacings of that reservoir's expected volume. The largest pre-correction discrepancy was 0.00000255 m³. The test checks actual stored volume on every tick against the PHY-015 tolerance.
+- Runoff detaches 0.15 kg of sediment per m³ of excess rain from a 40 kg supply. Incoming doorway flow scours another 0.8 kg/m³ from a 50 kg bank. Transfers carry proportional suspended loads. Surface, channel and indoor sediment settles at 8% per second. Sediment left on a dry pond bed deposits there. The outfall exports its share. Once 12 kg of bank soil has gone, `Destruction.setFoundation` withdraws support at (15, 2, 9). A connectivity scan detaches three masonry cells as one dynamic body. The protected pillar at (15, 2, 2) remains anchored.
+- Rain enters at 10 °C. Soil, pond, pipe and outfall stay at rain temperature. The channel and building exchange water, sensible heat and sediment through the same gate ledger. Each timber pair has a 6 kg source initially at 610 K and a 0.6 kg neighbour at 293.15 K. They conduct at 300 W/K. Only the indoor neighbour touches water, with conductance increasing to 1,500 W/K at 10 cm local depth. All four samples use the PHY-016 reaction, oxygen and vent balances. The heat residual includes rain input, discharged heat, combustion and vent losses. Mechanical pump work and gravitational energy are outside the thermal balance.
+
+### Reproduce and compare
+
+Run `mvn -pl voxel-physics -am -Dtest=StormTest,StormBenchmark,WaterCouplerTest,ThermalTest -Dsurefire.failIfNoSpecifiedTests=false test`. Each main test applies 176 m³ of rain and measures 3,600 ticks at 120 Hz. Peak depth is the largest **mean indoor depth over 30 seconds**. It can keep changing after rain stops.
+
+| Measurement | No drainage | Pump and pipe |
+| --- | ---: | ---: |
+| Peak indoor depth | 1.44389 m | 0 m |
+| Soil / pond / pipe at 30 s | 12 / 1 / 0 m³ | 12 / 0 / 0 m³ |
+| Channel / indoor water | 117.6933 / 69.3067 m³ | 39.15 / 0 m³ |
+| Discharged water | 0 m³ | 148.85 m³ |
+| Sediment still in ground and bank | 15.4 kg | 65.4 kg |
+| Suspended / deposited / exported | 11.6739 / 62.9261 / 0 kg | 0.3338 / 1.9916 / 22.2746 kg |
+| Near footing | Failed at 5.492 s | Held |
+| Indoor neighbour ignition / fuel burned | No ignition / 0 kg | 7.025 s / 0.528 kg |
+
+The dry neighbour ignited at 7.025 s in both runs. Across the two runs the largest absolute errors were 1.45 × 10⁻⁷ m³ water, 3.44 × 10⁻¹² kg sediment and 0.000084 J heat. Other tests cover pipe blockage, power loss, pause, replay from a clean scene and actual movement of detached masonry.
+
+On OpenJDK 21.0.13 the opt-in benchmark cycled through the same building, thermal pairs and channel with no rain, unprotected rain and pumped rain. Three warmup runs preceded five timed runs per mode. Each run sampled 1,440 ticks from a fresh scene, including the first 12 seconds of hydraulic, thermal, structural and rigid-body work. Setup, HUD and drawing were excluded.
+
+| Per-tick latency, 7,200 observations per mode | Median | 95th percentile |
+| --- | ---: | ---: |
+| No rain | 56.4 µs | 95.0 µs |
+| No drainage | 55.8 µs | 478.6 µs |
+| Pump and pipe | 55.8 µs | 77.6 µs |
+
+The unprotected case includes moving debris and contact solving. These timings describe one host. This accelerated lab uses a lumped catchment, a single pipe and a fixed opening. It has no pressure network, infiltration recovery, sediment feedback into channel geometry, spatially resolved gas transport or city persistence. The cutaway and timber sizes illustrate the model. The fluid grid excludes the exterior pillars, and detached masonry does not obstruct the opening.
