@@ -46,7 +46,7 @@ final class ContactImpulse {
                     b.rotation.transformInverse(new Vector3f(position).sub(b.position)));
         }
 
-        void solve(RigidBody a, RigidBody b, Vector3f normal, boolean warm) {
+        void solve(RigidBody a, RigidBody b, Vector3f normal, boolean warm, float friction) {
             var point = a.anchor(localA).lerp(b.anchor(localB), .5f);
             var ra = new Vector3f(point).sub(a.position);
             var rb = new Vector3f(point).sub(b.position);
@@ -70,7 +70,7 @@ final class ContactImpulse {
                 slip.div(speed);
                 tangent.fma(-speed / (response(a, ra, slip) + response(b, rb, slip)), slip);
             }
-            float limit = load * (float) Math.sqrt(a.friction * b.friction);
+            float limit = load * friction;
             if (tangent.lengthSquared() > limit * limit) tangent.normalize(limit);
             delta.set(tangent).sub(previous);
             apply(a, ra, delta);
@@ -79,12 +79,18 @@ final class ContactImpulse {
     }
 
     static void resolve(RigidBody a, RigidBody b, Vector3f normal) {
-        for (var point : ContactPatch.points(a, b, normal)) {
+        resolve(a, b, normal, ContactPatch.points(a, b, normal), (float) Math.sqrt(a.friction * b.friction),
+                Math.max(a.restitution, b.restitution));
+    }
+
+    static void resolve(RigidBody a, RigidBody b, Vector3f normal, java.util.List<Vector3f> points,
+                        float coefficient, float bounce) {
+        for (var point : points) {
             var ra = new Vector3f(point).sub(a.position);
             var rb = new Vector3f(point).sub(b.position);
             float vn = velocity(a, ra).sub(velocity(b, rb)).dot(normal);
             if (vn >= -1e-7f) continue;
-            float restitution = vn > -.5f ? 0 : Math.max(a.restitution, b.restitution);
+            float restitution = vn > -.5f ? 0 : bounce;
             float massInv = response(a, ra, normal) + response(b, rb, normal);
             float magnitude = -(1 + restitution) * vn / massInv;
             var impulse = new Vector3f(normal).mul(magnitude);
@@ -96,7 +102,7 @@ final class ContactImpulse {
             float speed = slip.length();
             if (speed < 1e-6f) continue;
             var tangent = slip.div(speed);
-            float friction = magnitude * (float) Math.sqrt(a.friction * b.friction);
+            float friction = magnitude * coefficient;
             float stop = speed / (response(a, ra, tangent) + response(b, rb, tangent));
             impulse.set(tangent).mul(-Math.min(stop, friction));
             apply(a, ra, impulse);

@@ -94,10 +94,16 @@ final class WorldState {
             out.writeBoolean(pose.kinematic());
         }
         out.writeInt(cache.patches.size());
-        for (var pair : sorted(cache.patches.keySet(), ids)) {
-            out.writeInt(pair.a());
-            out.writeInt(pair.b());
-            var patch = cache.patches.get(new PhysicsWorld.Overlap(world.bodies.get(pair.a()), world.bodies.get(pair.b())));
+        var pairs = new ArrayList<>(cache.patches.keySet());
+        pairs.sort(Comparator.comparingInt((ContactCache.Pair p) -> ids.get(p.a()))
+                .thenComparingInt(p -> ids.get(p.b())).thenComparingInt(ContactCache.Pair::i)
+                .thenComparingInt(ContactCache.Pair::j));
+        for (var pair : pairs) {
+            out.writeInt(ids.get(pair.a()));
+            out.writeInt(pair.i());
+            out.writeInt(ids.get(pair.b()));
+            out.writeInt(pair.j());
+            var patch = cache.patches.get(pair);
             writeVector(out, patch.normal());
             out.writeInt(patch.points().size());
             for (var point : patch.points()) {
@@ -118,7 +124,8 @@ final class WorldState {
             cache.poses.put(body, new ContactCache.Pose(position, rotation, readVector(in), in.readBoolean()));
         }
         for (int i = in.readInt(); i > 0; i--) {
-            var pair = new PhysicsWorld.Overlap(world.bodies.get(in.readInt()), world.bodies.get(in.readInt()));
+            var pair = new ContactCache.Pair(world.bodies.get(in.readInt()), in.readInt(),
+                    world.bodies.get(in.readInt()), in.readInt());
             var normal = readVector(in);
             var points = new ArrayList<ContactImpulse.Point>();
             for (int j = in.readInt(); j > 0; j--) {
@@ -143,6 +150,18 @@ final class WorldState {
 
     private static void writeBody(DataOutput out, RigidBody b) throws IOException {
         out.writeFloat(b.inverseMass);
+        out.writeInt(b.children.size());
+        for (var child : b.children) {
+            out.writeFloat(child.x());
+            out.writeFloat(child.y());
+            out.writeFloat(child.z());
+            out.writeFloat(child.halfSide());
+            out.writeFloat(child.massKg());
+            out.writeInt(child.material());
+            out.writeFloat(child.friction());
+            out.writeFloat(child.restitution());
+        }
+        writeVector(out, b.inverseProducts);
         writeVector(out, b.position);
         writeVector(out, b.halfSize);
         writeVector(out, b.velocity);
@@ -167,7 +186,14 @@ final class WorldState {
     }
 
     private static RigidBody readBody(DataInput in) throws IOException {
-        var b = new RigidBody(in.readFloat());
+        float inverseMass = in.readFloat();
+        var children = new ArrayList<VoxelCompound.Child>();
+        for (int i = in.readInt(); i > 0; i--) {
+            children.add(new VoxelCompound.Child(in.readFloat(), in.readFloat(), in.readFloat(),
+                    in.readFloat(), in.readFloat(), in.readInt(), in.readFloat(), in.readFloat()));
+        }
+        var b = new RigidBody(inverseMass, children);
+        b.inverseProducts.set(readVector(in));
         b.position.set(readVector(in));
         b.halfSize.set(readVector(in));
         b.velocity.set(readVector(in));
