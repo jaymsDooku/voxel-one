@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T16:37:49+00:00",
+  "updatedAt": "2026-12-15T16:40:57+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8149,6 +8149,26 @@
       "status": "in_progress",
       "note": "PR #367 in independent review after 47 targeted Linux tests passed. Verified repeated recovery across interrupted writes and bridge retries. Two overlapping saves covered 50,000 and 50,001 edits. Both platform builds underway.",
       "updatedAt": "2026-12-15T16:37:49+00:00"
+    },
+    {
+      "id": "dense-sky-time",
+      "title": "Dense sky and cloud frame times",
+      "description": "Compare clear and cloud-enabled sky costs from #359 at unchanged settings, geometry and lighting. Physical GPU qualification is separate.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Clear sky epic",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/368"
+        },
+        {
+          "kind": "link",
+          "label": "Cloud epic",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/370"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Compare clear and cloud-enabled sky costs from #359 at unchanged settings, geometry and lighting. Physical GPU qualification is separate.",
+      "updatedAt": "2026-12-15T16:40:57+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
