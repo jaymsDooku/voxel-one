@@ -1,0 +1,2 @@
+run,revision,frames,cold_ms,p50_ms,p95_ms,p99_ms,edit_p95_ms,edits,peak_detail_quads,median_gpu_smoothed_ms,median_shadows_last_ms,median_probes_last_ms,median_terrain_last_ms,median_water_last_ms,median_post_last_ms,median_atmosphere_smoothed_ms,median_table_smoothed_ms,median_atmosphere_last_ms,median_table_last_ms
+f6disabled,85d51e6db4cd3732b16de114e81f754dd9ceadbb,100,8357.37,258.014,347.807,393.058,892.909,3,24359,239.533,0.0,0.0,4.476,0.0,6.276,0.399,0.33,0.059,0.0
