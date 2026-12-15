@@ -1,0 +1,9 @@
+revision=f40f9b0a91e9b4c02ce46d3881d08551ffd59005 renderer=llvmpipe (LLVM 19.1.7, 256 bits) GL=4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 seed=748291 V3 960x540 LOW horizon=512 AA/shadow/vsync/autoExposure=off cosmetic32=false model=9 instances=15
+close n=48 p50/95/99_ms=173.741/199.032/255.948 model_bytes=35952 quads=214 scene_draws_mean=159.00
+oblique n=48 p50/95/99_ms=164.690/179.045/204.914 model_bytes=35952 quads=214 scene_draws_mean=148.94
+distant n=48 p50/95/99_ms=109.549/137.537/145.405 model_bytes=35952 quads=214 scene_draws_mean=166.81
+revision=f40f9b0a91e9b4c02ce46d3881d08551ffd59005 renderer=llvmpipe (LLVM 19.1.7, 256 bits) GL=4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 seed=748291 V3 960x540 LOW horizon=512 AA/shadow/vsync/autoExposure=off cosmetic32=true model=9 instances=15
+close n=48 p50/95/99_ms=176.164/199.728/202.045 model_bytes=65688 quads=391 scene_draws_mean=159.00
+oblique n=48 p50/95/99_ms=169.109/187.636/232.822 model_bytes=65688 quads=391 scene_draws_mean=148.42
+distant n=48 p50/95/99_ms=117.186/165.200/170.805 model_bytes=65688 quads=391 scene_draws_mean=165.00
+close pier mean adjacent luma difference off=0.230 on=1.592
