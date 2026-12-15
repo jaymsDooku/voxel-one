@@ -55,7 +55,7 @@ class CityMultiplayerTest {
                             new MultiplayerClient(
                                     "127.0.0.1",
                                     server.port(),
-                                    "alice",
+                                    "Alice",
                                     "correct-password-a".toCharArray(),
                                     false,
                                     tls.fingerprint());
@@ -67,6 +67,7 @@ class CityMultiplayerTest {
                                     "correct-password-b".toCharArray(),
                                     false,
                                     tls.fingerprint())) {
+                assertEquals("alice", a.username);
                 assertTrue(a.city.config().city());
                 assertEquals(18, a.city.citizens().size());
                 assertEquals(a.city.roads(), b.city.roads());

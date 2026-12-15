@@ -22,7 +22,7 @@ public enum SessionProfile {
     // Successful login already carries an ignored UTF greeting on all three profiles.
     // Match the entire reply so a name or unrelated banner cannot enable command 16.
     static String roadRepairWelcome(String username) {
-        return "Welcome " + username + " [road-repair-v1]";
+        return "Welcome " + AccountStore.normalize(username) + " [road-repair-v1]";
     }
 
     public static SessionProfile parse(String capacity) {
