@@ -18,8 +18,8 @@ import org.junit.jupiter.api.io.TempDir;
 @Timeout(30)
 class ServerMetricsTest {
     @TempDir Path temp;
-    private SecureTransport.ServerIdentity tls;
-    private MultiplayerServer server;
+    SecureTransport.ServerIdentity tls;
+    MultiplayerServer server;
     private FutureTask<Void> listener;
 
     void start(MultiplayerServer.Streams streams) throws Exception {
