@@ -51,7 +51,8 @@ public class World implements AutoCloseable, BlockRaycaster.View {
         long stamp=0;
         for(int x=Math.floorDiv(minX,16);x<=Math.floorDiv(maxX,16);x++)
             for(int z=Math.floorDiv(minZ,16);z<=Math.floorDiv(maxZ,16);z++) {
-                var p=new ChunkPos(x,0,z);stamp+=skyEditVersions.getOrDefault(p,0L);
+                // Keep column order significant when a removal cancels another column's increment.
+                var p=new ChunkPos(x,0,z);stamp=31*stamp+skyEditVersions.getOrDefault(p,0L);
 
             }
         return stamp;
@@ -291,6 +292,33 @@ public class World implements AutoCloseable, BlockRaycaster.View {
         var c = loadedChunks.get(p);
         if (c != null)applyCanonical(c,e);
         dirtyEditedBorders(p, e);
+    }
+
+    /** Forget the previous override set, including detached terrain replay and resident meshes. */
+    public void clearChunk(ChunkPos p) {
+        try {
+            unloadChunk(p);
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot discard chunk geometry", e);
+        }
+        var previous = editedCells.remove(p);
+        if (previous != null) voxels.clearCells(previous.keySet());
+        edits.remove(p);
+        var column = column(p);
+        var members = skyEditChunks.get(column);
+        if (members != null && members.remove(p)) {
+            if (members.isEmpty()) {
+                skyEditChunks.remove(column);
+                if (!columnMembers.containsKey(column)) skyPositions.remove(column);
+            }
+            if (editedCeilings.contains(column) && members.stream().flatMap(q -> edits.get(q).values().stream()).noneMatch(e -> e.y()>terrain.maxY()))
+                editedCeilings.remove(column);
+        }
+        editsVersion++;
+        if (members == null || members.isEmpty()) skyEditVersions.remove(column);
+        else skyEditVersions.put(column,editsVersion);
+        changedSky(column);
+        dirtyNeighbors(p);
     }
 
     /** Remove resident geometry while retaining authoritative edits for reload. */

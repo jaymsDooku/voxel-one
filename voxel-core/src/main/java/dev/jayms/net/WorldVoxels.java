@@ -214,6 +214,18 @@ public final class WorldVoxels {
 
     public void clear(){cells.clear();}
 
+    public void clearCells(Collection<String> keys) {
+        keys.forEach(cells::remove);
+    }
+
+    /** For lightweight consumers without a separate edited-cell index. */
+    public void clearChunk(dev.jayms.ChunkPos p) {
+        for (int x=0; x<16; x++)
+            for (int y=0; y<16; y++)
+                for (int z=0; z<16; z++)
+                    cells.remove((p.chunkX()*16+x)+","+(p.chunkY()*16+y)+","+(p.chunkZ()*16+z));
+    }
+
     public SparseVoxelOctree cell(int x, int y, int z) {
         var existing = cells.get(x + "," + y + "," + z);
         if (existing != null) return existing;
