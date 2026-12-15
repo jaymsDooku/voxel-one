@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:20:07+00:00",
+  "updatedAt": "2026-12-15T02:27:32+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5989,11 +5989,16 @@
           "kind": "link",
           "label": "Story 189",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/189"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/272"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #268 merged.",
-      "updatedAt": "2026-12-15T02:10:47+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #272 merged at d645b4d. 413 tests passed. Oriented contact and swept trigger cases verified in both body orders.",
+      "updatedAt": "2026-12-15T02:27:32+00:00"
     },
     {
       "id": "net-03",
