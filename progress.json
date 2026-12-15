@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T20:25:22+00:00",
+  "updatedAt": "2026-12-15T21:49:45+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8569,6 +8569,15 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #388 merged at 1171f19. All seven sustained and seven short checks passed. Grid p95 427.917, mixed full 143.216 and scheduled 138.599 microseconds. Distribution passed 1407 with one skipped.",
       "updatedAt": "2026-12-15T18:05:26+00:00"
+    },
+    {
+      "id": "dense-material-time",
+      "title": "Dense district material and lighting frame times",
+      "description": "Preparing FT-013 and FT-014. Measure whole-frame p95 on the three-billion-position route while preserving materials, lighting, geometry and edits.",
+      "evidence": [],
+      "status": "in_progress",
+      "note": "Preparing FT-013 and FT-014. Measure whole-frame p95 on the three-billion-position route while preserving materials, lighting, geometry and edits.",
+      "updatedAt": "2026-12-15T21:49:45+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
