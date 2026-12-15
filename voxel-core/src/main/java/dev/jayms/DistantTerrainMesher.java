@@ -77,6 +77,7 @@ public final class DistantTerrainMesher {
         float[][] heights = new float[18][18];
         int[][] materials = new int[18][18];
         var coverage = detailed ? new TerrainPalette.Coverage[16][16] : null;
+        int[] groundFaces = step >= 8 ? new int[256] : null;
         float error = 0;
         boolean wet = false, dry = false;
         int[][][] samples = new int[16][16][];
@@ -128,6 +129,7 @@ public final class DistantTerrainMesher {
                 }
                 if (h > Terrain.MIN_Y) {
                     int base = mesh.v;
+                    if (groundFaces != null) groundFaces[a*16+b] = base;
                     mesh.face(Face.TOP, a * step, h, b * step, step, 0, step, type);
                     if (evolved) {
                         for (int j = 0; j < 4; j++) {
@@ -180,6 +182,7 @@ public final class DistantTerrainMesher {
                     }
                 }
             }
+        if (!fine) forest(mesh, tile, heights, materials, groundFaces);
         int base = mesh.i;
         if (detailed) skirts(mesh,heights,materials,step,true);
         int border = mesh.i;
@@ -188,6 +191,99 @@ public final class DistantTerrainMesher {
         if (wet && dry) error = Math.max(error, step);
         return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i),error);
     }
+
+    // Globally aligned nested subsets. Even a 1024-block tile probes at most
+    // twelve lattice positions per axis, including partially overlapping cells.
+    static int treeStride(int size, int spacing) {
+        int stride = 1;
+        while (stride * spacing * 11 < size) stride *= 2;
+        return stride;
+    }
+
+    static boolean affected(Terrain terrain, DistantTerrainPlan.Tile tile, Protocol.Edit edit) {
+        int x = edit.x(), z = edit.z();
+        if (tile.step() == 1) return tile.touches(x,z);
+        if (x < tile.x()-3 || x >= tile.x()+tile.size()+3 || z < tile.z()-3 || z >= tile.z()+tile.size()+3)
+            return false;
+        int spacing = terrain.treeSpacing(), stride = treeStride(tile.size(), spacing);
+        for (int a = Math.floorDiv(x-3,spacing); a <= Math.floorDiv(x+3,spacing); a++)
+            for (int b = Math.floorDiv(z-3,spacing); b <= Math.floorDiv(z+3,spacing); b++) {
+                if (a % stride != 0 || b % stride != 0) continue;
+                var candidate = terrain.treeCandidate(a,b);
+                if (owns(tile,candidate.x(),candidate.z())
+                        && Math.abs(candidate.x()-x) + Math.abs(candidate.z()-z) <= 3) return true;
+            }
+        return false;
+    }
+
+    private static boolean owns(DistantTerrainPlan.Tile tile, int x, int z) {
+        return x >= tile.x() && x < tile.x()+tile.size() && z >= tile.z() && z < tile.z()+tile.size();
+    }
+
+    private boolean edited(Terrain.TreeSite site) {
+        if (columns.isEmpty()) return false;
+        for (int dx = -3; dx <= 3; dx++) {
+            int radius = 3 - Math.abs(dx);
+            for (int dz = -radius; dz <= radius; dz++) {
+                var changes = columns.get(new Column(site.x()+dx,site.z()+dz));
+                if (changes != null) for (var edit : changes)
+                    if (dx == 0 && dz == 0 && edit.y() == site.ground()
+                            || site.voxel(edit.x(),edit.y(),edit.z()) != Blocks.AIR) return true;
+            }
+        }
+        return false;
+    }
+
+    private void forest(Builder mesh, DistantTerrainPlan.Tile tile, float[][] heights,
+                        int[][] materials, int[] groundFaces) {
+        int step = tile.step(), spacing = terrain.treeSpacing(), stride = treeStride(tile.size(),spacing);
+        int firstX = Math.floorDiv(tile.x(),spacing*stride)*stride;
+        int firstZ = Math.floorDiv(tile.z(),spacing*stride)*stride;
+        int[] broad = step >= 8 ? new int[256] : null;
+        int[] needles = step >= 8 ? new int[256] : null;
+        for (int a = firstX; a*spacing < tile.x()+tile.size(); a += stride) {
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+            for (int b = firstZ; b*spacing < tile.z()+tile.size(); b += stride) {
+                var tree = terrain.treeSite(a,b);
+                if (tree == null || !owns(tile,tree.x(),tree.z())) continue;
+                int x = tree.x() - tile.x(), z = tree.z() - tile.z();
+                int u = x/step, v = z/step;
+                float h = heights[u+1][v+1];
+                if (h <= Terrain.MIN_Y || materials[u+1][v+1] == Blocks.WATER || edited(tree)) continue;
+                if (step <= 4) {
+                    float trunk = Math.max(1, tree.height() - (tree.foliage() == Blocks.LEAVES ? 3 : 5));
+                    mesh.box(x+.5f,h,z+.5f,1,trunk,Blocks.WOOD);
+                    mesh.box(x+.5f,h+trunk,z+.5f,tree.foliage() == Blocks.LEAVES ? 4 : 3,
+                            tree.height()-trunk,tree.foliage());
+                } else {
+                    // One sampled tree represents its stand. Feather coverage across
+                    // neighbouring dry cells, preserving the local species mixture.
+                    int[] weight = tree.foliage() == Blocks.LEAVES ? broad : needles;
+                    for (int i = Math.max(0,u-1); i <= Math.min(15,u+1); i++)
+                        for (int j = Math.max(0,v-1); j <= Math.min(15,v+1); j++)
+                            weight[i*16+j] += 4 - 2*Math.abs(i-u) - 2*Math.abs(j-v);
+                    if (step <= 16)
+                        mesh.box(x+.5f,h,z+.5f,step*.8f,tree.height(),tree.foliage());
+                }
+            }
+        }
+        if (step < 8) return;
+        for (int i = 0; i < 256; i++) {
+            int sum = broad[i] + needles[i];
+            if (sum == 0 || !TerrainPalette.ground(materials[i/16+1][i%16+1])) continue;
+            float amount = Math.min(.72f,sum*.14f);
+            for (int c = 0; c < 3; c++) {
+                float shade = .75f * (broad[i]*LEAVES[c] + needles[i]*NEEDLES[c]) / sum;
+                for (int j = 0; j < 4; j++) {
+                    int k = groundFaces[i] + j*9 + 6 + c;
+                    mesh.vertices[k] += amount * (shade - mesh.vertices[k]);
+                }
+            }
+        }
+    }
+
+    private static final float[] LEAVES = Blocks.color(Blocks.LEAVES);
+    private static final float[] NEEDLES = Blocks.color(Blocks.PINE_NEEDLES);
 
     // Keep ordinary height differences in the main mesh. Two trailing index ranges
     // seal tile edges and internal detailed-column cuts only when actually required.
@@ -239,6 +335,11 @@ public final class DistantTerrainMesher {
         private float[] vertices = new float[16384];
         private int[] indices = new int[4096];
         private int v, i;
+
+        void box(float cx, float y, float cz, float width, float height, int type) {
+            for (Face side : Face.values())
+                face(side,cx-width/2,y,cz-width/2,width,height,width,type);
+        }
 
         void skirt(Face face, int x, int z, int step, float top, int type) {
             if (top > Terrain.MIN_Y)

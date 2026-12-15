@@ -150,9 +150,9 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             var changed =
                     next.values().stream().filter(e -> !e.equals(edits.get(e.key()))).toList();
             var removed=edits.values().stream().filter(e->!next.containsKey(e.key())).toList();
-            Predicate<DistantTerrainPlan.Tile> dirty = t -> t.step() == 1
-                    && (changed.stream().anyMatch(e -> t.touches(e.x(), e.z()))
-                        || removed.stream().anyMatch(e -> t.touches(e.x(), e.z())));
+            Predicate<DistantTerrainPlan.Tile> dirty = t ->
+                    changed.stream().anyMatch(e -> DistantTerrainMesher.affected(terrain,t,e))
+                    || removed.stream().anyMatch(e -> DistantTerrainMesher.affected(terrain,t,e));
             remove(dirty);
             cache.invalidate(dirty);
             reprioritize();
