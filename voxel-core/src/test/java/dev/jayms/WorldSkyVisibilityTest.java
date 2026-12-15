@@ -157,4 +157,28 @@ class WorldSkyVisibilityTest {
             assertEquals(1f, sky.sampleKnown(0, 70, 0, -1));
         }
     }
+    @Test
+    void thinRoofCompactsWithoutBridgingGapsOnEitherAxis() throws Exception {
+        try (var world = new World()) {
+            var roof = new dev.jayms.net.model.SparseVoxelOctree(32);
+            for (int x : new int[] {0, 17}) {
+                for (int z : new int[] {0, 17}) {
+                    roof.fill(x, 16, z, x + 15, 17, z + 15, 0xff8899aa);
+                }
+            }
+            var model = world.models().register(
+                    new dev.jayms.net.model.ModelDefinition("Four roof panels", roof), "synthetic");
+            var chunk = new Chunk();
+            chunk.setBlock(4, 4, 4, model.id());
+            world.addChunk(new ChunkPos(0, 8, 0), chunk);
+            var sky = WorldSkyVisibility.build(world);
+            for (float x : new float[] {4.25f, 4.5f, 4.75f}) {
+                for (float z : new float[] {4.25f, 4.5f, 4.75f}) {
+                    float expected = x == 4.5f || z == 4.5f ? 1f : 0f;
+                    assertEquals(expected, sky.sample(x, 131, z));
+                }
+            }
+            assertEquals(1f, sky.sample(4.25f, 133, 4.25f));
+        }
+    }
 }
