@@ -1687,7 +1687,8 @@ public class Main {
                         loaded.bytes() / 1048576.),
                 String.format(Locale.ROOT, "Submitted detail  %d quads / %.3f MiB", rendering.submittedDetailQuads,
                         rendering.submittedDetailBytes / 1048576.),
-                "Failed now  |  Retained " + loaded.retained() + "  |  No detail " + loaded.absent(),
+                "Failed now  |  Retained " + loaded.retained() + "  |  No detail " + loaded.absent()
+                        + "  |  Coarse " + loaded.coarse(),
                 "Failures total  |  Budget " + failures.budget() + "  Build " + failures.build()
                         + "  Upload " + failures.upload(),
                 "Mesh jobs " + detailedMeshes.queued() + "  |  Waiting " + detailedMeshes.waiting()

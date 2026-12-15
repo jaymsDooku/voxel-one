@@ -79,7 +79,6 @@ public class Chunk implements AutoCloseable {
 
     private long countedVersion = Long.MIN_VALUE;
     private int occupiedCells, logicalNodes;
-    private long installedQuads, installedBytes;
     DetailedMeshScheduler.Failure failure;
 
     private void countDensity() {
@@ -91,12 +90,13 @@ public class Chunk implements AutoCloseable {
 
     int occupiedCells() { countDensity(); return occupiedCells; }
     int logicalNodes() { countDensity(); return logicalNodes; }
-    public long installedQuads() { return installedQuads; }
-    public long installedBytes() { return installedBytes; }
+    public long installedQuads() { return detail.quads(); }
+    public long installedBytes() { return detail.bytes(); }
 
-    private Mesh mesh;
-    private float waterHeight = Float.NaN;
-    public float waterHeight() { return waterHeight; }
+    private DetailMesh detail = DetailMesh.EMPTY;
+    public float waterHeight() { return detail.waterHeight(); }
+    public List<Mesh> meshPages() { return detail.pages(); }
+    public boolean coarseMesh() { return detail.coarse(); }
     private World world;
     private ChunkPos position;
 
@@ -238,42 +238,59 @@ public class Chunk implements AutoCloseable {
         return x >= 0 && x < WIDTH && y >= 0 && y < HEIGHT && z >= 0 && z < LENGTH;
     }
 
+    /** Presence check and compatibility for single-page model callers. Draw via meshPages(). */
     public Mesh getMesh() {
-        return mesh;
+        return detail.pages().isEmpty() ? null : detail.pages().get(0);
     }
 
     public void checkMesh() {
-        if (dirty) {
-            generateMesh();
-            dirty = false;
-        }
+        if (dirty) generateMesh();
     }
 
     public void generateMesh() {
-        MeshData data=isEmpty()?null:MeshDataGenerator.generate(this);
-        Mesh replacement=data==null?null:new Mesh(data);
-        installMesh(replacement,data,meshRevision);
+        long revision = meshRevision;
+        try {
+            installDetail(build(this, false), revision);
+        } catch (MeshDataGenerator.BudgetExceeded limit) {
+            if (getMesh() == null) installDetail(build(MeshDataGenerator.coarse(this), true), revision);
+            else throw limit;
+        }
     }
 
-    public boolean installMesh(Mesh replacement,MeshData data,long revision) {
-        if(meshRevision!=revision){if(replacement!=null)replacement.close();return false;}
-        installedQuads = data == null ? 0 : data.indices().length / 6L;
-        installedBytes = DetailedMeshScheduler.bytes(data);
+    private static DetailMesh build(Chunk source, boolean coarse) {
+        try (var stage = new DetailMesh.Stage()) {
+            if (!source.isEmpty()) MeshDataGenerator.pages(source, data -> {
+                stage.check(data);
+                stage.add(new Mesh(data), data);
+            });
+            return stage.take(coarse);
+        }
+    }
+
+    public boolean installMesh(Mesh replacement, MeshData data, long revision) {
+        try (var stage = new DetailMesh.Stage()) {
+            stage.add(replacement, data);
+            return installDetail(stage.take(false), revision);
+        }
+    }
+
+    boolean installDetail(DetailMesh replacement, long revision) {
+        if (meshRevision != revision) {
+            replacement.close();
+            return false;
+        }
+        DetailMesh old = detail;
+        detail = replacement;
         failure = null;
-        Mesh old=mesh;mesh=replacement;waterHeight=Float.NaN;
-        if(data!=null&&data.surface()!=null)for(int i=0;i<data.vertices().length;i+=9)
-            if(data.surface()[i/3+2]==-2&&data.vertices()[i+4]>.5f)
-                waterHeight=Float.isNaN(waterHeight)?data.vertices()[i+1]:Math.max(waterHeight,data.vertices()[i+1]);
-        dirty=false;if(world!=null)world.meshClean(position,this);
-        if(old!=null)old.close();
+        dirty = false;
+        if (world != null) world.meshClean(position, this);
+        old.close();
         return true;
     }
 
-    @Override
-    public void close() throws Exception {
-        if (mesh != null) mesh.close();
-        mesh = null;
-        installedQuads = installedBytes = 0;
+    @Override public void close() throws Exception {
+        detail.close();
+        detail = DetailMesh.EMPTY;
         failure = null;
     }
 }

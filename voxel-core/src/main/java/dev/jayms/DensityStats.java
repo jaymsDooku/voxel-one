@@ -4,21 +4,22 @@ import java.util.Arrays;
 
 /** Render-thread diagnostics. Only an explicit refresh visits loaded chunks. */
 public final class DensityStats {
-    public record Loaded(long occupied, long nodes, long quads, long bytes, long retained, long absent) {}
+    public record Loaded(long occupied, long nodes, long quads, long bytes, long retained, long absent, long coarse) {}
 
     public static Loaded loaded(World world, DetailedMeshScheduler scheduler) {
-        long occupied = 0, nodes = 0, quads = 0, bytes = 0, retained = 0, absent = 0;
+        long occupied = 0, nodes = 0, quads = 0, bytes = 0, retained = 0, absent = 0, coarse = 0;
         for (Chunk chunk : world.getLoadedChunks().values()) {
             occupied += chunk.occupiedCells();
             nodes += chunk.logicalNodes();
             quads += chunk.installedQuads();
             bytes += chunk.installedBytes();
+            if (chunk.coarseMesh()) coarse++;
             if (scheduler.failed(world, chunk)) {
                 if (chunk.getMesh() == null) absent++;
                 else retained++;
             }
         }
-        return new Loaded(occupied, nodes, quads, bytes, retained, absent);
+        return new Loaded(occupied, nodes, quads, bytes, retained, absent, coarse);
     }
 
     public record Window(int samples, double p50, double p95, double p99, double uploadMiBps) {}

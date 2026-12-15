@@ -9,10 +9,18 @@ public final class DetailedMeshScheduler implements AutoCloseable {
     public static final int MAX_JOBS=4;
     public static final long MAX_RESULT_BYTES=48L*1024*1024;
     public record Result(ChunkPos position,Chunk chunk,long revision,MeshData data,long meshNanos,long created) {}
-    private record Job(ChunkPos pos,Chunk chunk,long revision,long modelRevision,long created,Future<Result> future) {}
+    // Three queued/uploading pages + one being copied. Leave 21 MiB for the one
+    // worker's growing builders, per-block ModelMesher scratch and upload slice.
+    static final int PAGE_SLOTS = (int) ((MAX_RESULT_BYTES - (21L << 20))
+            / (MeshDataGenerator.PAGE_QUADS * MeshDataGenerator.QUAD_BYTES)) - 1;
+    private final Semaphore slots = new Semaphore(PAGE_SLOTS);
+    public int pendingPages() { return PAGE_SLOTS - slots.availablePermits(); }
+
+    private record Job(ChunkPos pos, Chunk chunk, long revision, long modelRevision, long created,
+                       PageStream stream, Future<Long> future) {}
+
     private final ThreadPoolExecutor worker=new ThreadPoolExecutor(1,1,0,TimeUnit.MILLISECONDS,new ArrayBlockingQueue<>(MAX_JOBS),r->{var t=new Thread(r,"detailed-mesh");t.setDaemon(true);return t;});
     private final Map<ChunkPos,Job> jobs=new LinkedHashMap<>();
-    private static final class CompletionLimit extends IllegalStateException {}
     enum Stage { BUDGET, BUILD, UPLOAD }
     // The chunk owns this marker until invalidation, replacement or eviction.
     record Failure(Object owner, long models) {}
@@ -39,7 +47,7 @@ public final class DetailedMeshScheduler implements AutoCloseable {
     }
 
     static Stage classify(Throwable cause) {
-        return cause instanceof MeshDataGenerator.BudgetExceeded || cause instanceof CompletionLimit
+        return cause instanceof MeshDataGenerator.BudgetExceeded
                 ? Stage.BUDGET : Stage.BUILD;
     }
 
@@ -57,19 +65,21 @@ public final class DetailedMeshScheduler implements AutoCloseable {
 
     private record Capture(ChunkPos pos,Chunk chunk,long revision,long models,long created,ChunkSnapshot snapshot) {}
     private Capture capture;
-    private Mesh.Upload upload;private Result uploading;
-    private long uploadModels;
+    private Mesh.Upload upload;
+    private DetailMesh.Stage staged;
+    private boolean coarse;
+
     public long totalNanos,snapshotNanos,meshNanos,uploadNanos,uploadBytes,rejected;
     public String error="";
     private boolean closed;
-    public int queued(){return jobs.size()+(upload==null?0:1)+(capture==null?0:1);}
+    public int queued(){return jobs.size()+(capture==null?0:1);}
     public int waiting(){return waiting.size();}
-    public long oldestMillis(){long now=System.nanoTime(),oldest=now;for(var j:jobs.values())oldest=Math.min(oldest,j.created);if(!waitingAges.isEmpty())oldest=Math.min(oldest,waitingAges.firstKey());if(uploading!=null)oldest=Math.min(oldest,uploading.created);if(capture!=null)oldest=Math.min(oldest,capture.created);return (now-oldest)/1_000_000;}
+    public long oldestMillis(){long now=System.nanoTime(),oldest=now;for(var j:jobs.values())oldest=Math.min(oldest,j.created);if(!waitingAges.isEmpty())oldest=Math.min(oldest,waitingAges.firstKey());if(capture!=null)oldest=Math.min(oldest,capture.created);return (now-oldest)/1_000_000;}
     public static long bytes(MeshData d){return d==null?0:4L*((long)d.vertices().length+d.indices().length+(d.surface()==null?0:d.surface().length));}
     private boolean valid(World world,Job j){return world.getLoadedChunks().get(j.pos)==j.chunk&&j.chunk.meshRevision()==j.revision&&world.models().revision()==j.modelRevision;}
     public boolean request(World world,ChunkPos p) {
         int trace=dev.jayms.OwnerTrace.begin("mesh.request");try{
-        if(closed||capture!=null||queued()>=MAX_JOBS||jobs.containsKey(p)||uploading!=null&&uploading.position.equals(p))return false;
+        if(closed||capture!=null||queued()>=MAX_JOBS||jobs.containsKey(p))return false;
         Chunk c=world.getLoadedChunks().get(p);if(c==null||!c.dirty()||failed(world,c))return false;
         worker.purge();
         long start=System.nanoTime();var snapshot=ChunkSnapshot.begin(world,p,c,true);snapshotNanos+=System.nanoTime()-start;
@@ -82,10 +92,24 @@ public final class DetailedMeshScheduler implements AutoCloseable {
     }
     private boolean valid(World world,Capture c){return world.getLoadedChunks().get(c.pos)==c.chunk&&c.chunk.meshRevision()==c.revision&&world.models().revision()==c.models;}
     private void submit(Capture c) {
-        var future=new PublishedFuture<Result>(()->{long then=System.nanoTime();MeshData data=c.snapshot.isEmpty()?null:MeshDataGenerator.generate(c.snapshot);if(bytes(data)>MAX_RESULT_BYTES)throw new CompletionLimit();return new Result(c.pos,c.chunk,c.revision,data,System.nanoTime()-then,c.created);});
+        var stream = new PageStream(slots);
+        boolean cold = c.chunk.getMesh() == null;
+        var future = new PublishedFuture<Long>(() -> {
+            long start = System.nanoTime();
+            if (!c.snapshot.isEmpty()) {
+                try {
+                    MeshDataGenerator.pages(c.snapshot, data -> stream.send(data, false));
+                } catch (MeshDataGenerator.BudgetExceeded limit) {
+                    if (!cold) throw limit;
+                    MeshDataGenerator.pages(MeshDataGenerator.coarse(c.snapshot), data -> stream.send(data, true));
+                }
+            }
+            return System.nanoTime() - start;
+        });
         worker.execute(future);
-        jobs.put(c.pos,new Job(c.pos,c.chunk,c.revision,c.models,c.created,future));
+        jobs.put(c.pos,new Job(c.pos,c.chunk,c.revision,c.models,c.created,stream,future));
     }
+
     private void capture(World world,long deadline) {
         int trace=dev.jayms.OwnerTrace.begin("mesh.snapshot");try{
         if(capture==null)return;
@@ -96,26 +120,130 @@ public final class DetailedMeshScheduler implements AutoCloseable {
 
         }finally{dev.jayms.OwnerTrace.end(trace,0);}
     }
-    /** Pure result fencing is exposed for CPU checks; no GL work here. */
-    public Result ready(World world) {
-        capture(world,System.nanoTime()+250_000L);return readyWithoutCapture(world);
+    private void discard(Job job) {
+        job.future.cancel(true);
+        job.stream.discard();
     }
-    private Result readyWithoutCapture(World world) {
-        var it=jobs.values().iterator();
-        while(it.hasNext()) {
-            Job j=it.next();
-            if(!valid(world,j)){j.future.cancel(true);it.remove();rejected++;continue;}
-            if(!j.future.isDone())continue;it.remove();
-            try{Result r=j.future.get();if(!valid(world,j)){rejected++;continue;}meshNanos+=r.meshNanos;return r;}
-            catch(InterruptedException e){Thread.currentThread().interrupt();return null;}
-            catch(CancellationException e){rejected++;}
-            catch(ExecutionException e){
-                if (!valid(world,j) || e.getCause() instanceof CancellationException) rejected++;
-                else fail(world, j.chunk, classify(e.getCause()));
+
+    private void clearStage() {
+        if (upload != null) upload.close();
+        if (staged != null) staged.close();
+        upload = null;
+        staged = null;
+        coarse = false;
+    }
+
+    private void rejectStale(World world) {
+        var iterator = jobs.values().iterator();
+        boolean first = true;
+        while (iterator.hasNext()) {
+            Job j = iterator.next();
+            if (!valid(world, j)) {
+                if (first) clearStage();
+                discard(j);
+                iterator.remove();
+                rejected++;
+            }
+            first = false;
+        }
+    }
+
+    private boolean successful(World world, Job j) {
+        try {
+            meshNanos += j.future.get();
+            if (valid(world, j)) return true;
+            rejected++;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            rejected++;
+        } catch (CancellationException e) {
+            rejected++;
+        } catch (ExecutionException e) {
+            if (!valid(world, j) || e.getCause() instanceof CancellationException) rejected++;
+            else fail(world, j.chunk, classify(e.getCause()));
+        }
+        return false;
+    }
+
+    /** CPU-only seam for single-page tests. Never mix with GL pumping. */
+    public Result ready(World world) {
+        capture(world, System.nanoTime() + 250_000L);
+        rejectStale(world);
+        if (jobs.isEmpty()) return null;
+        Job j = jobs.values().iterator().next();
+        if (j.stream.multiple()) {
+            jobs.remove(j.pos);
+            discard(j);
+            throw new IllegalStateException("Use update for paged mesh jobs");
+        }
+        if (!j.future.isDone()) return null;
+        jobs.remove(j.pos);
+        try {
+            long before = meshNanos;
+            if (!successful(world, j)) return null;
+            if (j.stream.multiple()) throw new IllegalStateException("Use update for paged mesh jobs");
+            var page = j.stream.peek();
+            return new Result(j.pos, j.chunk, j.revision, page == null ? null : page.data(),
+                    meshNanos - before, j.created);
+        } finally {
+            j.stream.discard();
+        }
+    }
+
+    private void finish(World world, Job j) {
+        jobs.remove(j.pos);
+        if (successful(world, j)) {
+            DetailMesh complete = staged == null ? DetailMesh.EMPTY : staged.take(coarse);
+            if (j.chunk.installDetail(complete, j.revision) && coarse) {
+                budgets++;
+                error = "Detail budget exceeded. Showing coarse geometry until the next edit.";
             }
         }
-        return null;
+        clearStage();
     }
+
+    // The worker produces in insertion order. Drain the oldest stream BEFORE waiting for
+    // completion so a producer blocked on a page slot can always resume.
+    private void pump(World world, int limit, int bytesBudget, long deadline) {
+        for (int i = 0; i < limit && !jobs.isEmpty() && System.nanoTime() < deadline; i++) {
+            Job j = jobs.values().iterator().next();
+            boolean done = j.future.isDone();
+            var page = j.stream.peek();
+            if (page == null && !done) break;
+            if (page == null) {
+                finish(world, j);
+                continue;
+            }
+            try {
+                if (upload == null) {
+                    if (page.coarse() && !coarse) {
+                        clearStage();
+                        coarse = true;
+                    }
+                    if (staged == null) staged = new DetailMesh.Stage();
+                    staged.check(page.data());
+                    upload = new Mesh.Upload(page.data());
+                }
+                uploadBytes += upload.pump(bytesBudget - (int) uploadBytes, deadline);
+                if (!upload.ready()) break;
+                staged.add(upload.take(), page.data());
+                upload.close();
+                upload = null;
+                j.stream.release();
+            } catch (RuntimeException e) {
+                clearStage();
+                discard(j);
+                jobs.remove(j.pos);
+                if (!valid(world, j) || e instanceof CancellationException) rejected++;
+                else fail(world, j.chunk, e instanceof MeshDataGenerator.BudgetExceeded ? Stage.BUDGET : Stage.UPLOAD);
+                continue;
+            }
+            // A completed single-page job still publishes in one update.
+            if (j.future.isDone() && j.stream.peek() == null) finish(world, j);
+            if (uploadBytes >= bytesBudget) break;
+        }
+    }
+
     // Finish columns at the eye first. A visible surface cannot replace its LOD
     // tile until the lower chunks in the same column have also finished.
     private void prioritizeNear(World world, float x, float z, long deadline) {
@@ -136,53 +264,22 @@ public final class DetailedMeshScheduler implements AutoCloseable {
         long updateStart=System.nanoTime();
         beginFrame();
         long deadline=System.nanoTime()+nanosBudget;
+        rejectStale(world);
         if(waitingScan==null||!waitingScan.hasNext())waitingScan=waiting.keySet().iterator();
         int maintenance=0;
         while(waitingScan.hasNext()&&maintenance++<32&&System.nanoTime()<deadline){var p=waitingScan.next();Chunk c=world.getLoadedChunks().get(p);if(c==null||!c.dirty()||(c.getMesh()==null&&(Math.abs(p.chunkX()*16+8-x)>passBlocks||Math.abs(p.chunkZ()*16+8-z)>passBlocks)))stopWaiting(p);}
         if(System.nanoTime()>=deadline){totalNanos=System.nanoTime()-updateStart;return;}
-        if(uploading!=null&&(world.getLoadedChunks().get(uploading.position)!=uploading.chunk||uploading.chunk.meshRevision()!=uploading.revision||world.models().revision()!=uploadModels)){upload.close();upload=null;uploading=null;rejected++;}
         capture(world,deadline);
         long start=System.nanoTime();
         boolean detailed = dev.jayms.net.Terrain.detailedVersion(world.terrain().version);
-        try {
-            int limit = detailed ? MAX_JOBS : 1;
-            for (int i = 0; i < limit && System.nanoTime() < deadline; i++) {
-                if (upload == null) {
-                    Result next = readyWithoutCapture(world);
-                    if (next == null) break;
-                    if (next.data == null) {
-                        next.chunk.installMesh(null,null,next.revision);
-                        continue;
-                    }
-                    uploading = next;
-                    uploadModels = world.models().revision();
-                    upload = new Mesh.Upload(next.data);
-                }
-                uploadBytes += upload.pump(bytesBudget-(int)uploadBytes,deadline);
-                if (!upload.ready()) break;
-                uploading.chunk.installMesh(upload.take(),uploading.data,uploading.revision);
-                upload = null;
-                uploading = null;
-                if (uploadBytes >= bytesBudget) break;
-            }
-        } catch (RuntimeException e) {
-            if (upload != null) upload.close();
-            if (uploading == null) throw e;
-            if (world.getLoadedChunks().get(uploading.position) != uploading.chunk
-                    || uploading.chunk.meshRevision() != uploading.revision
-                    || world.models().revision() != uploadModels || e instanceof CancellationException)
-                rejected++;
-            else fail(world, uploading.chunk, Stage.UPLOAD);
-            upload = null;
-            uploading = null;
-        }
+        pump(world, detailed ? MAX_JOBS : 1, bytesBudget, deadline);
         uploadNanos=System.nanoTime()-start;
         if (detailed) prioritizeNear(world,x,z,deadline);
         if(dirtyScan==null||!dirtyScan.hasNext())dirtyScan=world.dirtyMeshes().entrySet().iterator();
         int discovered=0;
         while(dirtyScan.hasNext()&&discovered++<64&&System.nanoTime()<deadline){var e=dirtyScan.next();
             if(world.getLoadedChunks().get(e.getKey())!=e.getValue())continue;
-            if(capture!=null&&capture.pos.equals(e.getKey())||jobs.containsKey(e.getKey())||uploading!=null&&uploading.position.equals(e.getKey())||failed(world,e.getValue())){stopWaiting(e.getKey());continue;}
+            if(capture!=null&&capture.pos.equals(e.getKey())||jobs.containsKey(e.getKey())||failed(world,e.getValue())){stopWaiting(e.getKey());continue;}
             if(e.getValue().isEmpty()){world.dirtyMeshes().remove(e.getKey(),e.getValue());e.getValue().installMesh(null,null,e.getValue().meshRevision());stopWaiting(e.getKey());continue;}
             if(e.getValue().getMesh()!=null||Math.abs(e.getKey().chunkX()*16+8-x)<=passBlocks&&Math.abs(e.getKey().chunkZ()*16+8-z)<=passBlocks)waitFor(e.getKey());
         }
@@ -194,7 +291,7 @@ public final class DetailedMeshScheduler implements AutoCloseable {
             while(priorityScan.hasNext()&&examined++<64&&System.nanoTime()<deadline){var e=priorityScan.next();
                 ChunkPos p=e.getKey();Chunk c=world.getLoadedChunks().get(p);
                 if(c==null||!c.dirty()){stopWaiting(p);continue;}
-                if(jobs.containsKey(p)||uploading!=null&&uploading.position.equals(p)||failed(world,c))continue;
+                if(jobs.containsKey(p)||failed(world,c))continue;
                 double distance=Math.hypot(p.chunkX()*16+8-x,p.chunkZ()*16+8-z);
                 boolean visible=Math.abs(p.chunkX()*16+8-x)<=detailBlocks&&Math.abs(p.chunkZ()*16+8-z)<=detailBlocks&&frustum.testAab(p.chunkX()*16,p.chunkY()*16,p.chunkZ()*16,p.chunkX()*16+16,p.chunkY()*16+16,p.chunkZ()*16+16);
                 // Age eventually outranks visibility/distance, including background jobs.
@@ -207,5 +304,17 @@ public final class DetailedMeshScheduler implements AutoCloseable {
 
         }finally{dev.jayms.OwnerTrace.end(trace,0);}
     }
-    @Override public void close(){closed=true;capture=null;for(var j:jobs.values())j.future.cancel(true);jobs.clear();waiting.clear();waitingAges.clear();waitingScan=null;dirtyScan=null;priorityScan=null;worker.shutdownNow();if(upload!=null)upload.close();upload=null;uploading=null;}
+    @Override public void close() {
+        closed = true;
+        capture = null;
+        clearStage();
+        jobs.values().forEach(this::discard);
+        jobs.clear();
+        waiting.clear();
+        waitingAges.clear();
+        waitingScan = null;
+        dirtyScan = null;
+        priorityScan = null;
+        worker.shutdownNow();
+    }
 }
