@@ -3,6 +3,7 @@ package dev.jayms.physics;
 import java.io.*;
 import java.util.*;
 import org.joml.Vector3f;
+import org.joml.Quaternionf;
 
 /** Internal, same-build snapshot encoding, shared with the tick digest. */
 final class WorldState {
@@ -14,7 +15,7 @@ final class WorldState {
         var result = new ArrayList<Pair>(pairs.size());
         for (var pair : pairs) {
             if (!ids.containsKey(pair.a()) || !ids.containsKey(pair.b()))
-                throw new IllegalArgumentException("Stale trigger overlap");
+                throw new IllegalArgumentException("Stale body pair");
             result.add(new Pair(ids.get(pair.a()), ids.get(pair.b())));
         }
         result.sort(Comparator.comparingInt(Pair::a).thenComparingInt(Pair::b));
@@ -45,6 +46,7 @@ final class WorldState {
             for (var body : world.bodies) writeBody(out, body);
             out.writeInt(world.joints.size());
             for (var joint : world.joints) Constraints.writeJoint(out, joint, ids);
+            writeContacts(out, world, ids);
             out.writeInt(world.overlaps().size());
             for (var pair : sorted(world.overlaps(), ids)) {
                 out.writeInt(pair.a());
@@ -64,6 +66,7 @@ final class WorldState {
             world.iterations = in.readInt();
             for (int i = in.readInt(); i > 0; i--) world.bodies.add(readBody(in));
             for (int i = in.readInt(); i > 0; i--) world.joints.add(Constraints.readJoint(in, world.bodies));
+            readContacts(in, world);
             var pairs = new HashSet<PhysicsWorld.Overlap>();
             for (int i = in.readInt(); i > 0; i--)
                 pairs.add(new PhysicsWorld.Overlap(world.bodies.get(in.readInt()), world.bodies.get(in.readInt())));
@@ -72,6 +75,60 @@ final class WorldState {
             throw new UncheckedIOException(e);
         }
         return world;
+    }
+
+    private static void writeContacts(DataOutput out, PhysicsWorld world, Map<RigidBody, Integer> ids)
+            throws IOException {
+        var cache = world.contacts;
+        for (var body : world.bodies) {
+            var pose = cache.poses.get(body);
+            out.writeBoolean(pose != null);
+            if (pose == null) continue;
+            writeVector(out, pose.position());
+            var q = pose.rotation();
+            out.writeFloat(q.x);
+            out.writeFloat(q.y);
+            out.writeFloat(q.z);
+            out.writeFloat(q.w);
+            writeVector(out, pose.half());
+            out.writeBoolean(pose.kinematic());
+        }
+        out.writeInt(cache.patches.size());
+        for (var pair : sorted(cache.patches.keySet(), ids)) {
+            out.writeInt(pair.a());
+            out.writeInt(pair.b());
+            var patch = cache.patches.get(new PhysicsWorld.Overlap(world.bodies.get(pair.a()), world.bodies.get(pair.b())));
+            writeVector(out, patch.normal());
+            out.writeInt(patch.points().size());
+            for (var point : patch.points()) {
+                writeVector(out, point.localA);
+                writeVector(out, point.localB);
+                out.writeFloat(point.load);
+                writeVector(out, point.tangent);
+            }
+        }
+    }
+
+    private static void readContacts(DataInput in, PhysicsWorld world) throws IOException {
+        var cache = world.contacts;
+        for (var body : world.bodies) {
+            if (!in.readBoolean()) continue;
+            var position = readVector(in);
+            var rotation = new Quaternionf(in.readFloat(), in.readFloat(), in.readFloat(), in.readFloat());
+            cache.poses.put(body, new ContactCache.Pose(position, rotation, readVector(in), in.readBoolean()));
+        }
+        for (int i = in.readInt(); i > 0; i--) {
+            var pair = new PhysicsWorld.Overlap(world.bodies.get(in.readInt()), world.bodies.get(in.readInt()));
+            var normal = readVector(in);
+            var points = new ArrayList<ContactImpulse.Point>();
+            for (int j = in.readInt(); j > 0; j--) {
+                var point = new ContactImpulse.Point(readVector(in), readVector(in));
+                point.load = in.readFloat();
+                point.tangent.set(readVector(in));
+                points.add(point);
+            }
+            cache.patches.put(pair, new ContactCache.Patch(normal, points));
+        }
     }
 
     static void writeVector(DataOutput out, Vector3f v) throws IOException {
