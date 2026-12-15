@@ -60,7 +60,14 @@ public final class DistantTerrainMesher {
         return h + 1;
     }
 
+    record Ranges(int base, int border, int all) {}
+    record Prepared(MeshData data, Ranges ranges) {}
+
     public MeshData build(DistantTerrainPlan.Tile tile) {
+        return prepare(tile).data();
+    }
+
+    Prepared prepare(DistantTerrainPlan.Tile tile) {
         Builder mesh = new Builder();
         int step = tile.step();
         boolean fine = step == 1;
@@ -116,14 +123,10 @@ public final class DistantTerrainMesher {
                         else if (!fine) TerrainPalette.accent(mesh.vertices,base,type,samples[a][b]);
                     }
                 }
-                // Border skirts seal joins between different resolutions and unfinished neighbors.
-                // V6 clips the distant mesh in 16-block columns. Its boundary can
-                // run through a parent tile before all four children are resident.
-                boolean clip = detailed && step <= 16;
-                float west = a == 0 || clip && x%16 == 0 ? Terrain.MIN_Y : heights[a][b + 1];
-                float east = a == 15 || clip && (x+step)%16 == 0 ? Terrain.MIN_Y : heights[a + 2][b + 1];
-                float north = b == 0 || clip && z%16 == 0 ? Terrain.MIN_Y : heights[a + 1][b];
-                float south = b == 15 || clip && (z+step)%16 == 0 ? Terrain.MIN_Y : heights[a + 1][b + 2];
+                float west = !detailed && a == 0 ? Terrain.MIN_Y : heights[a][b + 1];
+                float east = !detailed && a == 15 ? Terrain.MIN_Y : heights[a + 2][b + 1];
+                float north = !detailed && b == 0 ? Terrain.MIN_Y : heights[a + 1][b];
+                float south = !detailed && b == 15 ? Terrain.MIN_Y : heights[a + 1][b + 2];
                 int side = type == Blocks.GRASS ? Blocks.DIRT : type;
                 if (h > west)
                     mesh.face(Face.LEFT, a * step, west, b * step, 0, h - west, step, side);
@@ -160,7 +163,31 @@ public final class DistantTerrainMesher {
                     }
                 }
             }
-        return mesh.finish();
+        int base = mesh.i;
+        if (detailed) skirts(mesh,heights,materials,step,true);
+        int border = mesh.i;
+        if (detailed && step > 1 && step <= 16) skirts(mesh,heights,materials,step,false);
+        return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i));
+    }
+
+    // Keep ordinary height differences in the main mesh. Two trailing index ranges
+    // seal tile edges and internal detailed-column cuts only when actually required.
+    private static void skirts(Builder mesh, float[][] heights, int[][] materials, int step,
+                               boolean outer) {
+        for (int a=0;a<16;a++) for (int b=0;b<16;b++) {
+            int x = a*step, z = b*step;
+            float top = heights[a+1][b+1];
+            int type = materials[a+1][b+1];
+            int side = type == Blocks.GRASS ? Blocks.DIRT : type;
+            if (outer ? a == 0 : a != 0 && x%16 == 0)
+                mesh.skirt(Face.LEFT,x,z,step,Math.min(top,heights[a][b+1]),side);
+            if (outer ? a == 15 : a != 15 && (x+step)%16 == 0)
+                mesh.skirt(Face.RIGHT,x+step,z,step,Math.min(top,heights[a+2][b+1]),side);
+            if (outer ? b == 0 : b != 0 && z%16 == 0)
+                mesh.skirt(Face.BACK,x,z,step,Math.min(top,heights[a+1][b]),side);
+            if (outer ? b == 15 : b != 15 && (z+step)%16 == 0)
+                mesh.skirt(Face.FRONT,x,z+step,step,Math.min(top,heights[a+1][b+2]),side);
+        }
     }
 
     private void addPieces(Builder mesh, DistantTerrainPlan.Tile tile, Position p, List<Protocol.Edit> edits) {
@@ -193,6 +220,12 @@ public final class DistantTerrainMesher {
         private float[] vertices = new float[16384];
         private int[] indices = new int[4096];
         private int v, i;
+
+        void skirt(Face face, int x, int z, int step, float top, int type) {
+            if (top > Terrain.MIN_Y)
+                face(face,x,Terrain.MIN_Y,z,face.dx()==0 ? step : 0,top-Terrain.MIN_Y,
+                        face.dz()==0 ? step : 0,type);
+        }
 
         void face(Face face, float x, float y, float z, float w, float h, float d, int type) {
             if (v + 36 > vertices.length) vertices = Arrays.copyOf(vertices, vertices.length * 2);

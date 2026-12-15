@@ -20,7 +20,8 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private final Terrain terrain;
     private DistantTerrainMesher mesher;
     private final Map<DistantTerrainPlan.Tile, Mesh> meshes = new HashMap<>();
-    private final Map<DistantTerrainPlan.Tile, Future<MeshData>> pending = new LinkedHashMap<>();
+    private final Map<DistantTerrainPlan.Tile, DistantTerrainMesher.Ranges> ranges = new HashMap<>();
+    private final Map<DistantTerrainPlan.Tile, Future<DistantTerrainMesher.Prepared>> pending = new LinkedHashMap<>();
     private Map<String, Protocol.Edit> edits = Map.of();
     private long revision = -1;
     private DistantTerrainPlan plan;
@@ -113,9 +114,17 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             var entry = it.next();
             if (!entry.getValue().isDone()) continue;
             try {
-                MeshData data=entry.getValue().get();long bytes=DetailedMeshScheduler.bytes(data);
-                if(meshBytes+bytes<=128L*1024*1024&&meshes.size()<4096){meshes.put(entry.getKey(),new Mesh(data));meshBytes+=bytes;meshGeneration++;uploadedBytes+=bytes;
-                transitionStart.put(entry.getKey(),(float)org.lwjgl.glfw.GLFW.glfwGetTime());} else capacityRejected.add(entry.getKey());
+                var ready = entry.getValue().get();
+                MeshData data = ready.data();
+                long bytes = DetailedMeshScheduler.bytes(data);
+                if (meshBytes+bytes <= 128L*1024*1024 && meshes.size() < 4096) {
+                    meshes.put(entry.getKey(),new Mesh(data));
+                    if (Terrain.detailedVersion(terrain.version)) ranges.put(entry.getKey(),ready.ranges());
+                    meshBytes += bytes;
+                    meshGeneration++;
+                    uploadedBytes += bytes;
+                    transitionStart.put(entry.getKey(),(float)org.lwjgl.glfw.GLFW.glfwGetTime());
+                } else capacityRejected.add(entry.getKey());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("Terrain generation interrupted", e);
@@ -130,7 +139,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             if (!meshes.containsKey(tile) && !pending.containsKey(tile) && !capacityRejected.contains(tile)) {
                 var snapshot = mesher;
                 worker.purge();
-                pending.put(tile, worker.submit(() -> snapshot.build(tile)));
+                pending.put(tile, worker.submit(() -> snapshot.prepare(tile)));
             }
         }
     }
@@ -140,7 +149,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 .removeIf(
                         e -> {
                             if (!obsolete.test(e.getKey())) return false;
-                            meshBytes-=e.getValue().byteSize();e.getValue().close();transitionStart.remove(e.getKey());meshGeneration++;
+                            meshBytes-=e.getValue().byteSize();e.getValue().close();transitionStart.remove(e.getKey());ranges.remove(e.getKey());meshGeneration++;
                             return true;
                         });
         pending.entrySet()
@@ -193,6 +202,49 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         return visibleDetail;
     }
 
+    private static DistantTerrainPlan.Tile parent(DistantTerrainPlan.Tile tile) {
+        int size = 2*tile.size();
+        return new DistantTerrainPlan.Tile(Math.floorDiv(tile.x(),size)*size,
+                Math.floorDiv(tile.z(),size)*size,size);
+    }
+
+    /** Return the index prefix needed for the current mask and neighbouring LOD tiles. */
+    static int visibleIndices(DistantTerrainPlan.Tile tile, DistantTerrainMesher.Ranges ranges,
+                              int[] rows, int ox, int oz, Set<DistantTerrainPlan.Tile> selected,
+                              Set<DistantTerrainPlan.Tile> fading) {
+        int x = Math.floorDiv(tile.x(),16)-ox, z = Math.floorDiv(tile.z(),16)-oz;
+        int n = tile.step();
+        boolean fullyCovered = x >= 0 && z >= 0 && x+n <= 16 && z+n <= 16;
+        boolean clipped = false, nearby = false;
+        // Include a one-column halo, since the adjoining tile may need our border.
+        if (x+n >= 0 && z+n >= 0 && x <= 16 && z <= 16) {
+            for (int row = Math.max(0,z-1); row < Math.min(16,z+n+1); row++) {
+                if (rows[row] == 0) {
+                    if (row >= z && row < z+n) fullyCovered = false;
+                    continue;
+                }
+                for (int col = Math.max(0,x-1); col < Math.min(16,x+n+1); col++) {
+                    boolean masked = (rows[row] & 1<<col) != 0;
+                    nearby |= masked;
+                    if (row >= z && row < z+n && col >= x && col < x+n) {
+                        clipped |= masked;
+                        fullyCovered &= masked;
+                    }
+                }
+            }
+        }
+        if (fullyCovered) return 0;
+        if (clipped) return ranges.all();
+        if (nearby || fading.contains(tile) || fading.contains(parent(tile))) return ranges.border();
+        int s = tile.size();
+        for (int i=0;i<4;i++) {
+            var next = new DistantTerrainPlan.Tile(tile.x() + (i==0 ? -s : i==1 ? s : 0),
+                    tile.z() + (i==2 ? -s : i==3 ? s : 0),s);
+            if (!selected.contains(next) || fading.contains(parent(next))) return ranges.border();
+        }
+        return ranges.base();
+    }
+
     public void render(ShaderProgram shader, FrustumIntersection frustum, Set<ChunkPos> detailed) {
         int ox = Math.floorDiv(centerX, 16) - 7, oz = Math.floorDiv(centerZ, 16) - 7;
         int[] rows = new int[16];
@@ -230,12 +282,16 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                     tile.x() + tile.size(),
                     terrain.maxY() + 1,
                     tile.z() + tile.size())) continue;
+            int count = Terrain.detailedVersion(terrain.version)
+                    ? visibleIndices(tile,ranges.get(tile),rows,ox,oz,selected,fadingParents.keySet())
+                    : meshes.get(tile).indexCount();
+            if (count == 0) continue;
             shader.setMatrix4("uModel", modelScratch.translation(tile.x(), 0, tile.z()));
             Float fade=fadingParents.get(tile);
             int parentSize=tile.size()*2;var parent=new DistantTerrainPlan.Tile(Math.floorDiv(tile.x(),parentSize)*parentSize,Math.floorDiv(tile.z(),parentSize)*parentSize,parentSize);
             float childFade=fadingParents.getOrDefault(parent,1f);
             shader.setFloat("uLodFade",fade==null?childFade:fade);shader.setInt("uLodParent",fade==null?0:1);
-            meshes.get(tile).render();
+            meshes.get(tile).renderPrefix(count);
             rendered++;
         }
         shader.setInt("uDistantTerrain", 0);
@@ -248,6 +304,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         worker.shutdownNow();
         meshes.values().forEach(Mesh::close);
         meshes.clear();
+        ranges.clear();
         pending.clear();
     }
 }

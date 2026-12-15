@@ -263,9 +263,13 @@ public final class Mesh implements AutoCloseable {
         glBindVertexArray(vao);
     }
 
-    public void render() {
+    public void render() { renderPrefix(indexCount); }
+
+    void renderPrefix(int count) {
+        if (count < 0 || count > indexCount) throw new IllegalArgumentException("Invalid mesh range");
         bindWithSurface(1);
-        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0L);
+        triangles -= (indexCount-count)/3;
+        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, 0L);
         glBindVertexArray(0);
     }
 
