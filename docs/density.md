@@ -149,3 +149,31 @@ mvn -pl distribution -am -Dsurefire.failIfNoSpecifiedTests=false -Dtest=BrickEdi
 ```
 
 The negative-coordinate fixture covers 4,096 cells with explicit air and tinted LEDs. The old stream occupies 98,308 bytes including the count. The framed snapshot occupies 12,467 bytes including header, length and CRC. The test compares all 4,096 decoded raw values. This comparison excludes common save sections, TLS and transport overhead.
+
+## Opt-in opaque brick traversal (DEN-007)
+
+Launch the desktop client with `-Dvoxel.brickTraversal=true` before `-jar` or `-cp`. The default remains bounded mesh pages. In the asynchronous gameplay scheduler a chunk exceeding the 64 MiB detail limit can instead use OpenGL 3.3 camera-ray traversal. With at least 24 edited mixed blocks the worker counts the greedy faces first so a pathological checkerboard need not allocate and upload the doomed mesh. The ordinary page writer still guards every emitted face. Synchronous bootstrap and CLI mesh generation retain their previous behaviour.
+
+The unit of selection is a whole 16-block-wide chunk. Air and ordinary opaque materials qualify. Water, glass, ice, tinted or plain LEDs, models, or more than 59 mixed blocks exclude the chunk. A transparent neighbour in another chunk stays on its own path. Unsupported over-budget replacements retain the previous complete geometry until another edit. First loads use the usual coarse proxy. A failed GL upload retains earlier geometry or the parent LOD if available. This is a prototype for sparse concentrations of porous detail. It does not accelerate every dense region.
+
+Each frozen snapshot packs into one `GL_R32UI` texture buffer. A 4,096-word directory holds uniform material IDs or offsets, followed by 256 RGB/material-layer entries and 1,024 words per mixed block (four 8-bit codes per word). The maximum is 64,768 words or 259,072 bytes, within the 65,536-texel GL minimum. The complete payload and proxy fit one scheduler page slot. Uploads share the per-frame mesh byte budget. Publication uses the existing chunk, mesh and model revision checks. Superseded, evicted and cancelled resources close with their mesh stage.
+
+After frustum and Hi-Z selection, a scissored triangle reconstructs the jittered perspective or orthographic ray in view space. The shader clips against the chunk, skips uniform blocks and steps through mixed ones at 1/16-block spacing. It advances tied axes together within 0.00003 fine-cell ray units, choosing X then Y then Z for the normal. A near point inside solid sees its first exit. Chunk outer faces are closed independently as in sealed mesh snapshots. The hit writes projected fragment depth and supplies its outward normal, material tile and colour to the shared voxel lighting and fog shader. Unit 14 replaces the local reflection cubemap on these draws. The shadow and reflection passes see the coarse proxy, so small openings can cast solid shadows. Terrain corner palette blending is omitted. Picking and collision use the original world data.
+
+F3 **Traced** counts submitted camera traversal draws when nonzero. **Budget** counts the mesh limit encounter, including successful switches. **Coarse** excludes proxies with a live traversal texture. Installed mesh totals include the proxy, submitted mesh totals exclude it on traced camera draws, and detail upload bytes include texture slices. Mesh draw counters do not include the fullscreen triangle.
+
+### Reproduction
+
+Use a desktop GL context and a fresh output directory. The classpath separator shown is for Linux.
+
+```sh
+git rev-parse HEAD
+mvn -pl voxel-core -Dtest=BrickTraversalTest,BlockRaycasterTest,MeshDataGeneratorTest,PagedMeshTest,DetailedMeshSchedulerTest,DensityStatsTest,VoxelModelTest test
+mvn -DskipTests package
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+javac -cp "$JAR" -d target/brick-smoke deploy/BrickTraversalSmoke.java
+java -cp "$JAR:target/brick-smoke" dev.jayms.render.BrickTraversalSmoke
+java -Dvoxel.brickTraversal=true -Ddensity.blocks=28 -Ddensity.settle=true -Drecord=true -cp "$JAR" deploy/DensityReplay.java target/brick-replay fragment 960 540
+```
+
+The smoke reads a floating-point colour and depth target. Its independent CPU reference sorts all fine-grid plane crossings and samples the intervals using the chunk's material API. It checks 21 directed rays, 1,024 tied-plane seam cases and 8,192 seeded rays with exact normals and IDs and an absolute window-depth tolerance of 0.0001. Cases cover both projections, compensated jitter, six axes, diagonals, seams, empty space, near clipping, solid interiors and edits. It also checks foreground rejection, daylight response, picking, a water neighbour, glass exclusion, stale partial uploads, eviction and disposal. This measures correctness at sampled pixels, not frame throughput or performance on other GPUs.

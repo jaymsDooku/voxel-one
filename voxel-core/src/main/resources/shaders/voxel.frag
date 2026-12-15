@@ -1,8 +1,12 @@
 #version 330 core
 #define ATM_SCENE 1
 #include "shaders/atmosphere-common.glsl"
+#ifdef BRICK_TRAVERSAL
+#include "shaders/brick.glsl"
+#else
 in vec3 vColor,vNormal,vWorldPosition;
 flat in vec3 vSurface;
+#endif
 out vec4 fragColor;
 uniform float uDaylight;
 uniform int uVertexColor,uFog,uLightingEnabled,uShadowEnabled,uHeld;
@@ -17,7 +21,9 @@ uniform sampler2DArray uMaterials;
 uniform mat4 uShadowMatrix[3];
 uniform int uTransportReady,uClusterReady,uProbeReady;
 uniform vec3 uProbeCenter;
+#ifndef BRICK_TRAVERSAL
 uniform samplerCube uReflectionProbe;
+#endif
 uniform vec3 uClusterOrigin;
 uniform isampler3D uClusters;
 uniform isamplerBuffer uLightIndices;
@@ -121,6 +127,11 @@ vec3 probeIrradiance(vec3 p,vec3 N){
     return total/max(.1,weight);
 }
 void main(){
+#ifdef BRICK_TRAVERSAL
+    uint material;
+    if(!brickHit(material))discard;
+    if(uBrickDiagnostic==1){fragColor=vec4(vNormal,float(material));return;}
+#endif
     if(vSurface.z==-2.)discard;
     vec3 N=normalize(vNormal),L=normalize(-uLightDirection);vec3 albedo=uVertexColor==1?vColor:uColor;
     if(uLightingEnabled==0){fragColor=vec4(albedo*(.35+.65*max(dot(N,L),0.)),1.-uTransparency);return;}
@@ -163,6 +174,7 @@ void main(){
     float rough=uVertexColor==1?vSurface.y:.85;
     vec3 F=vec3(.04)+(1.-vec3(.04))*pow(1.-max(dot(N,V),0.),5.);
     vec3 reflection=uLocalReflection==1?textureLod(uEnvironment,reflect(-V,N),rough*7.).rgb*(uPlanetLighting==1&&uHeld==0?skyVisibility:1.):vec3(0);
+#ifndef BRICK_TRAVERSAL
     if(uLocalReflection==1&&uProbeReady==1&&uHeld==0&&all(lessThan(abs(vWorldPosition-uProbeCenter),vec3(32)))){
         vec3 direction=reflect(-V,N),safe=sign(direction)*max(abs(direction),vec3(.0001));
         vec3 bounds=uProbeCenter+sign(direction)*32.;vec3 times=(bounds-vWorldPosition)/safe;
@@ -170,6 +182,7 @@ void main(){
         float weight=1.-smoothstep(24.,32.,max(abs(vWorldPosition.x-uProbeCenter.x),max(abs(vWorldPosition.y-uProbeCenter.y),abs(vWorldPosition.z-uProbeCenter.z))));
         reflection=mix(reflection,textureLod(uReflectionProbe,corrected,rough*6.).rgb,weight);
     }
+#endif
     float emission=uModelEmission+(uVertexColor==1?vSurface.x:0.);
     rough=clamp(rough,.08,1.);vec3 H=normalize(V+L);
     float NoL=max(dot(N,L),0.),NoV=max(dot(N,V),.001),NoH=max(dot(N,H),0.);

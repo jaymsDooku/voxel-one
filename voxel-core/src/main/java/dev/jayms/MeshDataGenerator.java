@@ -67,7 +67,29 @@ public final class MeshDataGenerator {
         if (out.indices.count != 0 || !chunk.isEmpty()) out.flush();
     }
 
-    /** A first-load proxy only. Use one representative occupied material per partial block. */
+    /** Count the same greedy faces without allocating pages for pathological edited regions. */
+    static boolean exceedsBudget(Chunk chunk) {
+        if (!chunk.hasFractional()) return false;
+        // One edited block contributes at most 12,288 faces. Avoid a second traversal
+        // on ordinary terrain. The streaming writer still guards every emitted quad.
+        int edited = 0;
+        for (int i=0; i<4096; i++) {
+            int x=i&15, y=i>>8, z=i>>4&15;
+            if (chunk.getBlock(x,y,z)==Blocks.PARTIAL && chunk.generatedAt(x,y,z)==null) edited++;
+        }
+        if (edited < 24) return false;
+        var count = new Scratch();
+        count.countOnly = true;
+        count.maxBytes = MAX_STAGED_BYTES;
+        try {
+            emit(chunk, count);
+            return false;
+        } catch (BudgetExceeded limit) {
+            return true;
+        }
+    }
+
+    /** An auxiliary or first-load proxy. Use one representative occupied material per partial block. */
     static Chunk coarse(Chunk source) {
         Chunk proxy = new Chunk();
         proxy.terrainVersion = source.terrainVersion;
@@ -202,6 +224,7 @@ public final class MeshDataGenerator {
 
     private static void appendQuad(Scratch out, Face face, int type) {
         int first = out.beginQuad();
+        if (out.countOnly) return;
         float[] color = Blocks.color(faceMaterial(type, face.dy()));
         float[] corners = face.vertices();
         for (int vertex = 0; vertex < QUAD_VERTICES; vertex++) {
@@ -303,13 +326,14 @@ public final class MeshDataGenerator {
         int cellY = by * CELLS_PER_BLOCK;
         int cellZ = bz * CELLS_PER_BLOCK;
         try {
-            var geometry =
-                    ModelMesher.mesh(
-                            CELLS_PER_BLOCK,
-                            (x, y, z) ->
-                                    WorldVoxels.surfaceColor(
-                                            chunk.value(cellX + x, cellY + y, cellZ + z)),
-                            MAX_PARTIAL_QUADS);
+            ModelMesher.VoxelSampler sampler = (x,y,z) ->
+                    WorldVoxels.surfaceColor(chunk.value(cellX + x, cellY + y, cellZ + z));
+            if (out.countOnly) {
+                out.emitted += (long) QUAD_BYTES * ModelMesher.count(CELLS_PER_BLOCK, sampler, MAX_PARTIAL_QUADS);
+                if (out.emitted > out.maxBytes) throw new BudgetExceeded(Limit.PAYLOAD);
+                return;
+            }
+            var geometry = ModelMesher.mesh(CELLS_PER_BLOCK, sampler, MAX_PARTIAL_QUADS);
             float[] vertices = geometry.vertices();
             for (int q = 0; q < geometry.quads(); q++) {
                 int first = out.beginQuad();
@@ -388,7 +412,7 @@ public final class MeshDataGenerator {
     private static final class Scratch {
         final FloatBuilder vertices = new FloatBuilder();
         final IntBuilder indices = new IntBuilder();
-        boolean detailed;
+        boolean detailed, countOnly;
         Chunk chunk;
         Consumer<MeshData> sink;
         int pageQuads;
