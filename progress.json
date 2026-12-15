@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T22:03:27+00:00",
+  "updatedAt": "2026-12-15T22:13:30+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8599,11 +8599,76 @@
           "kind": "report",
           "label": "ft13raw check33 Measure.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13raw-check33-Measure.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 final.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-final.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 control.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-control.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft13 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft13-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "PR #396 matches all 134,784,000 raw HDR and depth values on each GL path. A pre-existing invalid RGB pixel occurs on both paths. The shortcut ran on all 6,290,389 sampled material pixels. Whole-frame timing in progress.",
-      "updatedAt": "2026-12-15T22:03:27+00:00"
+      "note": "FT-013 trial rejected after warm p95 rose 8.0% at 640\u00d7360 and 1.9% at 1080p on Mesa software. PR #396 retains the filter regression test and findings. Production unchanged.",
+      "updatedAt": "2026-12-15T22:13:30+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
