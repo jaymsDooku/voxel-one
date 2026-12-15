@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T18:05:26+00:00",
+  "updatedAt": "2026-12-15T18:11:13+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8519,11 +8519,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/233"
+        },
+        {
+          "kind": "link",
+          "label": "Changes and review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/390"
+        },
+        {
+          "kind": "link",
+          "label": "Trial contract",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/343336431dc7d1f9ee59534115e81ac3dd88ed42/deploy/mixed/README.md"
         }
       ],
       "status": "in_progress",
-      "note": "Short loopback Sandbox pilot with 204 desktop and 52 gateway sessions verified edits, rejoin, restart and drain. Nearby pose age p95 reached 216 ms against a 200 ms target. Profiling relay and client load before long trials. No capacity claim.",
-      "updatedAt": "2026-12-15T17:46:33+00:00"
+      "note": "PR #390 in source review. All three 30-second pilots passed measured latency and mobile recovery checks. Cold-start p95 pose age exceeded 200 ms at 256. Sustained trials pending. No production capacity change.",
+      "updatedAt": "2026-12-15T18:11:13+00:00"
     },
     {
       "id": "perf-09",
