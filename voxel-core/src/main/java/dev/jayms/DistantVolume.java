@@ -19,13 +19,13 @@ final class DistantVolume {
     private int remaining = MAX_BRICKS, fallback;
 
     record Stats(int bricks,int ones,int twos,int fours,int eights,int descended,int fallback) {}
-    private record Quad(Face face,int x,int y,int z,int w,int h,int d,int type) {}
+    record Quad(Face face,int x,int y,int z,int w,int h,int d,int type) {}
 
     private static final class Group {
         final int x,z;
         int floor = NONE;
         final BitSet layers = new BitSet();
-        final VoxelBrick[] bricks = new VoxelBrick[(NONE-Terrain.MIN_Y)/8];
+        final BrickHierarchy.Surface[] bricks = new BrickHierarchy.Surface[(NONE-Terrain.MIN_Y)/8];
         final int[] counts = new int[5];
         final List<DistantStructures.Box> pieces = new ArrayList<>();
         Group(int x,int z) { this.x=x; this.z=z; }
@@ -144,7 +144,7 @@ final class DistantVolume {
         int[] ground = new int[64];
         // Visit layers bottom up. Keep roofs over underground gaps and
         // portal rims at full height even when the air is in the brick below.
-        boolean[] gap = new boolean[64];
+        long gap=0;
         if (g.floor!=NONE) {
             int high = g.floor;
             for (int x=0;x<8;x++) for (int z=0;z<8;z++) {
@@ -159,35 +159,24 @@ final class DistantVolume {
         remaining -= g.layers.cardinality();
         for (int l=g.layers.nextSetBit(0);l>=0;l=g.layers.nextSetBit(l+1)) {
             check();
-            VoxelBrick brick = g.bricks[l] = new VoxelBrick();
-            for (int z=0;z<8;z++) for (int x=0;x<8;x++) for (int y=0;y<8;y++) {
-                int wx=tile.x()+g.x+x, wy=Terrain.MIN_Y+l*8+y, wz=tile.z()+g.z+z;
-                int i = VoxelBrick.index(x,y,z);
-                int column = x+8*z;
-                if (gap[column] && wy==ground[column]) brick.protectedShape[i] = true;
-                var edit = source.edit(wx,wy,wz);
-                if (edit!=null) {
-                    brick.protectedShape[i] = true;
-                    if (edit.depth()==0 && edit.type()==Blocks.LED) {
-                        g.pieces.add(new DistantStructures.Box(g.x+x,wy,g.z+z,1,1,1,Blocks.LED,edit.color()));
-                    } else if (edit.depth()!=0) {
-                        var world = new WorldVoxels(terrain);
-                        for (var piece : source.pieces(wx,wy,wz)) world.apply(piece);
-                        DistantStructures.pieces(world.cell(wx,wy,wz),g.pieces,g.x+x,wy,g.z+z,0,0,0,16);
-                        if (g.pieces.size()*6>MAX_FACES) return false;
-                    } else if (solid(edit.type())) brick.material[i] = edit.type();
-                    else if (edit.type()==Blocks.WATER) return false;
-                } else if (g.floor!=NONE && wy<=ground[x+8*z]) {
-                    var cell = terrain.cell(wx,wy,wz);
-                    int type = cell.topMaterial();
-                    if (type==Blocks.WATER) return false;
-                    if (solid(type)) brick.material[i] = type;
-                    else brick.protectedShape[i] = true;
+            int wx=tile.x()+g.x, wy=Terrain.MIN_Y+8*l, wz=tile.z()+g.z;
+            var entry=source.hierarchy.sample(source,terrain,wx,wy,wz,g.floor==NONE?null:ground,gap);
+            if (entry==null) return false;
+            gap|=entry.gaps;
+            for (var edit : entry.edits) {
+                if (edit==null) continue;
+                int x=edit.x()-tile.x(),y=edit.y(),z=edit.z()-tile.z();
+                if (edit.depth()==0 && edit.type()==Blocks.LED) {
+                    g.pieces.add(new DistantStructures.Box(x,y,z,1,1,1,Blocks.LED,edit.color()));
+                } else if (edit.depth()!=0) {
+                    var world = new WorldVoxels(terrain);
+                    for (var piece : source.pieces(edit.x(),y,edit.z())) world.apply(piece);
+                    DistantStructures.pieces(world.cell(edit.x(),y,edit.z()),g.pieces,x,y,z,0,0,0,16);
+                    if (g.pieces.size()*6>MAX_FACES) return false;
                 }
-                if (g.floor!=NONE && wy<=ground[column] && brick.material[i]==Blocks.AIR)
-                    gap[column] = true;
             }
-            brick.select(tile.step(),g.counts);
+            var surface=g.bricks[l]=source.hierarchy.select(entry,tile.step());
+            surface.cut.count(g.counts);
         }
         return true;
     }
@@ -202,7 +191,7 @@ final class DistantVolume {
         if (g==null) return false;
         if (g.floor!=NONE && y<g.floor) return true;
         var brick = g.bricks[layer(y)];
-        return brick!=null && brick.cut[VoxelBrick.index(x&7,y&7,z&7)]!=0;
+        return brick!=null && brick.cut.get(x&7,y&7,z&7)!=0;
     }
 
     private void mesh(Group g) {
@@ -211,11 +200,31 @@ final class DistantVolume {
             check();
             int base = Terrain.MIN_Y+8*l;
             var brick = g.bricks[l];
+            // Interior cells depend only on the cut. Recheck exactly the six
+            // touching planes, including after an ownership rollback.
+            long[] mask=new long[6];
+            for (Face f:Face.values()) for(int v=0;v<8;v++) for(int u=0;u<8;u++) {
+                int x=f.dx()==0 ? u : f.dx()>0 ? 7 : 0;
+                int y=f.dy()==0 ? (f.dx()==0?v:u) : f.dy()>0 ? 7 : 0;
+                int z=f.dz()==0 ? v : f.dz()>0 ? 7 : 0;
+                if (brick.cut.get(x,y,z)!=0 && occupied(g.x+x+f.dx(),base+y+f.dy(),g.z+z+f.dz()))
+                    mask[f.ordinal()]|=1L<<(u+8*v);
+            }
+            var cached=source.hierarchy.lookup(brick,mask);
+            if (cached!=null) {
+                faces.addAll(cached);
+                if (faces.size()>MAX_FACES) return;
+                continue;
+            }
+            int begin=faces.size(), bx=g.x+tile.x(), bz=g.z+tile.z();
             for (Face f : Face.values()) for (int s=0;s<8;s++) {
                 for (int v=0;v<8;v++) for (int u=0;u<8;u++) {
                     int x = f.dx()!=0?s:u, y = f.dy()!=0?s:f.dx()!=0?u:v, z = f.dz()!=0?s:v;
-                    int type = brick.cut[VoxelBrick.index(x,y,z)];
-                    plane[u+8*v] = type!=0 && !occupied(g.x+x+f.dx(),base+y+f.dy(),g.z+z+f.dz()) ? type : 0;
+                    int type = brick.cut.get(x,y,z);
+                    boolean edge=s==(f.dx()+f.dy()+f.dz()>0 ? 7 : 0);
+                    boolean hidden=edge ? (mask[f.ordinal()]&(1L<<(u+8*v)))!=0
+                            : brick.cut.get(x+f.dx(),y+f.dy(),z+f.dz())!=0;
+                    plane[u+8*v]=hidden ? 0 : type;
                 }
                 for (int v=0;v<8;v++) for (int u=0;u<8;u++) {
                     int i=u+8*v, type=plane[i];
@@ -227,12 +236,13 @@ final class DistantVolume {
                         h++;
                     }
                     for (int k=0;k<h;k++) Arrays.fill(plane,i+8*k,i+8*k+w,0);
-                    if (f.dx()!=0) faces.add(new Quad(f,g.x+s,base+u,g.z+v,1,w,h,type));
-                    else if (f.dy()!=0) faces.add(new Quad(f,g.x+u,base+s,g.z+v,w,1,h,type));
-                    else faces.add(new Quad(f,g.x+u,base+v,g.z+s,w,h,1,type));
+                    if (f.dx()!=0) faces.add(new Quad(f,bx+s,base+u,bz+v,1,w,h,type));
+                    else if (f.dy()!=0) faces.add(new Quad(f,bx+u,base+s,bz+v,w,1,h,type));
+                    else faces.add(new Quad(f,bx+u,base+v,bz+s,w,h,1,type));
                     if (faces.size()>MAX_FACES) return;
                 }
             }
+            source.hierarchy.store(brick,mask,faces.subList(begin,faces.size()));
         }
     }
 
@@ -245,7 +255,7 @@ final class DistantVolume {
             for (var b : g.pieces) for (Face side : Face.values())
                 mesh.face(side,b.x(),b.y(),b.z(),b.width(),b.height(),b.depth(),b.material(),b.color());
         }
-        for (var q : faces) mesh.face(q.face,q.x,q.y,q.z,q.w,q.h,q.d,q.type);
+        for (var q : faces) mesh.face(q.face,q.x-tile.x(),q.y,q.z-tile.z(),q.w,q.h,q.d,q.type);
         return new Stats(n,counts[0],counts[1],counts[2],counts[3],counts[4],fallback);
     }
 }
