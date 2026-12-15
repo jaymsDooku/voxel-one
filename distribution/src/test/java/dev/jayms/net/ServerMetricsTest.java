@@ -199,9 +199,14 @@ class ServerMetricsTest {
                 assertTrue(stalled.activity().get(COMMAND).lockWait().oldestActiveNanos() > 0);
                 assertEquals(0, stalled.activity().get(COMMAND).work().active());
                 assertEquals(0, stalled.backlog().oldestPendingNanos());
+                long completedTicks = stalled.activity().get(TICK).work().completed();
                 save.release.countDown();
                 task.get(5, TimeUnit.SECONDS);
-                until(() -> server.metricsSnapshot().activity().get(COMMAND).work().completed() == 1);
+                until(() -> {
+                    var activity = server.metricsSnapshot().activity();
+                    return activity.get(COMMAND).work().completed() == 1
+                            && activity.get(TICK).work().completed() > completedTicks;
+                });
                 assertTrue(server.metricsSnapshot().activity().get(TICK).work().totalNanos() > 0);
             } finally {
                 writer.release.countDown();
