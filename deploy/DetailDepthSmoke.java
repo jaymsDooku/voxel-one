@@ -46,7 +46,7 @@ public final class DetailDepthSmoke {
                 near.markDirty(); // The installed mixed page is still the colour source.
                 distant.settings(512,12);
                 distant.update(world,8,12);
-                boolean active=Boolean.getBoolean("voxel.detailDepth") && !Boolean.getBoolean("voxel.opaqueDetail");
+                boolean active=Boolean.parseBoolean(System.getProperty("voxel.detailDepth","true")) && !Boolean.getBoolean("voxel.opaqueDetail");
                 for (boolean ortho:new boolean[]{false,true}) {
                     renderer.settings.taa=ortho;
                     renderer.settings.clouds=ortho;
@@ -84,7 +84,7 @@ public final class DetailDepthSmoke {
                 glColorMaski(0,true,true,true,true);
             }
             check(glGetError()==GL_NO_ERROR,"GL error");
-            System.out.println("PASS detail depth requested="+Boolean.getBoolean("voxel.detailDepth")+" "+glGetString(GL_VERSION));
+            System.out.println("PASS detail depth requested="+Boolean.parseBoolean(System.getProperty("voxel.detailDepth","true"))+" "+glGetString(GL_VERSION));
         } finally {
             glfwDestroyWindow(window);
             glfwTerminate();

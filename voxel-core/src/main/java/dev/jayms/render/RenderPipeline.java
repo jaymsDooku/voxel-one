@@ -628,7 +628,7 @@ public final class RenderPipeline implements AutoCloseable {
 
     private final String lateSkyOverride = System.getProperty("voxel.lateSky");
     private final double[] depthRange = new double[2];
-    private final boolean detailDepth = Boolean.getBoolean("voxel.detailDepth");
+    public final boolean detailDepth = Boolean.parseBoolean(System.getProperty("voxel.detailDepth", "true"));
     private boolean depthPending;
     public int depthPages;
     public long depthQuads;

@@ -44,6 +44,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private DistantTerrainRenderer distant;
     private RenderPipeline pipeline;
     // The same source can run against a client predating the experimental shader.
+    private boolean depthRequested;
     private java.lang.reflect.Field opaqueChunks,opaqueQuads,lateSky,depthPages,depthQuads;
     private java.lang.reflect.Method simplePost;
     private WorldVoxels.History.Undo undo;
@@ -205,6 +206,11 @@ public final class DenseCityReplay implements Main.FrameObserver {
         try {
             depthPages=RenderPipeline.class.getField("depthPages");
             depthQuads=RenderPipeline.class.getField("depthQuads");
+            try {
+                depthRequested=RenderPipeline.class.getField("detailDepth").getBoolean(pipeline);
+            } catch (NoSuchFieldException optInClient) {
+                depthRequested=Boolean.getBoolean("voxel.detailDepth");
+            }
         } catch (NoSuchFieldException previousClient) {
             if (Boolean.getBoolean("voxel.detailDepth")) throw previousClient;
         }
@@ -432,7 +438,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 +","+(opaqueQuads==null?0:opaqueQuads.getLong(pipeline))
                 +","+(lateSky!=null && lateSky.getBoolean(pipeline))
                 +","+(simplePost!=null && (boolean)simplePost.invoke(pipeline))
-                +","+Boolean.getBoolean("voxel.detailDepth")
+                +","+depthRequested
                 +","+(depthPages==null?0:depthPages.getInt(pipeline))
                 +","+(depthQuads==null?0:depthQuads.getLong(pipeline)));
         if ((cold+durations.size())%100==0) frames.flush();
