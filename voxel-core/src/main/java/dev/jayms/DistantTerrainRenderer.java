@@ -25,6 +25,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     public record Stats(int wanted, int resident, long bytes, int pending, int deferred,
                         int maxTiles, long maxBytes, boolean pressure,
                         int selected, int submitted, int parentDraws, List<Integer> lodDraws,
+                        int coarsened, int refined,
                         long lastBuildNanos, long uploadNanos, long uploadBytes) {}
 
     /** Snapshot on the render thread. Submitted and step counts exclude transition parents. */
@@ -32,7 +33,9 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         return new Stats(cache.wanted(), meshes.size(), meshBytes, pending.size(), cache.deferred(),
                 cache.maxTiles(), cache.maxBytes(), cache.deferred() > 0,
                 selectedCache.size(), rendered - parentDraws, parentDraws,
-                Arrays.stream(lodDraws).boxed().toList(), lastBuildNanos, uploadNanos, uploadBytes);
+                Arrays.stream(lodDraws).boxed().toList(),
+                plan == null ? 0 : plan.coarsened(), plan == null ? 0 : plan.refined(),
+                lastBuildNanos, uploadNanos, uploadBytes);
     }
 
     private final ThreadPoolExecutor worker =
@@ -50,6 +53,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private Map<String, Protocol.Edit> edits = Map.of();
     private long revision = -1;
     private DistantTerrainPlan plan;
+    private final TerrainMeasurements measurements = new TerrainMeasurements();
     private int cacheMiB = 128;
     private final DistantTerrainCache cache = new DistantTerrainCache(cacheMiB);
     private boolean planDirty;
@@ -119,14 +123,23 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     }
 
     public void update(World world, float x, float z) {
-        if (terrain.stressGrid() != world.terrain().stressGrid()) terrain.stressGrid(world.terrain().stressGrid());
+        if (terrain.stressGrid() != world.terrain().stressGrid()) {
+            remove(t -> true);
+            cache.invalidate(t -> true);
+            measurements.reset();
+            terrain.stressGrid(world.terrain().stressGrid());
+            planDirty = true;
+        }
         int px = Math.floorDiv((int) Math.floor(x), 16) * 16;
         int pz = Math.floorDiv((int) Math.floor(z), 16) * 16;
-        if (plan == null || planDirty || px != centerX || pz != centerZ) {
+        long now = System.nanoTime();
+        boolean moved = plan == null || planDirty || px != centerX || pz != centerZ;
+        if (moved || measurements.due(now, pending.isEmpty() && meshes.size() == cache.limit())) {
             planDirty = false;
             centerX = px;
             centerZ = pz;
-            plan = new DistantTerrainPlan(px,pz,screenProjection,screenHeight,orthographic,Math.max(0,elevation-24),radius,errorPixels);
+            plan = new DistantTerrainPlan(px,pz,screenProjection,screenHeight,orthographic,Math.max(0,elevation-24),radius,errorPixels,measurements::error);
+            measurements.planned(plan, now, !moved);
             cache.replan(plan, px, pz, cacheMiB);
             selectedGeneration = -1;
             remove(t -> !cache.admitted(t));
@@ -156,6 +169,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 if (!reserveGroup(first)) break;
                 var tile = cache.tile(first);
                 var ready = pending.remove(tile).get();
+                measurements.measure(plan, tile, ready.error());
                 MeshData data = ready.data();
                 long bytes = DetailedMeshScheduler.bytes(data);
                 long start = System.nanoTime();
