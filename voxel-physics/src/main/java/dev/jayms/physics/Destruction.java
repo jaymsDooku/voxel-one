@@ -53,7 +53,7 @@ public final class Destruction {
         anchors.remove(c);
         var old = placed.remove(c);
         if (old != null) {
-            physics.bodies.remove(old.collider());
+            physics.removeCollider(old.collider());
             for (var other : physics.bodies) if (other.inverseMass > 0) other.wake();
         }
         world.setBlock(c.x(), c.y(), c.z(), Blocks.AIR);

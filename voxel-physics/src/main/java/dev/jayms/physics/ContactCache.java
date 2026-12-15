@@ -38,6 +38,12 @@ final class ContactCache {
         return (dynamic(b) && !b.sleeping) || movingSupport(b);
     }
 
+    void remove(RigidBody body) {
+        poses.remove(body);
+        patches.keySet().removeIf(pair -> pair.a == body || pair.b == body);
+        solved.removeIf(pair -> pair.a == body || pair.b == body);
+    }
+
     void begin(List<RigidBody> bodies) {
         solved.clear();
         reused = 0;

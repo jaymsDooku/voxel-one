@@ -136,6 +136,58 @@ class VoxelCompoundTest {
         assertTrue(a.velocity.isFinite() && b.velocity.isFinite());
     }
 
+    @Test void snapshotImmediatelyAfterDetachingOccupiedSupports() throws Exception {
+        try (var voxels = new World()) {
+            var world = new PhysicsWorld();
+            var scene = new Destruction(voxels, world);
+            scene.place(O, Blocks.WOOD, false);
+            scene.place(X, Blocks.WOOD, false);
+            scene.place(new Cell(5, 0, 0), Blocks.STONE, true);
+            for (int x : new int[]{0, 5}) {
+                world.bodies.add(new RigidBody(new Vector3f(x + .5f, 1.5f, .5f), new Vector3f(.4f, .5f, .4f), 1));
+                var sensor = new RigidBody(new Vector3f(x + .5f, .5f, .5f), new Vector3f(.1f), 0);
+                sensor.trigger = true;
+                world.bodies.add(sensor);
+            }
+            world.step(DT);
+            assertEquals(2, world.contacts.patches.size());
+            assertEquals(2, world.overlaps().size());
+            assertEquals(2, scene.detach());
+            var replay = new PhysicsReplay(world, 4);
+            var restored = replay.snapshot().restore();
+            var copy = restored.copyWorld();
+            assertEquals(1, copy.contacts.patches.size());
+            assertEquals(1, copy.overlaps().size());
+            assertEquals(1, world.overlaps().size());
+            assertEquals(replay.step(), restored.step());
+        }
+    }
+
+    @Test void triggerTracksGapsButNotContinuousChildHandoffs() throws Exception {
+        for (boolean gap : new boolean[]{true, false}) try (var voxels = new World()) {
+            var world = new PhysicsWorld();
+            world.gravity.zero();
+            var scene = new Destruction(voxels, world);
+            for (int x = 0; x < 3; x++) {
+                scene.place(new Cell(x, 0, 0), Blocks.WOOD, false);
+                if (x != 1) scene.place(new Cell(x, 1, 0), Blocks.WOOD, false);
+            }
+            assertEquals(5, scene.detach());
+            var sensor = world.bodies.get(0);
+            sensor.trigger = sensor.kinematic = true;
+            var probe = new RigidBody(new Vector3f(.5f, gap ? 1.5f : .5f, .5f), new Vector3f(.05f), 1);
+            world.bodies.add(probe);
+            world.step(DT);
+            assertEquals(1, world.overlaps().size());
+            probe.velocity.x = 240;
+            world.step(DT);
+            assertEquals(2.5f, probe.position.x, 1e-5);
+            assertEquals(1, world.overlaps().size());
+            assertEquals(gap ? 1 : 0, world.entered().size());
+            assertEquals(gap ? 1 : 0, world.exited().size());
+        }
+    }
+
     private static byte[] encode(PhysicsWorld world) {
         return WorldState.encode(world, WorldState.ids(world));
     }

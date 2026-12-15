@@ -18,6 +18,23 @@ public final class PhysicsWorld {
         overlaps = Set.copyOf(pairs);
     }
 
+    /** Destruction can be followed immediately by a tick-boundary snapshot. */
+    void removeCollider(RigidBody body) {
+        bodies.remove(body);
+        contacts.remove(body);
+        drift.remove(body);
+        overlaps = without(overlaps, body);
+        entered = without(entered, body);
+        exited = without(exited, body);
+    }
+
+    private static Set<Overlap> without(Set<Overlap> pairs, RigidBody body) {
+        if (pairs.isEmpty()) return pairs;
+        var remaining = new HashSet<>(pairs);
+        remaining.removeIf(pair -> pair.a == body || pair.b == body);
+        return Set.copyOf(remaining);
+    }
+
     public void step(float dt) {
         if(!Float.isFinite(dt)||dt<0||dt>.25f)throw new IllegalArgumentException("Physics time must be 0..0.25 seconds");
         if(dt==0)return;int steps=Math.max(1,(int)Math.ceil(dt/(1f/120)));float h=dt/steps;
@@ -155,18 +172,27 @@ public final class PhysicsWorld {
             var a=bodies.get(i);var b=bodies.get(j);
             if(!(a.trigger||b.trigger)||!a.interacts(b))continue;
             var motion = motionVelocity(a).sub(motionVelocity(b)).mul(elapsed);
-            boolean inside = false, endsInside = false, crossed = false;
+            var intervals = new ArrayList<BoxContact.Passage>();
             for (int u = 0; u < a.boxCount(); u++) for (int v = 0; v < b.boxCount(); v++) {
                 var passage = BoxContact.passage(a.box(u), b.box(v), motion);
-                if (passage == null) continue;
-                crossed = true;
-                inside |= passage.start();
-                endsInside |= passage.end();
+                if (passage != null) intervals.add(passage);
             }
+            if (intervals.isEmpty()) continue;
+            // Union the child intervals. A positive gap implies both an exit
+            // and a new entry, even when both endpoints are inside the parent.
+            intervals.sort(Comparator.comparingDouble(BoxContact.Passage::enter));
             var pair = new Overlap(a, b);
-            if (inside) start.add(pair);
-            if (endsInside) end.add(pair);
-            if (crossed && !inside && !endsInside) {
+            double enter = intervals.get(0).enter();
+            double exit = intervals.get(0).exit();
+            boolean gap = false;
+            for (int k = 1; k < intervals.size(); k++) {
+                var next = intervals.get(k);
+                if (next.enter() > exit) gap = true;
+                exit = Math.max(exit, next.exit());
+            }
+            if (enter < 0) start.add(pair);
+            if (exit > 1) end.add(pair);
+            if (gap || (enter >= 0 && exit <= 1)) {
                 entered.add(pair);
                 exited.add(pair);
             }
