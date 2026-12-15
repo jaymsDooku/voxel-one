@@ -15,6 +15,8 @@ public final class DistantTerrainMesher {
     private record Column(int x, int z) {}
 
     private final Terrain terrain;
+    final BrickHierarchy hierarchy;
+    final Object token=new Object();
     private final DistantStructures structures = new DistantStructures();
     private final Map<Position, Protocol.Edit> edits = new HashMap<>();
     private final Map<Position,List<Protocol.Edit>> pieces = new HashMap<>();
@@ -22,6 +24,11 @@ public final class DistantTerrainMesher {
     private final Map<Column, List<Protocol.Edit>> columns = new HashMap<>();
 
     public DistantTerrainMesher(Terrain terrain, Collection<Protocol.Edit> snapshot) {
+        this(terrain,snapshot,new BrickHierarchy());
+    }
+
+    DistantTerrainMesher(Terrain terrain, Collection<Protocol.Edit> snapshot, BrickHierarchy hierarchy) {
+        this.hierarchy=hierarchy;
         this.terrain = terrain;
         for (var edit : snapshot) {
             structures.index(edit);
@@ -44,6 +51,17 @@ public final class DistantTerrainMesher {
         if (Terrain.detailedVersion(terrain.version)) for (var edit : edits.values())
             if (edit.type()==Blocks.AIR && edit.y()>=Terrain.MIN_Y)
                 lowestAir.merge(new Column(edit.x(),edit.z()),edit.y(),Math::min);
+    }
+
+    Protocol.Edit[] overrides(int x,int y,int z) {
+        var result=new Protocol.Edit[512];
+        for(int dx=0;dx<8;dx++) for(int dz=0;dz<8;dz++) {
+            var column=columns.get(new Column(x+dx,z+dz));
+            if (column==null) continue;
+            for(var change:column) if(change.y()>=y && change.y()<y+8)
+                result[VoxelBrick.index(dx,change.y()-y,dz)]=edit(x+dx,change.y(),z+dz);
+        }
+        return result;
     }
 
     Protocol.Edit edit(int x,int y,int z) { return edits.get(new Position(x,y,z)); }

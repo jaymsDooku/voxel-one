@@ -214,3 +214,7 @@ Local Linux trial on Mesa 25.0.7 llvmpipe (LLVM 19.1.7, 256 bits) with `MESA_GL_
 | 20 hidden checker blocks | Force | 0 | 53,094,960 | 281,516 | 0.591 / 1.826 | 1.060 / 2.154 |
 
 All 1,265,382 RGBA/depth pixel comparisons across 18 scenes matched the bounded mesh path in each GL mode. The smoke checks wall-only controls, openings, dirty and transparent occluders, teleports, orthographic and perspective edges, near and inside cameras, eviction, unsupported state and coarse exclusion. The MSAA guard is exercised by supplying a multisample setting. GL 3.3 generated the full rear geometry. The software renderer benefited from complete occlusion and paid extra work for sparse visible detail. Keep the default off until physical GPUs and representative gameplay provide supporting evidence.
+
+## Distant brick detail
+
+See [Sparse volume LOD](distant-voxel-lod.md) for the hierarchy, edit invalidation and reproducible seam and shape error measurements.

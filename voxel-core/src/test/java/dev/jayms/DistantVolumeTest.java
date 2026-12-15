@@ -22,23 +22,23 @@ class DistantVolumeTest {
 
     @Test void reductionsIncludeYAndSelectDifferentMixedSurfaces() {
         for (int k=0;k<8;k++) {
-            var brick = new VoxelBrick();
+            var input = new VoxelBrick.Input(null);
             int leaf = VoxelBrick.index((k&1)*4,(k&2)*2,(k&4));
-            brick.material[leaf] = WOOD;
-            brick.protectedShape[leaf] = true;
-            brick.select(8,new int[5]);
-            assertEquals(1<<k,brick.mask[VoxelBrick.ROOT]&255);
-            assertEquals(WOOD,brick.cut[leaf]);
+            input.set(leaf,WOOD,true);
+            var brick = new VoxelBrick(input,null);
+            assertEquals(1<<k,brick.root().mask());
+            assertEquals(WOOD,brick.select(8).get((k&1)*4,(k&2)*2,k&4));
         }
         for (int step : new int[]{1,2,4,8}) {
-            var brick = new VoxelBrick();
+            var input = new VoxelBrick.Input(null);
             for (int x=0;x<8;x++) for (int y=0;y<8;y++) for (int z=0;z<8;z++)
-                if (y<5) brick.material[VoxelBrick.index(x,y,z)] = y==4 ? GRASS : STONE;
+                if (y<5) input.material[VoxelBrick.index(x,y,z)] = y==4 ? GRASS : STONE;
             var counts = new int[5];
-            brick.select(step,counts);
+            var cut=new VoxelBrick(input,null).select(step);
+            cut.count(counts);
             assertTrue(counts[Integer.numberOfTrailingZeros(step)]>0);
             assertEquals(switch(step) { case 1->5; case 2->6; case 4->4; default->8; } *64,
-                    Arrays.stream(brick.cut).filter(t->t!=AIR).count());
+                    java.util.stream.IntStream.range(0,512).filter(i->cut.get(i&7,i>>3&7,i>>6)!=AIR).count());
         }
     }
 

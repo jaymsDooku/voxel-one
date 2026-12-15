@@ -65,7 +65,8 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                         thread.setDaemon(true);
                         return thread;
                     });
-    private final Terrain terrain;
+    private Terrain terrain;
+    private final BrickHierarchy hierarchy=new BrickHierarchy();
     private DistantTerrainMesher mesher;
     private final Map<DistantTerrainPlan.Tile, Mesh> meshes = new HashMap<>();
     private final Map<DistantTerrainPlan.Tile, DistantTerrainMesher.Ranges> ranges = new HashMap<>();
@@ -168,7 +169,10 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             remove(t -> true);
             cache.invalidate(t -> true);
             measurements.reset();
+            // Pending cancelled tasks retain their old terrain and overlay.
+            terrain=new Terrain(terrain.seed,terrain.version);
             terrain.stressGrid(world.terrain().stressGrid());
+            revision=-1;
             planDirty = true;
         }
         int px = Math.floorDiv((int) Math.floor(x), 16) * 16;
@@ -195,7 +199,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             remove(drop::contains);
             reprioritize();
             edits = next;
-            mesher = new DistantTerrainMesher(terrain, edits.values());
+            mesher = new DistantTerrainMesher(terrain, edits.values(),hierarchy);
             revision = world.editsVersion();
             casterRevision++;
         }
