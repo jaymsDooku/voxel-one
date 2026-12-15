@@ -104,7 +104,7 @@ public final class DetailDepthSmoke {
         var f=new FrustumIntersection(new Matrix4f(projection).mul(view));
         r.beginWorld(W,H,projection,view,EYE,ortho,v);
         boolean expected=Boolean.parseBoolean(System.getProperty("voxel.lateSky",
-                Boolean.toString(r.settings.clouds || active)));
+                Boolean.toString(r.settings.clouds)));
         check(r.lateSky==expected,"Unexpected sky order");
         int program=glGetInteger(GL_CURRENT_PROGRAM);
         boolean jitter=glGetUniformf(program,glGetUniformLocation(program,"uJitterX"))!=0

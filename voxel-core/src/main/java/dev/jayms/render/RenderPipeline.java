@@ -675,12 +675,10 @@ public final class RenderPipeline implements AutoCloseable {
         }
         depthPages = 0;
         depthQuads = 0;
-        boolean compatible = mainView && canDeferSky();
-        depthPending = compatible && detailDepth && voxel == sharedVoxel && opaqueDetail == null
-                && fullColorMask();
-        lateSky = compatible && (lateSkyOverride == null
-                ? settings.clouds || depthPending
-                : Boolean.parseBoolean(lateSkyOverride));
+        depthPending = detailDepth && mainView && voxel == sharedVoxel && opaqueDetail == null
+                && canDeferSky() && fullColorMask();
+        lateSky = mainView && (lateSkyOverride == null ? settings.clouds : Boolean.parseBoolean(lateSkyOverride))
+                && canDeferSky();
         skyPending = lateSky;
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         prepareSky(projection, view, camera, isometric, jitterX, jitterY);
