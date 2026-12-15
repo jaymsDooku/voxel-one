@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T17:07:52+00:00",
+  "updatedAt": "2026-12-15T17:19:12+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8254,11 +8254,26 @@
           "kind": "report",
           "label": "ft11 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft11-results.md"
+        },
+        {
+          "kind": "link",
+          "label": "FT-012 \u00b7 Skip provably empty work in volumetric clouds",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/385"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 smoke.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-smoke.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft12 rooftop.patch",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft12-rooftop.patch"
         }
       ],
       "status": "in_progress",
-      "note": "FT-011 retained the existing clear-sky default. The trial tied at 155.3 ms p95 across six 640\u00d7360 pairs and went from 650.2 to 655.8 ms across three 1080p pairs on Mesa software rendering.",
-      "updatedAt": "2026-12-15T16:59:43+00:00"
+      "note": "PR #379 merged with clear-sky behaviour unchanged. PR #385 preserves exact HDR and depth on 624 paired frames each on GL 4.5 and 3.3. Measuring warm frame times on the district and on a supplemental rooftop route with visible clouds.",
+      "updatedAt": "2026-12-15T17:19:12+00:00"
     },
     {
       "id": "perf-06",
