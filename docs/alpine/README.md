@@ -6,7 +6,7 @@ How can we make a climb from the valley floor to a summit feel alpine? Start wit
 
 ## Roadmap
 
-Lessons 01 through 05 are available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
+Lessons 01 through 06 are available. The remaining rows describe experiments. Each lesson should explain the maths, trace the Java code, let the reader change one input, and compare the result against a fixed baseline.
 
 | Lesson | Learn | Experiment and compare |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Lessons 01 through 05 are available. The remaining rows describe experiments. Ea
 | 03 | [Domain warping](03-domain-warping.md) | Bend sampling coordinates and compare range shapes from above. |
 | 04 | [Slope and curvature](04-slope-curvature.md) | Distinguish cliffs, scree, crests and hollows on one mountainside. |
 | 05 | [Climate simulation](05-climate-snowline.md) | Compare elevation and temperature rules for alpine zones and snowlines. |
-| 06 | Erosion and drainage | Follow runoff through valleys, streams and waterfalls. |
+| 06 | [Erosion and drainage](06-erosion-drainage.md) | Follow runoff through valleys, streams and waterfalls. |
 | 07 | Vegetation distribution | Compare pine density and treelines on opposing slopes. |
 | 08 | Snow accumulation | Compare wind-scoured ridges, sheltered snowfields and glaciers. |
 | 09 | Materials and rendering | Compare rock, meadow and snow transitions up close and at distance. |
@@ -94,3 +94,17 @@ echo "$out/climate.html"
 ```
 
 Open the printed HTML file. The sampler uses reflection to read the original regional noise. It recovers cooling by subtracting V3 temperature from regional warmth and rejects clipped temperatures where that inference could lose information. The lab checks temperature, cold biome membership and the ground snow flag for all 4,803 sampled columns before drawing the profiles.
+
+## Build the drainage lab
+
+For [Lesson 06](06-erosion-drainage.md), run these commands from the repository root with JDK 17+ and Bash.
+
+```bash
+cd docs/alpine
+out=$(mktemp -d)
+javac -d "$out" ../../voxel-core/src/main/java/dev/jayms/net/{Blocks,LongLruCache,Geography,Terrain}.java DrainageLab.java
+java -cp "$out" DrainageLab "$out/drainage.html"
+echo "$out/drainage.html"
+```
+
+Open the printed HTML file. Java checks both drainage graphs for invalid links, cycles and unaccounted rainfall. The browser checks endpoint totals and lets you inspect each route. Use the arrow keys on the map to move the source or the step slider to follow its path.

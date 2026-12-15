@@ -81,3 +81,5 @@ A proposed alpine rule could use final elevation to identify high ground, region
 **Check your result.** The valley goes from 0 to 41 dry snow columns, while the coast goes from 76 to 110. Stronger cooling makes the original coastal effect more pronounced. The order of the calculations matters as much as the tuning.
 
 **Next lesson.** We will follow runoff downhill and explore how drainage and erosion shape valleys.
+
+[Continue to Lesson 06 · Erosion and drainage](06-erosion-drainage.md)
