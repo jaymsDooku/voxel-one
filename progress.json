@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T09:43:24+00:00",
+  "updatedAt": "2026-12-15T09:43:27+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7034,6 +7034,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #317 merged at 84ca071. 565 tests passed. Moving route p95 177.51 us vs 226.42 us full.",
       "updatedAt": "2026-12-15T09:43:24+00:00"
+    },
+    {
+      "id": "phy-023",
+      "title": "PHY-023 \u00b7 Profile parallel simulation and optional GPU work",
+      "description": "Planning and testing in isolated feature worktree after PR #317 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 208",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/208"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #317 merged.",
+      "updatedAt": "2026-12-15T09:43:27+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
