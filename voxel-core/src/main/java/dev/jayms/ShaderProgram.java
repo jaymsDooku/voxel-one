@@ -23,6 +23,13 @@ public final class ShaderProgram implements AutoCloseable {
         this(readFile(vertexPath), readFile(fragmentPath), null);
     }
 
+    public static ShaderProgram brickTraversal() {
+        String fragment = readFile("shaders/voxel.frag");
+        int start = fragment.indexOf('\n') + 1;
+        return new ShaderProgram(readFile("shaders/fullscreen.vert"),
+                fragment.substring(0,start) + "#define BRICK_TRAVERSAL 1\n" + fragment.substring(start), null);
+    }
+
     /** Capture vertex outputs in buffer order without a fragment stage. */
     public static ShaderProgram transformFeedback(String vertexPath, String... outputs) {
         if (outputs.length == 0) throw new IllegalArgumentException("Missing feedback outputs");

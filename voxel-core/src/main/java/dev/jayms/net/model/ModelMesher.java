@@ -59,6 +59,10 @@ public final class ModelMesher {
         return writer.geometry();
     }
 
+    public static int count(int size, VoxelSampler sampler, int maximumQuads) throws IOException {
+        return traverse(size, sampler, maximumQuads, null);
+    }
+
     private static int traverse(int size, VoxelSampler sampler, int maximumQuads, Writer writer)
             throws IOException {
         int quads = 0;

@@ -4,16 +4,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** One complete, render-thread-owned detail replacement. */
-record DetailMesh(List<Mesh> pages, long quads, long bytes, float waterHeight, boolean coarse)
+record DetailMesh(List<Mesh> pages, long quads, long bytes, float waterHeight, boolean coarse, BrickTexture bricks)
         implements AutoCloseable {
-    static final DetailMesh EMPTY = new DetailMesh(List.of(), 0, 0, Float.NaN, false);
+    static final DetailMesh EMPTY = new DetailMesh(List.of(), 0, 0, Float.NaN, false, null);
 
-    @Override public void close() { pages.forEach(Mesh::close); }
+    @Override public void close() {
+        pages.forEach(Mesh::close);
+        if (bricks != null) bricks.close();
+    }
 
     /** Pages stay private until all uploads have succeeded. */
     static final class Stage implements AutoCloseable {
         private final List<Mesh> pages = new ArrayList<>();
         private long quads, bytes;
+        BrickTexture bricks;
         private float water = Float.NaN;
 
         void check(MeshData data) {
@@ -35,12 +39,14 @@ record DetailMesh(List<Mesh> pages, long quads, long bytes, float waterHeight, b
         }
 
         DetailMesh take(boolean coarse) {
-            var result = new DetailMesh(List.copyOf(pages), quads, bytes, water, coarse);
+            var result = new DetailMesh(List.copyOf(pages), quads, bytes, water, coarse, bricks);
+            bricks = null;
             pages.clear();
             return result;
         }
 
         @Override public void close() {
+            if (bricks != null) bricks.close();
             pages.forEach(Mesh::close);
             pages.clear();
         }

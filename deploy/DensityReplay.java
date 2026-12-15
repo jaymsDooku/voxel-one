@@ -120,12 +120,14 @@ public class DensityReplay implements Main.FrameObserver {
             var pipeline = (dev.jayms.render.RenderPipeline) get("rendering");
             if (chunk == null || chunk.dirty() || chunk.getMesh() == null
                     || !world.renderedColumns().contains(column)
-                    || pipeline.submittedDetailQuads < chunk.installedQuads()) {
+                    || (chunk.brickTexture() != null ? pipeline.traversedChunks == 0
+                            : pipeline.submittedDetailQuads < chunk.installedQuads())) {
                 if (++waited > 1200) throw new AssertionError("Fragment column did not settle");
                 return;
             }
             System.out.println("Extra warmup " + waited + ", fragment pages " + chunk.meshPages().size()
-                    + ", quads " + chunk.installedQuads() + ", coarse " + chunk.coarseMesh());
+                    + ", quads " + chunk.installedQuads() + ", coarse " + chunk.coarseMesh()
+                    + ", traversed " + pipeline.traversedChunks);
         }
         if (i == 12 || i == 26) {
             RenderDebug expected = i == 12 ? RenderDebug.STATS : RenderDebug.LOD;

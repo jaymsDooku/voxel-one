@@ -6,7 +6,7 @@ import java.util.concurrent.Semaphore;
 
 /** One CPU producer and one GL consumer. Slots span all jobs, including the page being uploaded. */
 final class PageStream {
-    record Page(MeshData data, boolean coarse) {}
+    record Page(MeshData data, boolean coarse, BrickData bricks) {}
     private final Semaphore slots;
     private final ArrayDeque<Page> queue = new ArrayDeque<>();
     private boolean closed;
@@ -14,6 +14,10 @@ final class PageStream {
     PageStream(Semaphore slots) { this.slots = slots; }
 
     void send(MeshData data, boolean coarse) {
+        send(data, coarse, null);
+    }
+
+    void send(MeshData data, boolean coarse, BrickData bricks) {
         try {
             slots.acquire();
         } catch (InterruptedException interrupted) {
@@ -25,7 +29,7 @@ final class PageStream {
                 slots.release();
                 throw new CancellationException();
             }
-            queue.addLast(new Page(data, coarse));
+            queue.addLast(new Page(data, coarse, bricks));
         }
     }
 

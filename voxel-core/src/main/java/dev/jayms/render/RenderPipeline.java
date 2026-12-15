@@ -34,7 +34,8 @@ public final class RenderPipeline implements AutoCloseable {
     private int skyBufferOffset;
     private World sceneWorld;
     private long sceneRevision=Long.MIN_VALUE;
-    public int visibleChunks, occludedChunks;
+    private final BrickPass brickPass = Boolean.getBoolean("voxel.brickTraversal") ? new BrickPass() : null;
+    public int visibleChunks, occludedChunks, traversedChunks;
     public long submittedDetailQuads, submittedDetailBytes;
     private final MaterialTextures materials = new MaterialTextures();
     private final WorldLighting lighting = new WorldLighting();
@@ -627,7 +628,7 @@ public final class RenderPipeline implements AutoCloseable {
         frameBudget.begin(settings);
         updateAtmosphere(view, camera, isometric);
         viewProjection.set(projection).mul(view);
-        visibleChunks = occludedChunks = 0;
+        visibleChunks = occludedChunks = traversedChunks = 0;
         submittedDetailQuads = submittedDetailBytes = 0;
         int width = scaled(w);
         int height = scaled(h);
@@ -642,6 +643,10 @@ public final class RenderPipeline implements AutoCloseable {
         drawSky(projection, view, camera, isometric, jitterX, jitterY);
         frameBudget.terrainBegin();
         bindDistantTerrain(projection, view, camera, jitterX, jitterY);
+        if (brickPass != null) {
+            brickPass.camera(projection,view,jitterX,jitterY);
+            bindVoxels(brickPass.shader, projection, view, camera, jitterX, jitterY);
+        }
         bindVoxels(voxel, projection, view, camera, jitterX, jitterY);
     }
 
@@ -896,8 +901,13 @@ public final class RenderPipeline implements AutoCloseable {
         if (chunk.getMesh() == null) return;
         float x=p.chunkX()*16,y=p.chunkY()*16,z=p.chunkZ()*16;
         if (!hiZ.visible(viewProjection,x,y,z)) { occludedChunks++; return; }
-        for (var page : chunk.meshPages()) gpuDraw.draw(page,viewProjection,x,y,z);
         visibleChunks++;
+        if (brickPass != null && chunk.brickTexture() != null) {
+            brickPass.draw(chunk.brickTexture(),x,y,z);
+            traversedChunks++;
+            return;
+        }
+        for (var page : chunk.meshPages()) gpuDraw.draw(page,viewProjection,x,y,z);
         submittedDetailQuads += chunk.installedQuads();
         submittedDetailBytes += chunk.installedBytes();
     }
@@ -943,6 +953,7 @@ public final class RenderPipeline implements AutoCloseable {
         glDeleteVertexArrays(vao);
         materials.close();
         atmosphere.close();
+        if (brickPass != null) brickPass.close();
         sky.close();
         far.close();
         temporal.close();

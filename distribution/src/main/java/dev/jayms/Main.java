@@ -1688,7 +1688,8 @@ public class Main {
                         window.samples(), window.p50(), window.p95(), window.p99()),
                 "Draws " + Mesh.drawCalls() + "  |  Triangles " + Mesh.triangles(),
                 "Chunks " + world.getLoadedChunks().size() + "  |  Visible " + rendering.visibleChunks
-                        + "  |  Occluded " + rendering.occludedChunks,
+                        + "  |  Occluded " + rendering.occludedChunks
+                        + (rendering.traversedChunks > 0 ? "  |  Traced " + rendering.traversedChunks : ""),
                 "Loaded occupied fine cells " + loaded.occupied() + "  |  Logical SVO entries " + loaded.nodes(),
                 String.format(Locale.ROOT, "Installed detail  %d quads / %.3f MiB", loaded.quads(),
                         loaded.bytes() / 1048576.),
