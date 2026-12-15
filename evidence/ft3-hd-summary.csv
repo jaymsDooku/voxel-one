@@ -1,0 +1,3 @@
+run,revision,frames,cold_ms,p50_ms,p95_ms,p99_ms,edit_p95_ms,edits,peak_detail_quads,median_gpu_smoothed_ms,median_shadows_last_ms,median_probes_last_ms,median_terrain_last_ms,median_water_last_ms,median_post_last_ms,median_atmosphere_smoothed_ms,median_table_smoothed_ms,median_atmosphere_last_ms,median_table_last_ms
+cloud3a,38d4d2e06f2f9015f81409f3e3e91a241e929829,100,36255.11,2214.166,2695.466,2723.812,7275.389,3,24359,2120.463,0.0,0.0,4.476,0.0,38.413,14.296,0.218,10.764,0.0
+cloud3b,d78115f6ca17f71096bfb4cfb9d637ad8a0cb0b8,100,21945.96,1399.059,1789.833,1876.858,4498.931,3,24359,1325.184,0.0,0.0,3.221,0.0,33.058,0.468,0.426,0.006,0.0
