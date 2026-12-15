@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T03:13:06+00:00",
+  "updatedAt": "2026-12-15T03:15:23+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6124,11 +6124,26 @@
           "kind": "link",
           "label": "Pull request",
           "url": "https://github.com/jaymsDooku/voxel-one/pull/279"
+        },
+        {
+          "kind": "link",
+          "label": "Final trial",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/dec53d70cf6fc8e78bda3e9a8c19f100df387a26/deploy/session-admission.md"
+        },
+        {
+          "kind": "link",
+          "label": "PR with review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/279"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49451662591"
         }
       ],
-      "status": "in_progress",
-      "note": "Independent review of #279 found that four stalled snapshot writes could prevent further admissions. A deadline and shutdown regression test are in progress. The reviewer reproduced successful 64-session admission and overflow handling.",
-      "updatedAt": "2026-12-15T02:58:58+00:00"
+      "status": "complete",
+      "note": "Merged PR #279 at 13bce0a after independent review and passing checks. Deadline and shutdown tests released all four stalled TLS writes. Repeated 64-session admission with replacement passed. Default remains 32.",
+      "updatedAt": "2026-12-15T03:15:23+00:00"
     },
     {
       "id": "phy-006",
