@@ -44,10 +44,26 @@ public final class PhysicsLab {
                 if(action!=GLFW_PRESS)return;lastKey=key;
                 try {
                     if(key==GLFW_KEY_ESCAPE)glfwSetWindowShouldClose(w,true);
-                    if (key >= GLFW_KEY_1 && key <= GLFW_KEY_5) {
+                    if (key >= GLFW_KEY_1 && key <= GLFW_KEY_6) {
                         int next = key - GLFW_KEY_1 + 1;
-                        if ((next == 5) != (scene.scene == 5)) resetClock();
+                        if (next != scene.scene && (next >= 5 || scene.scene >= 5)) resetClock();
                         scene.scene = next;
+                    }
+                    if (scene.scene==6 && key!=GLFW_KEY_SPACE && key!=GLFW_KEY_F3
+                            && key!=GLFW_KEY_O && key!=GLFW_KEY_F10) {
+                        var c = scene.crossing();
+                        var mode = switch (key) {
+                            case GLFW_KEY_E -> Crossing.Mode.EMPTY;
+                            case GLFW_KEY_C -> Crossing.Mode.OVERLOADED;
+                            case GLFW_KEY_B -> Crossing.Mode.REINFORCED;
+                            case GLFW_KEY_M, GLFW_KEY_R -> c.mode;
+                            default -> null;
+                        };
+                        if (mode!=null) {
+                            scene.restartCrossing(mode, key==GLFW_KEY_M ? !c.manual : c.manual);
+                            resetClock();
+                        }
+                        return;
                     }
                     if ((scene.scene==4 || scene.scene==5) && key==GLFW_KEY_W) {
                         if (!scene.paused) scene.toggleWeather();
@@ -152,19 +168,22 @@ public final class PhysicsLab {
         shader.setInt("uTransmittance",15);
         Vector3f eye=new Vector3f(8+(float)Math.sin(yaw)*distance,12,8+(float)Math.cos(yaw)*distance);
         var projection = new Matrix4f().perspective((float)Math.toRadians(48),(float)width/Math.max(1,height),.1f,100);
+        var crossingView = scene.scene == 6 ? new CrossingView(scene.crossing(), shader, cube) : null;
         var truckView = scene.scene == 5 ? new TruckView(scene.route(), shader, cube) : null;
         var weatherView = scene.scene==4 ? new WeatherView(scene,shader,cube) : null;
         if (weatherView!=null) eye.set(8+(float)Math.sin(yaw-.52f)*distance*.85f,11,8+(float)Math.cos(yaw-.52f)*distance*.85f);
         var waterView = scene.scene == 3 ? new WaterView(scene,shader,cube) : null;
-        var view = truckView != null ? truckView.camera() : waterView != null ? waterView.camera(yaw,distance) :
+        var view = crossingView != null ? crossingView.camera() : truckView != null ? truckView.camera() : waterView != null ? waterView.camera(yaw,distance) :
                 new Matrix4f().lookAt(eye,new Vector3f(8,2,8),new Vector3f(0,1,0));
         shader.setMatrix4("uProjection",projection);
         shader.setMatrix4("uView",view);
         shader.setInt("uVertexColor",0);shader.setInt("uInstanced",0);shader.setInt("uLightingEnabled",0);shader.setFloat("uTransparency",0);shader.setVector3("uLightDirection",-.5f,-1,-.3f);
-        if (truckView != null) {
-            truckView.draw();
+        if (truckView != null || crossingView != null) {
+            if (crossingView != null) crossingView.draw();
+            else truckView.draw();
             ui.begin(width,height);
-            truckView.hud(ui,width,height,scene.paused);
+            if (crossingView != null) crossingView.hud(ui,width,height,scene.paused);
+            else truckView.hud(ui,width,height,scene.paused);
             if (diagnostics != null)
                 PhysicsOverlay.draw(ui, projection.mul(view), width, height, scene, clock, diagnostics);
             ui.end();
@@ -199,7 +218,7 @@ public final class PhysicsLab {
         }
         ui.begin(width,height);ui.rectangle(0,0,width,105,.04f,.06f,.09f,.95f);
         ui.text("VOXEL ONE / PHYSICS LAB",18,15,2);
-        ui.text("1 Collapse   2 Joints   3 Water / fire   4 Cloth / SPH   5 Truck route",18,43,1.4f);
+        ui.text("1 Collapse   2 Joints   3 Water / fire   4 Cloth / SPH   5 Truck route   6 Bridge flood",18,43,1.25f);
         if (waterView!=null || weatherView!=null) {
             if (waterView!=null) waterView.hud(ui,width,height);
             else weatherView.hud(ui,width,height,gpuActive);

@@ -36,7 +36,7 @@ final class PhysicsOverlay {
                 + "   Overlaps " + t.overlaps() + "   Contact visits " + t.contactVisits() + "   Normals "
                 + t.samples().size() + (t.truncated() ? " (truncated)" : ""), 18, top + 75, 1.2f);
         if (scene.scene == 3 || scene.scene == 4 || scene.activeWorld().bodies.size() != t.bodyIds().size()) return;
-        int header = scene.scene == 5 || scene.lastFailure == null ? 105 : 137;
+        int header = scene.scene >= 5 || scene.lastFailure == null ? 105 : 137;
         for (var c : t.samples()) {
             var start = new Vector3f(c.x(), c.y(), c.z());
             var a = project(camera, width, height, start);
@@ -54,7 +54,7 @@ final class PhysicsOverlay {
         // Dynamic and kinematic labels have priority in crowded views.
         // Leave space around the structural-failure marker as well.
         var placed = new ArrayList<Label>();
-        if (scene.scene != 5 && scene.lastFailure != null) {
+        if (scene.scene < 5 && scene.lastFailure != null) {
             var p = project(camera, width, height, scene.lastFailure.cell().center());
             if (p != null) placed.add(new Label(p.x, p.y, 24, 24));
         }

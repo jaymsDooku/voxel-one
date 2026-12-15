@@ -2,7 +2,7 @@
 
 Launch the native playground with `java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-lab` after `mvn package`. The lab uses synthetic scenes. It does not open a network connection, load an account, or edit a city or sandbox save. Escape closes it. F10 records the framebuffer through the game's recorder.
 
-Use 1–5 to switch scenes. In scene 3, V opens or closes the gate, H changes the channel elevation and N freezes or thaws a sealed water sample. S starts a storm, A repeats it with drainage and R returns to the water lab. Scene 5 has its own driving controls described below. In scenes 1–4, D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles uniform wind in scenes 1–3. In scenes 4 and 5 it starts or clears the regional weather cycle. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
+Use 1–6 to switch scenes. Scene 6 replays a truck crossing and river flood. In scene 3, V opens or closes the gate, H changes the channel elevation and N freezes or thaws a sealed water sample. S starts a storm, A repeats it with drainage and R returns to the water lab. Scene 5 has its own driving controls described below. In scenes 1–4, D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles uniform wind in scenes 1–3. In scenes 4 and 5 it starts or clears the regional weather cycle. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
 
 The engine package `dev.jayms.physics` exposes the following systems. Units are blocks/metres, seconds, kilograms and newtons. Simulations use bounded steps; the playground advances at 120 Hz.
 
@@ -502,7 +502,7 @@ The XPBD gust produced maximum downwind offsets from calm of **2.476 m** for clo
 
 On OpenJDK 21.0.13 the median tick cost was **42.03 µs calm** and **47.95 µs active**, about 14% more. The benchmark alternates five warmup and nine measured runs of 1,020 ticks per condition. Timing covers the three wind probes and six stationary tyre queries. It excludes setup, world stepping, soft-body and SPH updates, rendering and recording. These are observations on one host.
 
-The native smoke run exercises both solver settings, GPU integration and the **W** cycle. It checks movement of all three probes, fixed pins, snow, ice and recovery. It saves `physics-cloth-sph.png`, `physics-weather-ice.png`, `physics-weather-thaw.png` and the F10 clip `physics-weather.mp4`.
+The native smoke run exercises both solver settings, GPU integration and the **W** cycle. It checks movement of all three probes, fixed pins, snow, ice and recovery. It saves `physics-cloth-sph.png`, `physics-weather-ice.png` and `physics-weather-thaw.png`. The F10 recording now covers scene 6.
 
 ## City street wear and repair (PHY-019)
 
@@ -707,3 +707,66 @@ Peak position error against full solving was 4.322 mm or less at all three scale
 Both paths advance eight floats per particle at 120 Hz using semi-implicit Euler with −24 m/s² gravity. Every seventh particle is pinned. The test checks 63, 64 and 65 particles around a 64-lane workgroup boundary, then 1,024, 16,384 and 65,536. Across 120 consecutive validation steps the maximum absolute component error was zero for both automatic fallback and software OpenGL. Pins stayed fixed. The shader test allows 0.001 absolute error for driver arithmetic and also checks the final timed arrays within 0.002.
 
 At 65,536 particles, headless p95 was 111 µs for direct CPU integration and 123 µs for automatic fallback. Without a current context the repeated LWJGL capability check allocated 2,104 bytes per call. Known headless loops can call `ComputeParticles.cpu` directly. In the separate native process CPU p95 was 175 µs and software compute p95 was 766 µs. The latter includes a 2 MiB upload, dispatch, memory barrier and a blocking 2 MiB readback each step. Rendering, cloth constraints and fluid transport are excluded. A missing context or GL library selects the CPU path. Native compilation or dispatch failures on an advertised 4.3 context still surface as errors.
+
+## Scene 6 · Bridge load and upstream flooding (PHY-024)
+
+Press **6** in the physics lab to start the seven-second overload replay. The camera looks downstream. Increasing world X points left on screen. The truck starts on the right, runs across the timber panel and brakes on the left approach. In the overload case it still has enough forward speed to clear the falling panel. It ends at X = 14.73 m. The orange slab and two survey posts mark the obstructed section. On the near bank the red room has a low sill and the green room stands one metre higher.
+
+| Key | Action |
+|---|---|
+| E | Restart with a 1,200 kg empty truck |
+| C | Restart with 800 kg of cargo on the original deck |
+| B | Repeat the cargo trial with reinforced timber |
+| M | Restart in manual mode or return to the recording |
+| Up / Down / Left Shift | Apply forward torque, reverse torque or brake during a manual trial |
+| R / Space | Restart the current trial or pause and resume |
+| F3 / F10 | Inspect rigid contacts and timings or record the framebuffer |
+
+The scene holds the last pose after 840 steps. Manual driving uses the same rain and time window. The road is finite. Returning to the scene resumes the selected trial. The native smoke test drives the mode keys, checks the three outcomes and saves the overload clip as `physics-crossing.mp4` along with five `physics-crossing-*.png` stills.
+
+### Reproduce the chain without graphics
+
+The [version 1 input recording](../voxel-physics/src/main/resources/dev/jayms/physics/crossing-v1.csv) specifies seed 209, 120 Hz, 840 ticks and zero-based change points. Values hold until the next row. Throttle begins at tick 48, rain at 180, braking at 342 and rain ends at 780. Only the payload and timber bending limit vary between trials. Build the client with `mvn package` and run from the repository root.
+
+```sh
+java -cp target/voxel-one-1.0-SNAPSHOT-client.jar dev.jayms.physics.CrossingReplay
+java -cp target/voxel-one-1.0-SNAPSHOT-client.jar dev.jayms.physics.CrossingReplay --ticks > crossing.txt
+awk '$2 ~ /^tick=(1|266|336|600|720|840)$/' crossing.txt | diff - docs/crossing-v1-checkpoints.txt
+mvn -pl voxel-physics -am -Dtest=CrossingTest,CrossingBenchmark -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+The [checkpoints](crossing-v1-checkpoints.txt) count completed steps. Failure and obstruction use zero-based input ticks, with −1 for no event. The overloaded case releases its seats at tick 265, first restricts flow at 335 and holds 0.01527 m³ in the low room after 600 steps. At step 266 the detached panel still has zero wet area. This 70-tick delay follows its fall.
+
+The headless run checks all 4,096 chunk cells, fixed material locations, attached and detached timber counts and both water ledgers each step. SHA-256 covers the voxels, rigid poses, velocities, cache, contacts, wheel response, structural state, drainage, room cells, river depth and momentum. The regression compares the three headless traces with synthetic 30, 60 and 144 FPS frame intervals, a total of 7,560 matching per-tick digests. It also checks for unserved CCD time. The checkpoints target the same build and an equivalent floating-point runtime.
+
+### How the deck controls flow
+
+Two bearing cells support a six-by-three panel of 18 one-metre timber cubes at 600 kg/m³. The test uses a longitudinal guide to keep the truck upright and the panel level. The same four suspension rays and normal loads that drive the truck supply downward forces on the struck deck cells. The beam approximation adds self-weight at 9.81 m/s². The scene uses illustrative bending limits of 398 kPa and 650 kPa. These intentionally low values distinguish the two proof loads and leave the global material defaults unchanged.
+
+A demand above its limit releases both seats of the single bonded panel. The structural index detaches the whole connected deck as one rigid compound. Its 18 children retain all 10,800 kg of timber. The abutments are separate from the released assembly. Their 18 stone voxels and the 24 brick foundation voxels remain in place. Wall and truck details are display geometry. The lab assumes simultaneous bearing release and one-way wheel loading. It does not model individual cracks, steering, rollover or a truck striking the water.
+
+The 6 × 16 metre channel starts at 0.3 m depth. A lumped catchment admits 65 m³ of rain and releases 52 m³ after infiltration and pond storage. Water moves along +Z. At Z = 7 the solver intersects the upright child cubes with the wet portion of each metre-wide face. It reduces the signed flux by the covered fraction, transfers the same water between neighbours and reflects pressure on the closed area. Overtopping restores partial flow. The floor contact skin leaves 5.94 m² of effective blockage at peak. The restriction models a porous cross-section. It excludes displaced storage volume, buoyancy and debris transport by current.
+
+The downstream edge drains above a 0.2 m crest. The bank exchanges water with two isolated rooms at 1 and 2 m elevation using local head. The reported upstream depth averages the first seven rows. Individual bank cells can differ from that mean. The flow control runs the same cargo, seat release, slab trajectory and storm with only the face restriction disabled. Its river depths match the obstructed case until first immersion.
+
+| Trial | Peak load kN | Peak demand / limit | Detached cells | Peak upstream m | Net through section m³ | Outfall m³ | Low room m³ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Empty | 11.772 | 0.941 | 0 | 1.019 | 26.418 | 6.507 | 0 |
+| Overloaded | 19.620 | 1.035 | 18 | 1.372 | 8.495 | 3.176 | 1.158 |
+| Reinforced | 19.620 | 0.634 | 0 | 1.019 | 26.418 | 6.507 | 0 |
+| Overloaded, open-flow control | 19.620 | 1.035 | 18 | 1.019 | 26.418 | 6.507 | 0 |
+
+The high room stayed dry throughout. In the overloaded trial, initial water plus rain was 93.8 m³. The final partition was 13 m³ retained upstream in soil and pond, 76.46595 m³ in the river, 1.15822 m³ in the low room and 3.17583 m³ discharged. The largest absolute balance error was below 0.000008 m³. Each step allows the larger of 0.000001 m³ and 0.001% of the water input.
+
+### Cost and related weather checks
+
+On OpenJDK 21.0.13 the benchmark rotated four trials through two warmups and five measured repetitions, or 4,200 steps per row. It excludes scene creation, rendering, diagnostics and hashing. The released panel replaces 18 static deck bodies and ends the beam analysis. Timings vary with JVM warmup and other host work.
+
+| Trial | Median µs | p95 µs |
+|---|---:|---:|
+| Empty | 306 | 597 |
+| Overloaded | 215 | 418 |
+| Reinforced | 321 | 596 |
+| Overloaded, open-flow control | 222 | 563 |
+
+Epic #182 also covers [scene 4 weather and footing](#regional-gusts-snow-and-ice-phy-018) and [city road service after reload](#city-street-wear-and-repair-phy-019). Use **4**, then **W** to observe cloth, cable and vegetation bending, grip loss on ice and thaw. Run `mvn -pl voxel-city -am -Dtest=WeatherTest,RoadWearTest,RoadWearBenchmark -Dsurefire.failIfNoSpecifiedTests=false test` to compare the weather trace and city service. The bus covered 23.2791 m dry and 17.4882 m wet for the same fare and fuel. Saving mid-melt and resuming preserved wear and service comparisons through repair. The city persists its weather clock and road state. Scene 6 is an isolated experiment reset from recorded inputs and does not alter that save.
