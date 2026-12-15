@@ -406,23 +406,25 @@ public final class DistantTerrainMesher {
                 int u = x/step, v = z/step;
                 float h = volume.replaces(x,z) ? tree.ground()+1 : heights[u+1][v+1];
                 if (h <= Terrain.MIN_Y || materials[u+1][v+1] == Blocks.WATER || edited(tree)) continue;
-                float radius = step <= 4 ? 2 : step*.4f;
-                if (intersects(buildings,x+.5f,z+.5f,h,h+tree.height(),radius)) continue;
+                boolean broadleaf = tree.foliage() == Blocks.LEAVES;
+                float width = step <= 4 ? (broadleaf ? 4 : 3)
+                        : Math.min(step*.8f, tree.height() * (broadleaf ? 1f : .65f));
+                if (intersects(buildings,x+.5f,z+.5f,h,h+tree.height(),width/2)) continue;
+                float trunk = Math.max(1, tree.height() - (broadleaf ? 3 : 5));
                 if (step <= 4) {
-                    float trunk = Math.max(1, tree.height() - (tree.foliage() == Blocks.LEAVES ? 3 : 5));
                     mesh.box(x+.5f,h,z+.5f,1,trunk,Blocks.WOOD);
-                    mesh.box(x+.5f,h+trunk,z+.5f,tree.foliage() == Blocks.LEAVES ? 4 : 3,
-                            tree.height()-trunk,tree.foliage());
                 } else {
+                    // The rendered ground and crown close the ends of the support.
+                    for (Face side : Face.values())
+                        if (side.dy() == 0) mesh.face(side,x,h,z,1,trunk,1,Blocks.WOOD);
                     // One sampled tree represents its stand. Feather coverage across
                     // neighbouring dry cells, preserving the local species mixture.
                     int[] weight = tree.foliage() == Blocks.LEAVES ? broad : needles;
                     for (int i = Math.max(0,u-1); i <= Math.min(15,u+1); i++)
                         for (int j = Math.max(0,v-1); j <= Math.min(15,v+1); j++)
                             weight[i*16+j] += 4 - 2*Math.abs(i-u) - 2*Math.abs(j-v);
-                    if (step <= 16)
-                        mesh.box(x+.5f,h,z+.5f,step*.8f,tree.height(),tree.foliage());
                 }
+                mesh.box(x+.5f,h+trunk,z+.5f,width,tree.height()-trunk,tree.foliage());
             }
         }
         if (step < 8) return;
