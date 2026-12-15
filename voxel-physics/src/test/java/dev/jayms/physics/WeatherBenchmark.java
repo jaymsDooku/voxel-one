@@ -17,7 +17,7 @@ class WeatherBenchmark {
             long start=System.nanoTime();
             for(int i=1;i<=ticks;i++) {
                 var frame=mode==1 ? field.frame(i) : null;
-                rig.step(PhysicsClock.DT,true,frame,null);
+                rig.step(PhysicsClock.DT,true,frame);
                 route.truck.body.force.zero();
                 route.truck.body.torque.zero();
                 route.rig.trailer.force.zero();

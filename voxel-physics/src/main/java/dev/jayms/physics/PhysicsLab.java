@@ -122,7 +122,12 @@ public final class PhysicsLab {
                     float[] data=new float[scene.particles.positions.size()*8];
                     for(int i=0;i<scene.particles.positions.size();i++){var p=scene.particles.positions.get(i);var v=scene.particles.velocities.get(i);int k=i*8;data[k]=p.x;data[k+1]=p.y;data[k+2]=p.z;data[k+3]=1;data[k+4]=v.x;data[k+5]=v.y;data[k+6]=v.z;}
                     // Zero gravity here: SPH owns forces; compute advances only the wind drift.
-                    for(int i=0;i<data.length;i+=8){data[i+4]=scene.physics.wind.x*.05f;data[i+5]=0;data[i+6]=0;}
+                    for (int i=0;i<data.length;i+=8) {
+                        var wind=scene.windAt(scene.particles.positions.get(i/8));
+                        data[i+4]=wind.x*.05f;
+                        data[i+5]=0;
+                        data[i+6]=wind.z*.05f;
+                    }
                     compute.integrate(data,clock.executed() * PhysicsClock.DT,0);
                     for(int i=0;i<scene.particles.positions.size();i++)scene.particles.positions.get(i).set(data[i*8],data[i*8+1],data[i*8+2]);
                 }

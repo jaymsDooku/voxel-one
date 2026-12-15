@@ -28,7 +28,7 @@ class WeatherTest {
         var buffer=ByteBuffer.allocate(4096);
         LongConsumer simulate=tick->{
             var f=field.frame(tick+1);
-            rig.step(DT,true,f,null);
+            rig.step(DT,true,f);
             // Fixed poses on a loaded suspension rig. Query all real tyre contacts.
             route.truck.body.force.zero();
             route.truck.body.torque.zero();
@@ -86,8 +86,8 @@ class WeatherTest {
             var pinned=new IdentityHashMap<Deformable.Particle,Vector3f>();
             for(var d:probes) for(var p:d.particles) if(p.inverseMass==0) pinned.put(p,new Vector3f(p.position));
             for(int tick=1;tick<=RegionalWeather.TICKS;tick++) {
-                rig.step(DT,xpbd,weather.frame(tick),null);
-                calm.step(DT,xpbd,null,null);
+                rig.step(DT,xpbd,weather.frame(tick));
+                calm.step(DT,xpbd,null);
                 for(var entry:pinned.entrySet()) {
                     assertEquals(entry.getValue(),entry.getKey().position);
                     assertEquals(0,entry.getKey().velocity.length());
@@ -234,6 +234,30 @@ class WeatherTest {
             var p=scene.character.position;
             var cover=scene.front.surface(p.x,p.z);
             assertTrue(cover.snow()>.6 && cover.ice()==0 && cover.traction()<.8);
+        }
+    }
+
+    @Test void clearingRegionalWeatherCannotRestoreLegacyWind() throws Exception {
+        try (var scene=new PhysicsScene()) {
+            scene.scene=2;
+            scene.physics.wind.x=6;
+            var point=new Vector3f(3,5,4);
+            assertEquals(6,scene.windAt(point).x);
+            scene.scene=4;
+            var reference=new WindRig();
+            for(int tick=0;tick<240;tick++) {
+                if (tick==10 || tick==145) scene.toggleWeather();
+                scene.step(DT,0,new Vector3f(),false);
+                reference.step(DT,true,scene.front);
+                if (tick<10 || tick>=145) {
+                    assertNull(scene.front);
+                    assertEquals(new Vector3f(),scene.windAt(point));
+                }
+                for (int i=0;i<scene.cloth.particles.size();i++)
+                    assertEquals(reference.cloth.particles.get(i).position,scene.cloth.particles.get(i).position);
+            }
+            scene.scene=2;
+            assertEquals(6,scene.windAt(point).x);
         }
     }
 }

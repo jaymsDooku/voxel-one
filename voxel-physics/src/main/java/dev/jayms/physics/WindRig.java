@@ -27,9 +27,8 @@ public final class WindRig {
         }
     }
 
-    public void step(float dt,boolean xpbd,RegionalWeather.Frame frame,Vector3f backgroundWind) {
+    public void step(float dt,boolean xpbd,RegionalWeather.Frame frame) {
         var gravity=new Vector3f(0,-9.81f,0);
-        if (frame==null && backgroundWind!=null) gravity.add(backgroundWind);
         cloth.step(dt,gravity,8,1,xpbd,frame,2.4f);
         cable.step(dt,new Vector3f(0,-9.81f,0),8,1,xpbd,frame,1.2f);
         // The roots constrain direction. Elastic recovery pulls each stem back upright.

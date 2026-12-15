@@ -19,6 +19,12 @@ public final class PhysicsScene implements AutoCloseable {
     private final RegionalWeather weather=new RegionalWeather(RegionalWeather.LAB_SEED);
     public RegionalWeather.Frame front;
 
+    /** Scenes 1–3 retain their independent, uniform wind when leaving the weather lab. */
+    Vector3f windAt(Vector3f position) {
+        if (scene!=4 && scene!=5) return new Vector3f(physics.wind);
+        return front==null ? new Vector3f() : front.wind(position);
+    }
+
     public void toggleWeather() {
         front=front==null || front.tick==RegionalWeather.TICKS ? weather.frame(0) : null;
     }
@@ -126,7 +132,7 @@ public final class PhysicsScene implements AutoCloseable {
             return;
         }
         platform.velocity.set(0,(float)Math.cos(time)*.8f,0);
-        vehicle.force.add(VehicleForces.dragLift(vehicle.velocity,physics.wind,1.2f,4,.8f,.1f,new Vector3f(0,1,0)));
+        vehicle.force.add(VehicleForces.dragLift(vehicle.velocity,windAt(vehicle.position),1.2f,4,.8f,.1f,new Vector3f(0,1,0)));
         for(int i=0;i<4;i++) {
             Vector3f arm=vehicle.rotation.transform(new Vector3f(i%2==0?-.8f:.8f,0,i<2?-1.3f:1.3f));
             Vector3f point=new Vector3f(vehicle.position).add(arm);
@@ -147,7 +153,7 @@ public final class PhysicsScene implements AutoCloseable {
         physics.step(dt, diagnostics, tick);character.step(physics,dt,walking,jump,scene==4 ? front : null);
         if(scene==3) {FluidGrid.erode(erosionHeight,erosionWater,sediment,12,dt,.6f);}
         if (scene==4) {
-            windRig.step(dt,xpbd,front,physics.wind);
+            windRig.step(dt,xpbd,front);
             soft.step(dt,new Vector3f(0,-9.81f,0),8,1,xpbd);
             particles.step(dt,new Vector3f(0,-9.81f,0),1);
         }

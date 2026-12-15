@@ -123,7 +123,7 @@ final class WeatherView {
         ui.text(status+"     "+(scene.xpbd ? "XPBD" : "PBD")+"     "+(gpu ? "GPU" : "CPU"),400,16,1.55f);
         ui.rectangle(0,height-67,width,67,.04f,.06f,.09f,.95f);
         ui.text(String.format(Locale.ROOT,"Wind %.1f m/s     Surface %.1f C     Snow %.0f%%     Ice %.0f%%     Grip %.0f%%",
-                frame==null ? 0 : frame.wind(point).length(),surface==null ? 5 : surface.kelvin()-273.15,
+                scene.windAt(point).length(),surface==null ? 5 : surface.kelvin()-273.15,
                 surface==null ? 0 : 100*surface.snow(),surface==null ? 0 : 100*surface.ice(),
                 surface==null ? 100 : 100*surface.traction()),18,height-54,1.4f,.6f,.91f,1,1);
         ui.text("Local conditions at yellow walker     W  Start / clear    F3  Diagnostics    F10  Record",18,height-27,1.2f);
