@@ -11,6 +11,8 @@ public final class PhysicsScene implements AutoCloseable {
     public final Destruction destruction=new Destruction(voxels, physics, PhysicalMaterials.DEFAULTS,
             Destruction.Boundaries.ISOLATED, 8192);
     public final FluidGrid fluid=new FluidGrid(12,6,8);public final ShallowWater shallow=new ShallowWater(12,8);
+    public final WaterCoupler water;
+    public boolean highChannel = true;
     public final Deformable cloth=Deformable.cloth(8,6,.5f,new Vector3f(2,6,4),.0001f);
     public final Deformable soft=Deformable.softBody(new Vector3f(8,5,4),1.4f,.0002f);
     public final ParticleFluid particles=new ParticleFluid();
@@ -51,12 +53,32 @@ public final class PhysicsScene implements AutoCloseable {
         RigidBody spring=new RigidBody(new Vector3f(11,5,5),new Vector3f(.3f),1);spring.layer=2;physics.bodies.add(spring);physics.joints.add(new Constraints.Spring(hingeBase,spring,2,30,5));
         RigidBody trigger=new RigidBody(new Vector3f(3,2,10),new Vector3f(1,1,1),0);trigger.trigger=true;trigger.layer=4;physics.bodies.add(trigger);
         vehicle=new RigidBody(new Vector3f(7,2.1f,11),new Vector3f(1,.4f,1.8f),1200);vehicle.friction=.8f;vehicle.layer=8;physics.bodies.add(vehicle);
-        boat=new RigidBody(new Vector3f(2.5f,3,4.5f),new Vector3f(.8f,.3f,.6f),500);boat.layer=16;physics.bodies.add(boat);
-        for(int y=0;y<6;y++)for(int z=0;z<8;z++)for(int x=0;x<12;x++){int i=fluid.index(x,y,z);fluid.water[i]=x<4&&y<4?.95f:0;fluid.fuel[i]=y==0?1:0;}
-        for(int x=7;x<=10;x++)for(int z=3;z<=5;z++){fluid.heat[fluid.index(x,0,z)]=4;fluid.fuel[fluid.index(x,0,z)]=3;}
-        for(int z=0;z<8;z++)for(int x=0;x<12;x++){int i=z*12+x;shallow.depth[i]=x<4?1:.1f;erosionHeight[i]=x<6?2:0;erosionWater[i]=x<4?.5f:0;}
+        boat=new RigidBody(new Vector3f(12,3,6),new Vector3f(.8f,.3f,.6f),500);
+        boat.layer=16;
+        boat.inverseInertia.zero(); // Upright lab float, guided against rotation.
+        physics.bodies.add(boat);
+        for (int y=0;y<6;y++) for (int z=0;z<8;z++) for (int x=0;x<12;x++) {
+            int i=fluid.index(x,y,z);
+            fluid.solid[i]=x==3;
+            fluid.water[i]=x>3 ? (y==0 ? 1 : y==1 ? .9f : 0) : 0;
+            if (x<3 && y==0 && z>=3 && z<=5) {
+                fluid.heat[i]=4;
+                fluid.fuel[i]=3;
+            }
+        }
+        Arrays.fill(shallow.depth,.9f);
+        Arrays.fill(shallow.bed,1.6f);
+        water = new WaterCoupler(fluid,new WaterCoupler.Origin(4,1,2),
+                shallow,new WaterCoupler.Origin(16,1,2),chunk->true);
+        for (int y=1;y<=3;y++) for (int z=4;z<8;z++) water.outlet(y,z);
+        for(int z=0;z<8;z++)for(int x=0;x<12;x++){int i=z*12+x;erosionHeight[i]=x<6?2:0;erosionWater[i]=x<4?.5f:0;}
         for(int x=0;x<4;x++)for(int y=0;y<3;y++)for(int z=0;z<3;z++)particles.add(new Vector3f(9+x*.32f,3+y*.32f,7+z*.32f));
     }
+    public void toggleChannel() {
+        highChannel = !highChannel;
+        Arrays.fill(shallow.bed, highChannel ? 1.6f : -.6f);
+    }
+
     public void destroySupport(){detached+=destruction.destroy(new VoxelStructures.Cell(7,1,7));}
     public void explode(){detached+=destruction.explosion(new Vector3f(7,3,7),1.8f,8);}
     public StructuralLoads.Demand lastFailure;
@@ -97,14 +119,12 @@ public final class PhysicsScene implements AutoCloseable {
             vehicle.force.add(force);
             if(hit!=null){Vector3f contactArm=new Vector3f(arm).add(0,-hit.distance(),0);vehicle.torque.add(contactArm.cross(force));}
         }
-        if(scene==3) {
-            int bx=Math.max(0,Math.min(11,(int)Math.floor(boat.position.x-1))),bz=Math.max(0,Math.min(7,(int)Math.floor(boat.position.z-2)));
-            float waterHeight=1;for(int y=0;y<6;y++)waterHeight+=fluid.water[fluid.index(bx,y,bz)];
-            boat.force.add(VehicleForces.buoyancy(boat.position.y-.3f,boat.position.y+.3f,waterHeight,1.152f,1000,24));
-            boat.force.add(new Vector3f(boat.velocity).mul(-400));
+        if (scene==3 && dt>0) {
+            water.step(dt,boat,1000,-physics.gravity.y);
+            boat.force.fma(-2400,boat.velocity);
         }
         physics.step(dt, diagnostics, tick);character.step(physics,dt,walking,jump);
-        if(scene==3) {fluid.step(dt);shallow.step(dt);FluidGrid.erode(erosionHeight,erosionWater,sediment,12,dt,.6f);}
+        if(scene==3) {FluidGrid.erode(erosionHeight,erosionWater,sediment,12,dt,.6f);}
         if(scene==4) {cloth.step(dt,new Vector3f(physics.wind).add(0,-9.81f,0),8,1,xpbd);soft.step(dt,new Vector3f(0,-9.81f,0),8,1,xpbd);particles.step(dt,new Vector3f(0,-9.81f,0),1);}
     }
     @Override public void close() throws Exception {voxels.close();}

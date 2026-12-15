@@ -62,6 +62,10 @@ public final class PhysicsLab {
                     }
                     if (scene.scene == 5 && key != GLFW_KEY_SPACE && key != GLFW_KEY_F3
                             && key != GLFW_KEY_O && key != GLFW_KEY_F10) return;
+                    if (scene.scene==3 && !scene.paused) {
+                        if (key==GLFW_KEY_V) scene.water.open=!scene.water.open;
+                        if (key==GLFW_KEY_H) scene.toggleChannel();
+                    }
                     if(key==GLFW_KEY_D)scene.destroySupport();if(key==GLFW_KEY_X)scene.explode();if(key==GLFW_KEY_F)scene.fracture();
                     if(key==GLFW_KEY_SPACE)scene.paused=!scene.paused;
                     if (key == GLFW_KEY_R) {
@@ -132,7 +136,9 @@ public final class PhysicsLab {
         Vector3f eye=new Vector3f(8+(float)Math.sin(yaw)*distance,12,8+(float)Math.cos(yaw)*distance);
         var projection = new Matrix4f().perspective((float)Math.toRadians(48),(float)width/Math.max(1,height),.1f,100);
         var truckView = scene.scene == 5 ? new TruckView(scene.route(), shader, cube) : null;
-        var view = truckView != null ? truckView.camera() : new Matrix4f().lookAt(eye,new Vector3f(8,2,8),new Vector3f(0,1,0));
+        var waterView = scene.scene == 3 ? new WaterView(scene,shader,cube) : null;
+        var view = truckView != null ? truckView.camera() : waterView != null ? waterView.camera(yaw,distance) :
+                new Matrix4f().lookAt(eye,new Vector3f(8,2,8),new Vector3f(0,1,0));
         shader.setMatrix4("uProjection",projection);
         shader.setMatrix4("uView",view);
         shader.setInt("uVertexColor",0);shader.setInt("uInstanced",0);shader.setInt("uLightingEnabled",0);shader.setFloat("uTransparency",0);shader.setVector3("uLightDirection",-.5f,-1,-.3f);
@@ -169,18 +175,9 @@ public final class PhysicsLab {
                 if(a!=null&&!joint.broken())for(int i=0;i<12;i++)box(shader,cube,new Vector3f(a.position).lerp(b.position,i/11f),new Vector3f(.04f),.9f,.8f,.3f);
             }
         } else {
-            box(shader,cube,new Vector3f(8,.5f,8),new Vector3f(8,.5f,8),.3f,.36f,.42f);
-            if(scene.scene==3) {
-                for(int y=0;y<6;y++)for(int z=0;z<8;z++)for(int x=0;x<12;x++) {
-                    int i=scene.fluid.index(x,y,z);float water=scene.fluid.water[i];
-                    if(water>.02f)box(shader,cube,new Vector3f(x+1.5f,y+1+water*.5f,z+2.5f),new Vector3f(.48f,water*.5f,.48f),.1f,.4f,.85f);
-                    if(scene.fluid.heat[i]>1)box(shader,cube,new Vector3f(x+1.5f,y+1.2f,z+2.5f),new Vector3f(.2f),1,.25f,.05f);
-                    if(scene.fluid.smoke[i]>.03f)box(shader,cube,new Vector3f(x+1.5f,y+1.6f,z+2.5f),new Vector3f(.15f),.5f,.5f,.5f);
-                }
-                box(shader,cube,scene.boat.position,scene.boat.halfSize,.8f,.6f,.25f);
-                for(int i=0;i<scene.erosionHeight.length;i++)box(shader,cube,new Vector3f(1+i%12,1+scene.erosionHeight[i]*.25f,14+i/12*.18f),new Vector3f(.45f,Math.max(.02f,scene.erosionHeight[i]*.25f),.08f),.6f,.4f,.2f);
-                for(int i=0;i<scene.shallow.depth.length;i++)box(shader,cube,new Vector3f(1+i%12,1+scene.shallow.depth[i]*.5f,11+i/12*.35f),new Vector3f(.45f,Math.max(.01f,scene.shallow.depth[i]*.5f),.16f),.1f,.65f,.85f);
-            } else {
+            if(waterView!=null) waterView.draw();
+            else {
+                box(shader,cube,new Vector3f(8,.5f,8),new Vector3f(8,.5f,8),.3f,.36f,.42f);
                 for(var deformable:java.util.List.of(scene.cloth,scene.soft)) {
                     for(var p:deformable.particles)box(shader,cube,p.position,new Vector3f(.09f),.95f,.4f,.3f);
                     for(var link:deformable.links)if(!link.broken)for(int i=1;i<5;i++)box(shader,cube,new Vector3f(deformable.particles.get(link.a).position).lerp(deformable.particles.get(link.b).position,i/5f),new Vector3f(.025f),.95f,.7f,.4f);
@@ -191,6 +188,12 @@ public final class PhysicsLab {
         ui.begin(width,height);ui.rectangle(0,0,width,105,.04f,.06f,.09f,.95f);
         ui.text("VOXEL ONE / PHYSICS LAB",18,15,2);
         ui.text("1 Collapse   2 Joints   3 Water / fire   4 Cloth / SPH   5 Truck route",18,43,1.4f);
+        if (waterView!=null) {
+            waterView.hud(ui,width,height);
+            if (diagnostics!=null) PhysicsOverlay.draw(ui,projection.mul(view),width,height,scene,clock,diagnostics);
+            ui.end();
+            return;
+        }
         ui.text("D Cut support  X Blast  F Fracture  R Reset  SPACE Pause  F10 Record  F3 Diagnostics",18,67,1.2f);
         if (scene.lastFailure != null) {
             var failure = scene.lastFailure;

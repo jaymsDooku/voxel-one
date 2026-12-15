@@ -11,22 +11,29 @@ public final class FluidGrid {
         water=new float[n];heat=new float[n];fuel=new float[n];smoke=new float[n];pressure=new float[n];solid=new boolean[n];
     }
     public int index(int x,int y,int z) {if(x<0||y<0||z<0||x>=nx||y>=ny||z>=nz) throw new IndexOutOfBoundsException();return (y*nz+z)*nx+x;}
-    private void flow(int a,int b,float fraction,boolean down) {
+    private void flow(int a,int b,float fraction,boolean down,WaterCoupler hull) {
         if(solid[a]||solid[b]) return;
-        float amount=down?Math.min(water[a],1-water[b]):Math.max(0,(water[a]-water[b])*.5f);
-        amount=Math.min(Math.max(0,amount*fraction),Math.min(water[a],Math.max(0,1-water[b])));
+        if (hull!=null && (hull.capacity(a)==0 || hull.sealed(a,b))) return;
+        float room=Math.max(0,(hull==null ? 1 : hull.capacity(b))-water[b]);
+        float amount=down ? Math.min(water[a],room) :
+                Math.max(0,(head(a,hull)-head(b,hull))*.5f);
+        amount=Math.min(amount*fraction,Math.min(water[a],room));
         water[a]-=amount;water[b]+=amount;
     }
-    public void step(float dt) {
+    private float head(int i, WaterCoupler hull) {
+        return hull==null ? water[i] : hull.height(i,water[i]);
+    }
+    public void step(float dt) { step(dt,null); }
+    void step(float dt, WaterCoupler hull) {
         if(!Float.isFinite(dt)||dt<0) throw new IllegalArgumentException("Invalid fluid time");
         int steps=Math.max(1,(int)Math.ceil(Math.min(dt,.25f)/.02f));float h=Math.min(dt,.25f)/steps;
         for(int s=0;s<steps;s++) {
             float fraction=Math.min(1,h*12);
-            for(int y=1;y<ny;y++)for(int z=0;z<nz;z++)for(int x=0;x<nx;x++)flow(index(x,y,z),index(x,y-1,z),fraction,true);
+            for(int y=1;y<ny;y++)for(int z=0;z<nz;z++)for(int x=0;x<nx;x++)flow(index(x,y,z),index(x,y-1,z),fraction,true,hull);
             for(int y=0;y<ny;y++)for(int z=0;z<nz;z++)for(int x=0;x<nx;x++) {
                 int a=index(x,y,z);
-                if(x+1<nx){int b=index(x+1,y,z);if(water[a]>=water[b])flow(a,b,fraction,false);else flow(b,a,fraction,false);}
-                if(z+1<nz){int b=index(x,y,z+1);if(water[a]>=water[b])flow(a,b,fraction,false);else flow(b,a,fraction,false);}
+                if(x+1<nx){int b=index(x+1,y,z);if(head(a,hull)>=head(b,hull))flow(a,b,fraction,false,hull);else flow(b,a,fraction,false,hull);}
+                if(z+1<nz){int b=index(x,y,z+1);if(head(a,hull)>=head(b,hull))flow(a,b,fraction,false,hull);else flow(b,a,fraction,false,hull);}
             }
             diffuse(heat,h*.8f);diffuse(smoke,h*.3f);
             for(int y=0;y<ny;y++)for(int z=0;z<nz;z++)for(int x=0;x<nx;x++) {
