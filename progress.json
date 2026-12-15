@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T16:59:43+00:00",
+  "updatedAt": "2026-12-15T17:02:28+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8269,11 +8269,16 @@
           "kind": "link",
           "label": "Story #374",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/374"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/380"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
-      "updatedAt": "2026-12-15T16:41:51+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #380 merged at 24513e6. 601 Maven and eight Python tests passed. All seven sustained p95 targets missed on baseline. Short controls missed grid and full.",
+      "updatedAt": "2026-12-15T17:02:28+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
