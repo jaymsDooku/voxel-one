@@ -12,6 +12,8 @@ import java.util.function.Predicate;
  */
 final class DistantTerrainCache {
     private final Map<Tile, Long> measured = new HashMap<>();
+    // Dirty coarse meshes stay selectable until swapped on the render thread.
+    private final Map<Tile, Long> stale = new HashMap<>();
     private final Map<Tile, Integer> rank = new HashMap<>();
     private final List<Tile> order = new ArrayList<>();
     private int roots, limit, cursor, maxTiles;
@@ -71,30 +73,60 @@ final class DistantTerrainCache {
         reset();
     }
 
+    /** Return only fine meshes for immediate removal. Stale parents still cover their children. */
+    Set<Tile> invalidateEdits(Predicate<Tile> dirty, Set<Tile> resident) {
+        var drop = new HashSet<Tile>();
+        for (Tile tile : resident) {
+            if (!dirty.test(tile)) continue;
+            if (tile.step() == 1) drop.add(tile);
+            else if (!stale.containsKey(tile)) stale.put(tile, measured.get(tile));
+        }
+        invalidate(dirty);
+        return drop;
+    }
+
+    boolean needsBuild(Tile tile, Set<Tile> resident) {
+        return !resident.contains(tile) || stale.containsKey(tile);
+    }
+
+    // The old allocation is freed immediately before uploading its replacement.
+    // Charge the larger footprint until then, even if sibling uploads span frames.
+    private long cost(Tile tile) {
+        return Math.max(stale.getOrDefault(tile, 0L), measured.getOrDefault(tile, 0L));
+    }
+
+    void retired(Tile tile) {
+        Long old = stale.remove(tile);
+        if (old != null && admitted(tile) && old > cost(tile)) reset();
+    }
+
+    long reservedBytes() { return reserved; }
+
     private void reset() {
         cursor = 0;
         limit = roots + 4 * ((Math.min(maxTiles, wanted()) - roots) / 4);
         reserved = 0;
-        for (int i = 0; i < limit; i++) reserved += measured.getOrDefault(order.get(i), 0L);
+        for (int i = 0; i < limit; i++) reserved += cost(order.get(i));
         trim();
     }
 
     void measure(Tile tile, long bytes) {
-        Long previous = measured.put(tile, bytes);
-        reserved += bytes - (previous == null ? 0 : previous);
+        long previous = cost(tile);
+        measured.put(tile, bytes);
+        reserved += cost(tile) - previous;
         trim();
     }
 
     private void trim() {
         while (reserved > maxBytes && limit > 0) {
             int count = limit > roots ? 4 : 1;
-            for (int i = 0; i < count; i++) reserved -= measured.getOrDefault(order.get(--limit), 0L);
+            for (int i = 0; i < count; i++) reserved -= cost(order.get(--limit));
         }
     }
 
     // Only advance past uploaded tiles. A replan or invalidation rewinds the cursor.
     int firstMissing(Set<Tile> resident) {
-        while (cursor < limit && resident.contains(order.get(cursor))) cursor++;
+        while (cursor < limit && !needsBuild(order.get(cursor), resident)) cursor++;
         return cursor;
     }
 
