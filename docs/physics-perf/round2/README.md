@@ -99,3 +99,64 @@ Retained grid measured 676.523 µs against 650 and mixed full 325.352 µs
 against 250. Scheduled measured 159.241 µs, sparse 350.409 µs and water
 24.658/46.661/228.495 µs. These p95s belong to a separate warmup and sampling
 protocol. Calculate sustained improvements only against the sustained baseline.
+
+## PERF-07 · coupled water
+
+Measured `97913666aa6e306a76df82a20fd72c0c7f9ebaec` with the unchanged protocol.
+[Warm and early results](water.report) and raw [1](water-1.json),
+[2](water-2.json), [3](water-3.json) include all forks. Reproduce with
+`python3 tools/physics_sustained.py docs/physics-perf/round2/water`.
+
+| Task | Base p95 µs | New p95 µs | New p95 min–max µs | Base → new median B |
+|---|---:|---:|---:|---:|
+| Water 1 | 6.380 | 3.416 | 3.405–4.697 | 1960 → 88 |
+| Water 2 | 16.825 | 7.721 | 7.592–7.752 | 3920 → 176 |
+| Water 4 | 36.355 | 13.170 | 13.090–13.290 | 7840 → 352 |
+| Mixed full 4 | 187.684 | 153.262 | 117.628–170.468 | 122176 → 129512 |
+| Mixed scheduled 4 | 217.529 | 179.281 | 171.610–199.381 | 130408 → 122856 |
+
+All water p95s improved and met their limits. Early one-channel p95 increased
+from 56.155 to 62.975 µs. Both mixed p95s fell but still exceed 150/175 µs.
+Full mixed allocation increased in this sample. Sparse (369.689 µs p95,
+247.434 µs p50) and retained grid (567.908 µs p95) also miss future budgets.
+Neither workload uses water, and their shifts illustrate host variability.
+
+### Cost and correctness
+
+A separate OpenJDK Flight Recorder run of the sustained suite on `24513e6`
+used `-XX:StartFlightRecording=filename=water.jfr,settings=profile` alongside
+the heap option. Classifying execution samples by the first stack frame in
+the three water classes gave 88 in FluidGrid.step, 55 in diffusion, 42 in
+ShallowWater.flux, 41 in ShallowWater.step, five in WaterCoupler.exchange
+and two in displacement. Estimated allocation sample weights for diffusion
+and shallow steps were 661 and 268 MB respectively across the run. Those
+weights include warmup and compilation effects. The table uses direct thread
+counters in separate unprofiled runs.
+
+Each basin keeps one diffusion buffer (4 bytes per cell) and each channel
+keeps three flux buffers (12 bytes per cell), totaling 1,280 bytes per
+benchmark pair excluding array headers. Copying or clearing at every pass
+preserves read order and prevents residuals between CFL substeps. Face order
+is unchanged. A fresh scan each substep skips idle thermal work only for
+positive-zero heat and smoke with nonnegative water, and resets pressure.
+Active thermal fields still diffuse, burn, cool and rise. Lateral flow reuses
+its two heads. Even without a hull the coupler first resets faces and recovers
+retained volume before using unobstructed transport.
+
+[WaterReplayTest](../../../voxel-physics/src/test/java/dev/jayms/physics/WaterReplayTest.java)
+records exact float bits for every tick in two sequences. The hashes recorded
+before optimization match after it, including momentum, thermal transitions,
+partial gate callbacks, blocked outlets, retained volume, moving and departing
+hull forces, transfers and ledger totals. Existing flooding and chunk-boundary
+tests cover longer and unloaded cases. The throughput numbers apply to the
+standard unobstructed fixture. Active heat and moving hulls have correctness
+coverage only.
+
+### Separate short suite
+
+All seven original checks passed. [Short controls](water-short.report) include
+water p95s of 3.566/6.890/13.480 µs, full mixed 113.121 µs and scheduled
+173.031 µs. Scheduled rose from 159.241 µs while remaining under its 300 µs
+short limit. The crossing replay hashes and scaling checks matched. To compare
+the archived JSON and corresponding filtered logs against `9c6e255`, run
+`python3 tools/physics_perf.py docs/physics-perf/round2/water-short --base docs/physics-perf/round2/short`.

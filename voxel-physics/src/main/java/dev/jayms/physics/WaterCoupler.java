@@ -156,7 +156,8 @@ public final class WaterCoupler {
             throw new IllegalArgumentException("Invalid coupled step");
         var submerged = displace(hull);
         if (hull!=null) submerged.apply(hull,density,gravity);
-        grid.step(dt,this);
+        // displace(null) has reset all faces and recovered retained water.
+        grid.step(dt,hull==null ? null : this);
         channel.step(dt);
         exchange(dt);
     }

@@ -5,20 +5,27 @@ public final class FluidGrid {
     public final int nx,ny,nz;
     public final float[] water,heat,fuel,smoke,pressure;
     public final boolean[] solid;
+    private final float[] next;
     public FluidGrid(int nx,int ny,int nz) {
         if(nx<1||ny<1||nz<1||(long)nx*ny*nz>1_000_000) throw new IllegalArgumentException("Invalid grid size");
         this.nx=nx;this.ny=ny;this.nz=nz;int n=nx*ny*nz;
         water=new float[n];heat=new float[n];fuel=new float[n];smoke=new float[n];pressure=new float[n];solid=new boolean[n];
+        next=new float[n];
     }
     public int index(int x,int y,int z) {if(x<0||y<0||z<0||x>=nx||y>=ny||z>=nz) throw new IndexOutOfBoundsException();return (y*nz+z)*nx+x;}
-    private void flow(int a,int b,float fraction,boolean down,WaterCoupler hull) {
+    private void flow(int a,int b,float fraction,boolean down,WaterCoupler hull,float difference) {
         if(solid[a]||solid[b]) return;
         if (hull!=null && (hull.capacity(a)==0 || hull.sealed(a,b))) return;
         float room=Math.max(0,(hull==null ? 1 : hull.capacity(b))-water[b]);
         float amount=down ? Math.min(water[a],room) :
-                Math.max(0,(head(a,hull)-head(b,hull))*.5f);
+                Math.max(0,difference*.5f);
         amount=Math.min(amount*fraction,Math.min(water[a],room));
         water[a]-=amount;water[b]+=amount;
+    }
+    private void lateral(int a,int b,float fraction,WaterCoupler hull) {
+        float left=head(a,hull),right=head(b,hull);
+        if(left>=right) flow(a,b,fraction,false,hull,left-right);
+        else flow(b,a,fraction,false,hull,right-left);
     }
     private float head(int i, WaterCoupler hull) {
         return hull==null ? water[i] : hull.height(i,water[i]);
@@ -29,11 +36,16 @@ public final class FluidGrid {
         int steps=Math.max(1,(int)Math.ceil(Math.min(dt,.25f)/.02f));float h=Math.min(dt,.25f)/steps;
         for(int s=0;s<steps;s++) {
             float fraction=Math.min(1,h*12);
-            for(int y=1;y<ny;y++)for(int z=0;z<nz;z++)for(int x=0;x<nx;x++)flow(index(x,y,z),index(x,y-1,z),fraction,true,hull);
+            int plane=nx*nz;
+            for(int i=plane;i<water.length;i++) flow(i,i-plane,fraction,true,hull,0);
             for(int y=0;y<ny;y++)for(int z=0;z<nz;z++)for(int x=0;x<nx;x++) {
-                int a=index(x,y,z);
-                if(x+1<nx){int b=index(x+1,y,z);if(head(a,hull)>=head(b,hull))flow(a,b,fraction,false,hull);else flow(b,a,fraction,false,hull);}
-                if(z+1<nz){int b=index(x,y,z+1);if(head(a,hull)>=head(b,hull))flow(a,b,fraction,false,hull);else flow(b,a,fraction,false,hull);}
+                int a=(y*nz+z)*nx+x;
+                if(x+1<nx) lateral(a,a+1,fraction,hull);
+                if(z+1<nz) lateral(a,a+nx,fraction,hull);
+            }
+            if (inactive()) {
+                java.util.Arrays.fill(pressure,0);
+                continue;
             }
             diffuse(heat,h*.8f);diffuse(smoke,h*.3f);
             for(int y=0;y<ny;y++)for(int z=0;z<nz;z++)for(int x=0;x<nx;x++) {
@@ -49,17 +61,31 @@ public final class FluidGrid {
             }
         }
     }
+    // Public fields can change between steps. Only positive zero is a no-op
+    // for both diffusion passes, cooling, combustion and smoke transport.
+    private boolean inactive() {
+        for (int i=0;i<heat.length;i++) {
+            if (Float.floatToRawIntBits(heat[i]) != 0 || Float.floatToRawIntBits(smoke[i]) != 0
+                    || !(water[i]>=0)) return false;
+        }
+        return true;
+    }
     private void diffuse(float[] field,float rate) {
-        float[] next=field.clone();
+        System.arraycopy(field,0,next,0,field.length);
+        float fraction=Math.min(rate,1f/6);
         for(int y=0;y<ny;y++)for(int z=0;z<nz;z++)for(int x=0;x<nx;x++) {
-            int a=index(x,y,z);
-            for(int[] d:new int[][]{{1,0,0},{0,1,0},{0,0,1}}) {
-                int bx=x+d[0],by=y+d[1],bz=z+d[2];if(bx>=nx||by>=ny||bz>=nz)continue;
-                int b=index(bx,by,bz);if(solid[a]||solid[b])continue;
-                float change=(field[a]-field[b])*Math.min(rate,1f/6);next[a]-=change;next[b]+=change;
-            }
+            int a=(y*nz+z)*nx+x;
+            if(x+1<nx) diffuseFace(field,a,a+1,fraction);
+            if(y+1<ny) diffuseFace(field,a,a+nx*nz,fraction);
+            if(z+1<nz) diffuseFace(field,a,a+nx,fraction);
         }
         System.arraycopy(next,0,field,0,field.length);
+    }
+    private void diffuseFace(float[] field,int a,int b,float fraction) {
+        if(solid[a]||solid[b]) return;
+        float change=(field[a]-field[b])*fraction;
+        next[a]-=change;
+        next[b]+=change;
     }
     /** Height-field hydraulic erosion and talus relaxation. Boundary sediment stays in the basin. */
     public static void erode(float[] terrain,float[] depth,float[] sediment,int width,float dt,float talus) {
