@@ -172,6 +172,12 @@ class WorldSkyVisibilityTest {
             chunk.setBlock(4, 4, 4, model.id());
             world.addChunk(new ChunkPos(0, 8, 0), chunk);
             var sky = WorldSkyVisibility.build(world);
+            // Packed headers contain x, z, segment offset and segment count.
+            int header = 0;
+            while (header < sky.columns * 4
+                    && (sky.data[header] != 4 || sky.data[header + 1] != 4)) header += 4;
+            assertTrue(header < sky.columns * 4, "Missing roof column");
+            assertEquals(4, sky.data[header + 3], "Each panel should compact to one rectangle");
             for (float x : new float[] {4.25f, 4.5f, 4.75f}) {
                 for (float z : new float[] {4.25f, 4.5f, 4.75f}) {
                     float expected = x == 4.5f || z == 4.5f ? 1f : 0f;
