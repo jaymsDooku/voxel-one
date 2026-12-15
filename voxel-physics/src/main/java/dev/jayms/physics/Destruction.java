@@ -74,8 +74,8 @@ public final class Destruction {
         float half = .5f / (1 << depth);
         if (!edit) {
             var old = placed.get(c);
-            if (old != null && solid.equals(old.solid())
-                    && matches(old.collider(), c, half, type, solid.material())
+            if (old != null && old.collider().material == type && solid.equals(old.solid())
+                    && matches(old.collider(), c, half, solid.material())
                     && physics.bodies.contains(old.collider())) {
                 setFoundation(c, anchor);
                 return;
@@ -99,9 +99,9 @@ public final class Destruction {
 
     // Public body state can change independently of the loaded block. A step also
     // writes previous, which is history and does not change a static collider.
-    private static boolean matches(RigidBody b, VoxelStructures.Cell c, float half, int type,
+    private static boolean matches(RigidBody b, VoxelStructures.Cell c, float half,
                                    PhysicalMaterials.Material material) {
-        return b.material == type && b.friction == material.friction() && b.restitution == material.restitution()
+        return b.friction == material.friction() && b.restitution == material.restitution()
                 && b.staticFriction == -1 && b.rollingResistance == 0
                 && b.layer == 1 && b.mask == -1 && !b.trigger && !b.kinematic
                 && b.shape == RigidBody.Shape.BOX && b.children.isEmpty() && b.inverseMass == 0
