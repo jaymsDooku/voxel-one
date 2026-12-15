@@ -6,37 +6,79 @@ import java.util.Arrays;
 
 /** Bounded voxel radiance, signed distance and three nested angular-radiance probe intervals. */
 public final class TransportField {
-    public final int width,height,length;
-    public final float[] radiance,distance;
+    public final int width, height, length;
+    public final float[] radiance, distance;
     /** Worker-built linear mip pyramid; the owner only transfers bounded rows. */
     public final float[][] radianceMips;
     /** Worker converts once to the exact GPU store format, avoiding owner-thread float conversion. */
-    final short[][] halfRadianceMips,halfProbes=new short[3][];
+    final short[][] halfRadianceMips, halfProbes = new short[3][];
     final short[] halfDistance;
-    public final float[][] probes=new float[3][];
-    public final int[][] probeSize=new int[3][3];
+    public final float[][] probes = new float[3][];
+    public final int[][] probeSize = new int[3][3];
     private static final int[][] DIRECTIONS={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1},
             {1,1,1},{-1,1,1},{1,1,-1},{-1,1,-1},{1,-1,1},{-1,-1,1},{1,-1,-1},{-1,-1,-1}};
-    public TransportField(int width,int height,int length,int[] material,byte[] light){this(width,height,length,material,light,false);}
-    public TransportField(int width,int height,int length,int[] material,byte[] light,boolean separateSky){
-        this.width=width;this.height=height;this.length=length;
-        int n=width*height*length;boolean[] solid=new boolean[n];radiance=new float[n*4];
-        for(int i=0;i<n;i++){
-            if((i&8191)==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-            int type=WorldVoxels.decode(material[i]);solid[i]=type!=Blocks.AIR&&type!=Blocks.GLASS&&type!=Blocks.WATER;
-            if(!solid[i])continue;
-            int color=material[i]==-1?0xff888888:WorldVoxels.surfaceColor(material[i]);float emission=type==Blocks.LED?4:separateSky?0:.18f;
-            for(int c=0;c<3;c++)radiance[i*4+c]=((color>>(16-c*8))&255)/255f*emission+(light[i*4+c]&255)/127f*.15f;
-            radiance[i*4+3]=1;
-        }
-        float[] outside=distances(solid,true),inside=distances(solid,false);distance=new float[n];
-        for(int i=0;i<n;i++)distance[i]=solid[i]?-(inside[i]-.5f):outside[i]-.5f;
-        for(int cascade=2;cascade>=0;cascade--)bakeProbes(cascade,solid);
-        radianceMips=mipmaps(width,height,length,radiance);
-        halfRadianceMips=new short[radianceMips.length][];
-        for(int i=0;i<radianceMips.length;i++)halfRadianceMips[i]=half(radianceMips[i]);
-        halfDistance=half(distance);for(int i=0;i<3;i++)halfProbes[i]=half(probes[i]);
+
+    public TransportField(int width, int height, int length, int[] material, byte[] light) {
+        this(width, height, length, material, light, false);
     }
+
+    public TransportField(
+            int width, int height, int length, int[] material, byte[] light, boolean separateSky) {
+        this.width = width;
+        this.height = height;
+        this.length = length;
+
+        int cells = width * height * length;
+        radiance = new float[cells * 4];
+        boolean[] solid = buildRadiance(material, light, separateSky, cells);
+        distance = signedDistances(solid);
+        for (int cascade = probes.length - 1; cascade >= 0; cascade--) bakeProbes(cascade, solid);
+        radianceMips = mipmaps(width, height, length, radiance);
+
+        halfRadianceMips = new short[radianceMips.length][];
+        for (int i = 0; i < radianceMips.length; i++) halfRadianceMips[i] = half(radianceMips[i]);
+        halfDistance = half(distance);
+        for (int i = 0; i < probes.length; i++) halfProbes[i] = half(probes[i]);
+    }
+
+    private boolean[] buildRadiance(int[] material, byte[] light, boolean separateSky, int cells) {
+        boolean[] solid = new boolean[cells];
+        for (int i = 0; i < cells; i++) {
+            if ((i & 8191) == 0 && Thread.currentThread().isInterrupted())
+                throw new java.util.concurrent.CancellationException();
+
+            int type = WorldVoxels.decode(material[i]);
+            if (type == Blocks.AIR || type == Blocks.GLASS || type == Blocks.WATER) continue;
+            solid[i] = true;
+
+            int color = material[i] == -1 ? 0xff888888 : WorldVoxels.surfaceColor(material[i]);
+            float emission = surfaceEmission(type, separateSky);
+            int offset = i * 4;
+            for (int channel = 0; channel < 3; channel++) {
+                int shift = 16 - channel * 8;
+                float surface = ((color >> shift) & 255) / 255f;
+                float local = (light[offset + channel] & 255) / 127f;
+                radiance[offset + channel] = surface * emission + local * .15f;
+            }
+            radiance[offset + 3] = 1;
+        }
+        return solid;
+    }
+
+    private static float surfaceEmission(int type, boolean separateSky) {
+        if (type == Blocks.LED) return 4;
+        return separateSky ? 0 : .18f;
+    }
+
+    private float[] signedDistances(boolean[] solid) {
+        float[] outside = distances(solid, true);
+        float[] inside = distances(solid, false);
+        float[] signed = new float[solid.length];
+        for (int i = 0; i < signed.length; i++)
+            signed[i] = solid[i] ? -(inside[i] - .5f) : outside[i] - .5f;
+        return signed;
+    }
+
     static short half(float value){
         int bits=Float.floatToRawIntBits(value),sign=bits>>>16&0x8000,e=(bits>>>23&255)-127,m=bits&0x7fffff;
         if(e==128)return (short)(sign|0x7c00|(m==0?0:0x200));
