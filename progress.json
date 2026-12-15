@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T10:19:47+00:00",
+  "updatedAt": "2026-12-15T10:21:18+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7069,11 +7069,76 @@
           "kind": "report",
           "label": "ft3 low images.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft3-low-images.csv"
+        },
+        {
+          "kind": "link",
+          "label": "FT-004 \u00b7 Remove redundant fullscreen shader work",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/321"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-results.md"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 trial summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-trial-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 trial frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-trial-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 trial edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-trial-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 isolated.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-isolated.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft4 recheck summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft4-recheck-summary.csv"
         }
       ],
       "status": "in_progress",
-      "note": "FT-003 reduced median p95 by 21.4% across three cloud-enabled pairs. In one 1080p pair, p95 fell from 2,695 to 1,790 ms. All same-frame colour and depth checks matched. The optimized default applies only to eligible single-sample main views with clouds enabled.",
-      "updatedAt": "2026-12-15T09:45:36+00:00"
+      "note": "FT-004 keeps the simplified post shader opt-in. All tested colour and depth outputs matched. The shader sped up the isolated pass, but three 1080p pairs did not show a reliable whole-frame p95 improvement. The table compares the unchanged default path on the base and final revision.",
+      "updatedAt": "2026-12-15T10:21:18+00:00"
     },
     {
       "id": "phy-022",
