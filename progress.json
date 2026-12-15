@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T12:42:29+00:00",
+  "updatedAt": "2026-12-15T12:58:44+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7529,11 +7529,26 @@
           "kind": "link",
           "label": "Pull request",
           "url": "https://github.com/jaymsDooku/voxel-one/pull/337"
+        },
+        {
+          "kind": "link",
+          "label": "Merged changes and independent review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/337"
+        },
+        {
+          "kind": "link",
+          "label": "Shadow traces and filter coverage",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/bcc9f0cd10953f3b3c66f412c3b571d22a9226bb/deploy/subscriptions.md"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49542622881"
         }
       ],
-      "status": "in_progress",
-      "note": "Independent review of #337 reproduced a healthy reader disconnect when entering 2,000 dropped items. Returning to the developer for bounded item delivery and a dense entry/exit regression. Existing 60 tests, three shadow traces and 100 crossing cycles passed.",
-      "updatedAt": "2026-12-15T12:38:22+00:00"
+      "status": "complete",
+      "note": "Merged #337 at bcc9f0cd after re-review. Repeated 100 boundary cycles and resolved the dense transition disconnect. Independent loopback received and removed all 100,000 items. Filters remain opt-in.",
+      "updatedAt": "2026-12-15T12:58:44+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
