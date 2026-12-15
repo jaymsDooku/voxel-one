@@ -105,17 +105,15 @@ final class SceneLightingUpload implements AutoCloseable {
         int volumeDepth = volume == null ? 0 : volume.length;
         int limit = glGetInteger(GL_MAX_3D_TEXTURE_SIZE);
         if (stores != null) {
-            atlasWidth = 96;
-            atlasHeight = 128;
-            if (96 + skyLayers(WorldSkyVisibility.MAX_INTS, atlasWidth, atlasHeight) > limit) {
-                atlasWidth = atlasHeight = 256;
-            }
+            var atlas = LightingStores.atlasShape(limit);
+            atlasWidth = atlas.width();
+            atlasHeight = atlas.height();
         }
-        int atlasDepth = volumeDepth + skyLayers(skyData.length, atlasWidth, atlasHeight);
+        int atlasDepth = volumeDepth + LightingStores.skyLayers(skyData.length, atlasWidth, atlasHeight);
         if (atlasDepth > limit) {
             atlasWidth = Math.max(atlasWidth, 256);
             atlasHeight = Math.max(atlasHeight, 256);
-            atlasDepth = volumeDepth + skyLayers(skyData.length, atlasWidth, atlasHeight);
+            atlasDepth = volumeDepth + LightingStores.skyLayers(skyData.length, atlasWidth, atlasHeight);
         }
         if (atlasWidth > limit || atlasHeight > limit || atlasDepth > limit) {
             throw new IllegalStateException("Sky visibility exceeds GL integer atlas capacity");
@@ -124,11 +122,6 @@ final class SceneLightingUpload implements AutoCloseable {
         height = atlasHeight;
         depth = Math.max(1, atlasDepth);
         offset = width * height * volumeDepth;
-    }
-
-    private static int skyLayers(int entries, int width, int height) {
-        int layerSize = width * height;
-        return (entries + layerSize - 1) / layerSize;
     }
 
     boolean valid(World world) {

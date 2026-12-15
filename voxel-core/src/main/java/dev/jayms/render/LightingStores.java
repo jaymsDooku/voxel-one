@@ -276,22 +276,91 @@ final class LightingStores implements AutoCloseable {
         else buffer.release("buffer");
     }
 
-    /** Explicit startup preparation: no full store allocations for normal terrain arrivals. */
-    void warmDefaults(){
-        var borrowed=new ArrayList<Integer>();var borrowedBuffers=new ArrayList<Integer>();
-        for(int generation=0;generation<GENERATIONS;generation++){
-            int atlas=texture("sky");borrowed.add(atlas);glBindTexture(GL_TEXTURE_3D,atlas);
-            int aw=96,ah=128;if(96+(WorldSkyVisibility.MAX_INTS+aw*ah-1)/(aw*ah)>glGetInteger(GL_MAX_3D_TEXTURE_SIZE)){aw=ah=256;}texture3D(atlas,0,GL_R32I,aw,ah,96+(WorldSkyVisibility.MAX_INTS+aw*ah-1)/(aw*ah),GL_RED_INTEGER,true);
-            int irradiance=texture("irradiance");borrowed.add(irradiance);glBindTexture(GL_TEXTURE_3D,irradiance);texture3D(irradiance,0,GL_RGBA8,96,128,96,GL_RGBA,false);
-            int fine=texture("fine");borrowed.add(fine);int buffer=buffer();borrowedBuffers.add(buffer);glBindBuffer(GL_TEXTURE_BUFFER,buffer);bufferData(buffer,4L*Math.min(1_048_576+96*128*96,glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE)));glBindTexture(GL_TEXTURE_BUFFER,fine);glTexBuffer(GL_TEXTURE_BUFFER,GL_R32I,buffer);
-            int radiance=texture("radiance");borrowed.add(radiance);glBindTexture(GL_TEXTURE_3D,radiance);
-            int w=96,h=128,l=96,level=0;while(true){texture3D(radiance,level++,GL_RGBA16F,w,h,l,GL_RGBA,false);if(w==1&&h==1&&l==1)break;w=Math.max(1,w/2);h=Math.max(1,h/2);l=Math.max(1,l/2);}
-            int distance=texture("distance");borrowed.add(distance);glBindTexture(GL_TEXTURE_3D,distance);texture3D(distance,0,GL_R16F,96,128,96,GL_RED,false);
-            for(int i=0;i<3;i++){int spacing=8<<i,angles=16<<(2*i);int probe=texture("probe"+i);borrowed.add(probe);glBindTexture(GL_TEXTURE_3D,probe);texture3D(probe,0,GL_RGBA16F,(96+spacing-1)/spacing,(128+spacing-1)/spacing,((96+spacing-1)/spacing)*angles,GL_RGBA,false);}
-        }
-        for(int id:borrowed)releaseTexture(id);for(int id:borrowedBuffers)releaseBuffer(id);
-        glBindBuffer(GL_TEXTURE_BUFFER,0);glActiveTexture(GL_TEXTURE0);
+    private static final int WIDTH = 96, HEIGHT = 128, DEPTH = 96;
+    private static final int FINE_NODE_CAPACITY = 1_048_576;
+
+    static int skyLayers(int entries, int width, int height) {
+        int layerSize = width * height;
+        return (entries + layerSize - 1) / layerSize;
     }
+
+    record AtlasShape(int width, int height) {
+        int reservedDepth() {
+            return DEPTH + skyLayers(WorldSkyVisibility.MAX_INTS, width, height);
+        }
+    }
+
+    private static final AtlasShape DEFAULT_ATLAS = new AtlasShape(WIDTH, HEIGHT);
+    private static final AtlasShape WIDE_ATLAS = new AtlasShape(256, 256);
+
+    static AtlasShape atlasShape(int maxDepth) {
+        return DEFAULT_ATLAS.reservedDepth() <= maxDepth ? DEFAULT_ATLAS : WIDE_ATLAS;
+    }
+
+    /** Keep both generations borrowed until all allocations are complete. */
+    void warmDefaults() {
+        var borrowed = new ArrayList<Integer>();
+        var borrowedBuffers = new ArrayList<Integer>();
+        AtlasShape atlas = atlasShape(glGetInteger(GL_MAX_3D_TEXTURE_SIZE));
+        for (int generation = 0; generation < GENERATIONS; generation++) {
+            int sky = bindVolume("sky", borrowed);
+            texture3D(sky, 0, GL_R32I, atlas.width, atlas.height, atlas.reservedDepth(), GL_RED_INTEGER, true);
+            int irradiance = bindVolume("irradiance", borrowed);
+            texture3D(irradiance, 0, GL_RGBA8, WIDTH, HEIGHT, DEPTH, GL_RGBA, false);
+            warmFineLighting(borrowed, borrowedBuffers);
+            warmRadiance(bindVolume("radiance", borrowed));
+            int distance = bindVolume("distance", borrowed);
+            texture3D(distance, 0, GL_R16F, WIDTH, HEIGHT, DEPTH, GL_RED, false);
+            warmProbes(borrowed);
+        }
+        for (int id : borrowed) releaseTexture(id);
+        for (int id : borrowedBuffers) releaseBuffer(id);
+        glBindBuffer(GL_TEXTURE_BUFFER, 0);
+        glActiveTexture(GL_TEXTURE0);
+    }
+
+    private int bindVolume(String role, List<Integer> borrowed) {
+        int id = texture(role);
+        borrowed.add(id);
+        glBindTexture(GL_TEXTURE_3D, id);
+        return id;
+    }
+
+    private void warmFineLighting(List<Integer> borrowed, List<Integer> borrowedBuffers) {
+        int fine = texture("fine");
+        borrowed.add(fine);
+        int buffer = buffer();
+        borrowedBuffers.add(buffer);
+        glBindBuffer(GL_TEXTURE_BUFFER, buffer);
+        int entries = FINE_NODE_CAPACITY + WIDTH * HEIGHT * DEPTH;
+        bufferData(buffer, (long) Integer.BYTES * Math.min(entries, glGetInteger(GL_MAX_TEXTURE_BUFFER_SIZE)));
+        glBindTexture(GL_TEXTURE_BUFFER, fine);
+        glTexBuffer(GL_TEXTURE_BUFFER, GL_R32I, buffer);
+    }
+
+    private void warmRadiance(int id) {
+        int width = WIDTH, height = HEIGHT, depth = DEPTH;
+        for (int level = 0; ; level++) {
+            texture3D(id, level, GL_RGBA16F, width, height, depth, GL_RGBA, false);
+            if (width == 1 && height == 1 && depth == 1) return;
+            width = Math.max(1, width / 2);
+            height = Math.max(1, height / 2);
+            depth = Math.max(1, depth / 2);
+        }
+    }
+
+    private void warmProbes(List<Integer> borrowed) {
+        for (int cascade = 0; cascade < 3; cascade++) {
+            int spacing = 8 << cascade;
+            int angles = 16 << (2 * cascade);
+            int width = (WIDTH + spacing - 1) / spacing;
+            int height = (HEIGHT + spacing - 1) / spacing;
+            int depth = (DEPTH + spacing - 1) / spacing;
+            int probe = bindVolume("probe" + cascade, borrowed);
+            texture3D(probe, 0, GL_RGBA16F, width, height, depth * angles, GL_RGBA, false);
+        }
+    }
+
     long retainedBytes(){long bytes=(long)PIXEL_SLOTS*PIXEL_UNIT_BYTES;for(var t:textures.values())for(var s:t.levels.values()){int stride=s.internal==GL_RGBA16F?8:s.internal==GL_R16F?2:4;bytes+=(long)s.width*s.height*s.depth*stride;}for(var b:buffers.values())bytes+=b.capacity;return bytes;}
     @Override public void close(){if(closed)return;closed=true;for(int i=0;i<PIXEL_SLOTS;i++){if(pixelFences[i]!=0){glDeleteSync(pixelFences[i]);pixelFences[i]=0;}if(pixelBuffers[i]!=0){glDeleteBuffers(pixelBuffers[i]);pixelBuffers[i]=0;}}for(var t:textures.values()){if(t.fence!=0)glDeleteSync(t.fence);glDeleteTextures(t.id);}for(var b:buffers.values()){if(b.fence!=0)glDeleteSync(b.fence);glDeleteBuffers(b.id);}textures.clear();buffers.clear();MemoryUtil.memFree(integers);MemoryUtil.memFree(pixels);}
 }

@@ -9,6 +9,20 @@ class LightingAtlasTest {
     private static final int[] SKY = {11, 12, 13, 14, 15, 16, 17};
 
     @Test
+    void pooledAtlasWidensOnlyWhenTheReservedDepthExceedsTheLimit() {
+        int required = 96 + (int) Math.ceil(WorldSkyVisibility.MAX_INTS / (96.0 * 128));
+        var normal = LightingStores.atlasShape(required);
+        assertEquals(96, normal.width());
+        assertEquals(128, normal.height());
+        assertEquals(required, normal.reservedDepth());
+
+        var wide = LightingStores.atlasShape(required - 1);
+        assertEquals(256, wide.width());
+        assertEquals(256, wide.height());
+        assertTrue(wide.reservedDepth() <= required - 1);
+    }
+
+    @Test
     void splitTransfersMatchFullAtlasWithAndWithoutPadding() {
         var volume = LightVolume.bake(0, 0, 0, 2, 2, 2, (x, y, z) -> 0);
         for (int i = 0; i < volume.roots.length; i++) volume.roots[i] = i + 1;
