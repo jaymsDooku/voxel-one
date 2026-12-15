@@ -16,6 +16,7 @@ public class PhysicsSmoke {
     static volatile float speed, steer;
     static volatile double flow, iceKg, dryK, wetK, dryStrength, wetStrength;
     static volatile boolean gate;
+    static volatile boolean gust, snowy, frozen, thawed;
     static volatile boolean assisted, supportLost, dryIgnited, insideIgnited;
     static volatile double stormSeconds, stormPeak, stormOut;
     static volatile boolean loaded, braking, ice, trailerIce, attached;
@@ -70,16 +71,30 @@ public class PhysicsSmoke {
             waitFor(()->!gate && flow==0,"Gate stops exchange");
             key(window,"s");
             waitFor(()->stormSeconds>4 && stormPeak>.1,"Rain reaches the building");
-            key(window,"F10");
             waitFor(()->supportLost && dryIgnited && stormSeconds>7.6,"Scour releases footing and dry fire spreads");
             require(!insideIgnited && !assisted,"Flood cools adjacent timber");
             shot("physics-storm.png");
-            key(window,"F10");
             key(window,"a");
             waitFor(()->assisted && stormSeconds>7.6,"Repeat storm with working drain");
             require(stormOut>120 && stormPeak<.01 && !supportLost && insideIgnited,"Drain protects footing and keeps timber dry");
             shot("physics-drain.png");
-            key(window,"4");key(window,"p");require(!active.scene.xpbd,"PBD toggle");key(window,"p");require(active.scene.xpbd,"XPBD toggle");key(window,"w");key(window,"g");Thread.sleep(800);require(gpuChecked,"GPU/CPU equivalence check executed");require(finite,"Cloth soft body and SPH stay finite");shot("physics-cloth-sph.png");
+            key(window,"4");
+            key(window,"p");
+            require(!active.scene.xpbd,"PBD toggle");
+            key(window,"p");
+            require(active.scene.xpbd,"XPBD toggle");
+            key(window,"g");
+            key(window,"F10");
+            key(window,"w");
+            waitFor(()->gust && snowy,"Shared gust bends cloth, cable and vegetation in snow");
+            require(gpuChecked,"GPU/CPU equivalence check executed");
+            require(finite,"Cloth soft body and SPH stay finite");
+            shot("physics-cloth-sph.png");
+            waitFor(()->frozen,"Ice reduces grip");
+            shot("physics-weather-ice.png");
+            waitFor(()->thawed,"Thaw restores grip");
+            shot("physics-weather-thaw.png");
+            key(window,"F10");
             key(window,"5");
             float start=vehicleX;
             x("keydown","--window",window,"Up");
@@ -119,7 +134,7 @@ public class PhysicsSmoke {
             forceSetup=true;for(int i=0;i<300&&!forceChecked;i++)Thread.sleep(20);require(forceChecked,"Sleeping loads and rotated inertia native checks");shot("physics-force-inertia.png");
             contactSetup=true;for(int i=0;i<300&&!contactChecked;i++)Thread.sleep(20);require(contactChecked,"Floor and diagonal wall sliding preserve remaining time");shot("physics-contact-sliding.png");
             key(window,"r");require(debris==0&&tower==3,"Reset regression preserves anchored content");shot("physics-reset.png");
-            Files.writeString(out.resolve("results.json"),"{\n  \"Playtest\": \"Production PhysicsLab; Linux X11; inherited assigned DISPLAY/XAUTHORITY; Mesa software rendering; isolated synthetic profile\",\n  \"steps\": [\"D removes support: 28 debris voxels fall; independent anchored tower stays intact\",\"D repeated: no change; R restores scene\",\"X/F: explosion and stress fracture detach structures; pause freezes time\",\"2 B: loaded ropes break\",\"3 N/V/N/H/V: closed basin holds 121.6 m3, floods and cools timber, drains and closes; dry timber emits smoke, sealed sample freezes and thaws; water and heat accounted\",\"4 W G: cloth/soft body/SPH finite; GPU integration matches CPU and pinned particles stay fixed\",\"5 Up/C/T/L/Left/Shift/B/R: drive empty and loaded, tow and lift cargo on ice, steer, brake, overload and reconnect\",\"Synthetic contact fixtures in production world: floor travel 10 blocks/s and wall tangent travel 6 blocks/s for at least one second\",\"R: reset regression restores original cells\",\"3 S/A: storm floods building, cools timber and removes footing; pump and pipe keep it dry and supported. F10 records scour and fire spread\"],\n  \"expected\": \"All listed assertions pass\",\n  \"observed\": \"All listed assertions passed\",\n  \"gpuCompute\": "+gpu+"\n}\n");
+            Files.writeString(out.resolve("results.json"),"{\n  \"Playtest\": \"Production PhysicsLab; Linux X11; inherited assigned DISPLAY/XAUTHORITY; Mesa software rendering; isolated synthetic profile\",\n  \"steps\": [\"D removes support: 28 debris voxels fall; independent anchored tower stays intact\",\"D repeated: no change; R restores scene\",\"X/F: explosion and stress fracture detach structures; pause freezes time\",\"2 B: loaded ropes break\",\"3 N/V/N/H/V: closed basin holds 121.6 m3, floods and cools timber, drains and closes; dry timber emits smoke, sealed sample freezes and thaws; water and heat accounted\",\"4 W G: shared weather bends cloth, cable and plants; GPU check, snow, freeze, grip recovery, F10 gust recording\",\"5 Up/C/T/L/Left/Shift/B/R: drive empty and loaded, tow and lift cargo on ice, steer, brake, overload and reconnect\",\"Synthetic contact fixtures in production world: floor travel 10 blocks/s and wall tangent travel 6 blocks/s for at least one second\",\"R: reset regression restores original cells\",\"3 S/A: storm floods building, cools timber and removes footing; pump and pipe keep it dry and supported.\"],\n  \"expected\": \"All listed assertions pass\",\n  \"observed\": \"All listed assertions passed\",\n  \"gpuCompute\": "+gpu+"\n}\n");
         }catch(Throwable e){failure=e;try{Files.writeString(out.resolve("failure.txt"),e.getClass().getSimpleName()+": "+e.getMessage());}catch(Exception ignored){}}finally{if(active!=null)glfwSetWindowShouldClose(active.window,true);}},"physics-native-input");input.start();
         lab.run(l->{active=l;
             if(wheelSetup&&!wheelChecked){
@@ -268,6 +283,19 @@ public class PhysicsSmoke {
                 wetStrength=t.exposed.strengthFraction();
                 iceKg=t.sample.iceKg();
                 smoke=(float)t.dry.upper.smokeKg();
+            }
+            if (l.scene.scene==4 && l.scene.front!=null) {
+                var f=l.scene.front;
+                var sample=f.surface(l.scene.character.position.x,l.scene.character.position.z);
+                var rig=l.scene.windRig;
+                require(rig.cloth.particles.get(0).position.equals(new Vector3f(2,6,4))
+                        && rig.cable.particles.get(0).position.equals(new Vector3f(7,6,3))
+                        && rig.plants.particles.get(0).position.equals(new Vector3f(5,1,10)),"Fixed pins");
+                gust|=rig.cloth.particles.get(44).position.z>4.4f && rig.cable.particles.get(8).position.z>3.2f
+                        && rig.plants.particles.get(6).position.z>10.12f;
+                snowy|=sample.snow()>.6f && sample.ice()==0 && sample.traction()<.8f;
+                frozen|=sample.ice()>.99f && sample.traction()<.3f;
+                thawed=f.tick>=RegionalWeather.TICKS && sample.traction()==1;
             }
             if (l.scene.scene==5) {
                 var route=l.scene.route();

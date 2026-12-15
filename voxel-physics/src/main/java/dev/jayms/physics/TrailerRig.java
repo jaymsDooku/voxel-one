@@ -54,11 +54,11 @@ public final class TrailerRig {
                 trailer.rotation.transformPositiveY(new Vector3f()));
     }
 
-    void apply(PhysicsWorld world, float dt) {
+    void apply(PhysicsWorld world, float dt, RegionalWeather.Frame weather) {
         var up = trailer.rotation.transformPositiveY(new Vector3f());
         var down = new Vector3f(up).negate();
         for (int i=0;i<2;i++)
-            surface[i] = TruckController.applyWheel(world,trailer,wheels[i],mount(i),up,down,0,0,0,dt);
+            surface[i] = TruckController.applyWheel(world,trailer,wheels[i],mount(i),up,down,0,0,0,dt,weather);
     }
 
     void record() {

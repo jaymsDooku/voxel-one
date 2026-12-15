@@ -81,6 +81,10 @@ public final class TruckController {
 
     /** Apply once immediately before stepping the world. Road surfaces use layer 1. */
     public void apply(PhysicsWorld world, float dt, float throttle, float steer, float brake) {
+        apply(world,dt,throttle,steer,brake,null);
+    }
+
+    public void apply(PhysicsWorld world,float dt,float throttle,float steer,float brake,RegionalWeather.Frame weather) {
         if (!(dt > 0 && dt <= 1f/30) || !(Math.abs(throttle) <= 1 && Math.abs(steer) <= 1
                 && brake >= 0 && brake <= 1)) throw new IllegalArgumentException("Invalid driving inputs");
         var up = body.rotation.transformPositiveY(new Vector3f());
@@ -94,12 +98,13 @@ public final class TruckController {
             var wheel = wheels[i];
             float rpmFactor = Math.max(0, 1 - Math.max(0, Math.signum(drive) * wheel.angularSpeed) / 60);
             float torque = drive * rpmFactor;
-            surface[i] = applyWheel(world,body,wheel,mount(i),up,down,i<2 ? steering : 0,torque,brake*2600,dt);
+            surface[i] = applyWheel(world,body,wheel,mount(i),up,down,i<2 ? steering : 0,torque,brake*2600,dt,weather);
         }
     }
 
     static int applyWheel(PhysicsWorld world, RigidBody body, VehicleForces.Wheel wheel, Vector3f mount,
-                          Vector3f up, Vector3f down, float angle, float torque, float brakeTorque, float dt) {
+                          Vector3f up, Vector3f down, float angle, float torque, float brakeTorque, float dt,
+                          RegionalWeather.Frame weather) {
         var hit = world.raycast(mount, down, wheel.restLength + wheel.radius, GROUND);
         if (hit == null || hit.body().trigger || hit.normal().dot(up) < .35f) {
             wheel.drive(Float.POSITIVE_INFINITY, 0, 0, 0, torque, brakeTorque, 0, dt);
@@ -112,8 +117,10 @@ public final class TruckController {
         var forward = body.rotation.transform(new Vector3f((float)Math.cos(angle), 0, (float)Math.sin(angle)));
         forward.fma(-forward.dot(n), n).normalize();
         var right = new Vector3f(forward).cross(n);
+        float mu=grip(material);
+        if (weather!=null) mu*=weather.surface(contact.x,contact.z).traction();
         wheel.drive(hit.distance(), v.dot(n), v.dot(forward), v.dot(right),
-                torque, brakeTorque, grip(material), dt);
+                torque, brakeTorque, mu, dt);
         var force = new Vector3f(n).mul(wheel.normalForce)
                 .fma(wheel.traction, forward).fma(wheel.lateralForce, right);
         body.force.add(force);

@@ -56,7 +56,10 @@ final class TruckView {
             var frame = new Matrix4f().translation(road.position).rotate(road.rotation);
             float h = road.halfSize.x;
             boolean ice = road.material == Blocks.ICE;
-            box(frame,0,0,0,h*2,.3f,12,ice ? 0x75c8df : 0x374050);
+            int base=ice ? 0x75c8df : 0x374050;
+            var weather=route.weather;
+            box(frame,0,0,0,h*2,.3f,12,weather==null ? base :
+                    WeatherView.cover(base,weather.surface(road.position.x,road.position.z)));
             for (int side : new int[]{-1,1}) {
                 box(frame,0,.16f,5.36f*side,h*2,.02f,.13f,0xe4eced);
                 for (float x=-h+1; x<h; x+=5) {
@@ -146,13 +149,21 @@ final class TruckView {
                 : route.braking ? "BRAKING" : truck.body.position.z < -49 ? "FINISH" : "DRIVING",
                 730,15,1.5f);
         ui.text("THROTTLE  Up / Down     STEER  Left / Right     BRAKE  Left Shift     C  Swap load and restart",18,45,1.23f);
-        ui.text("T  Toggle trailer    R  Restart    Space  Pause    F3  Diagnostics    F10  Record    1-4  Scenes",18,73,1.18f);
+        ui.text("T  Trailer    W  Weather    R  Restart    Space  Pause    F3  Diagnostics    F10  Record    1-4  Scenes",18,73,1.18f);
         if (rig!=null) {
             boolean released = rig.hitch.broken() || rig.lift.broken();
             String status = released ? "RELEASED   R  Reconnect" : "L  Lift    B  Overload";
             ui.text(String.format(Locale.ROOT,"%s    Hitch  %+.1f deg    Lift  %.2f / %.2f m    Work  %.2f kJ",
                     status,Math.toDegrees(rig.hitch.position()),rig.lift.position(),rig.lift.target(),rig.workJ/1000),
                     18,101,1.24f,1,released ? .3f : .78f,.32f,1);
+        }
+        if (route.weather!=null) {
+            var p=truck.body.position;
+            var cover=route.weather.surface(p.x,p.z);
+            ui.rectangle(0,height-96,width,29,.025f,.055f,.09f,.97f);
+            ui.text(String.format(Locale.ROOT,"Weather %.1f s   Snow %.0f%%   Ice %.0f%%   Surface grip %.0f%%   W Start / clear",
+                    route.weather.tick/120.,100*cover.snow(),100*cover.ice(),100*cover.traction()),
+                    18,height-90,1.2f,.65f,.92f,1,1);
         }
         ui.rectangle(0,height-67,width,67,.025f,.055f,.09f,.97f);
         for (int i=0;i<4;i++) {

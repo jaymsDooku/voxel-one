@@ -19,8 +19,22 @@ public final class Deformable {
     public final List<Link> links=new ArrayList<>();
     public void connect(int a,int b,float compliance) {links.add(new Link(a,b,particles.get(a).position.distance(particles.get(b).position),compliance));}
     public void step(float dt,Vector3f gravity,int iterations,float floor,boolean xpbd) {
+        step(dt,gravity,iterations,floor,xpbd,null,0);
+    }
+
+    /** Exponential relaxation towards the local air velocity. Drag is in inverse seconds. */
+    public void step(float dt,Vector3f gravity,int iterations,float floor,boolean xpbd,
+                     RegionalWeather.Frame weather,float drag) {
+        if (!(drag>=0 && Float.isFinite(drag))) throw new IllegalArgumentException("Invalid drag");
         if(!Float.isFinite(dt)||dt<=0||dt>.1f||iterations<1)throw new IllegalArgumentException("Invalid deformable step");
-        for(Particle p:particles){p.previous.set(p.position);if(p.inverseMass>0){p.velocity.fma(dt,gravity);p.position.fma(dt,p.velocity);}}
+        float gain=(float)-Math.expm1(-dt*drag);
+        for(Particle p:particles) {
+            p.previous.set(p.position);
+            if (p.inverseMass<=0) continue;
+            p.velocity.fma(dt,gravity);
+            if (weather!=null && gain>0) p.velocity.lerp(weather.wind(p.position),gain);
+            p.position.fma(dt,p.velocity);
+        }
         for(Link c:links)c.lambda=0;
         for(int it=0;it<iterations;it++) {
             for(Link c:links) {

@@ -49,6 +49,10 @@ public final class PhysicsLab {
                         if ((next == 5) != (scene.scene == 5)) resetClock();
                         scene.scene = next;
                     }
+                    if ((scene.scene==4 || scene.scene==5) && key==GLFW_KEY_W) {
+                        if (!scene.paused) scene.toggleWeather();
+                        return;
+                    }
                     if (scene.scene == 5 && (key == GLFW_KEY_C || key == GLFW_KEY_R || key == GLFW_KEY_T)) {
                         boolean loaded = scene.route().truck.loaded;
                         boolean towing = scene.route().rig != null;
@@ -118,7 +122,12 @@ public final class PhysicsLab {
                     float[] data=new float[scene.particles.positions.size()*8];
                     for(int i=0;i<scene.particles.positions.size();i++){var p=scene.particles.positions.get(i);var v=scene.particles.velocities.get(i);int k=i*8;data[k]=p.x;data[k+1]=p.y;data[k+2]=p.z;data[k+3]=1;data[k+4]=v.x;data[k+5]=v.y;data[k+6]=v.z;}
                     // Zero gravity here: SPH owns forces; compute advances only the wind drift.
-                    for(int i=0;i<data.length;i+=8){data[i+4]=scene.physics.wind.x*.05f;data[i+5]=0;data[i+6]=0;}
+                    for (int i=0;i<data.length;i+=8) {
+                        var wind=scene.windAt(scene.particles.positions.get(i/8));
+                        data[i+4]=wind.x*.05f;
+                        data[i+5]=0;
+                        data[i+6]=wind.z*.05f;
+                    }
                     compute.integrate(data,clock.executed() * PhysicsClock.DT,0);
                     for(int i=0;i<scene.particles.positions.size();i++)scene.particles.positions.get(i).set(data[i*8],data[i*8+1],data[i*8+2]);
                 }
@@ -144,6 +153,8 @@ public final class PhysicsLab {
         Vector3f eye=new Vector3f(8+(float)Math.sin(yaw)*distance,12,8+(float)Math.cos(yaw)*distance);
         var projection = new Matrix4f().perspective((float)Math.toRadians(48),(float)width/Math.max(1,height),.1f,100);
         var truckView = scene.scene == 5 ? new TruckView(scene.route(), shader, cube) : null;
+        var weatherView = scene.scene==4 ? new WeatherView(scene,shader,cube) : null;
+        if (weatherView!=null) eye.set(8+(float)Math.sin(yaw-.52f)*distance*.85f,11,8+(float)Math.cos(yaw-.52f)*distance*.85f);
         var waterView = scene.scene == 3 ? new WaterView(scene,shader,cube) : null;
         var view = truckView != null ? truckView.camera() : waterView != null ? waterView.camera(yaw,distance) :
                 new Matrix4f().lookAt(eye,new Vector3f(8,2,8),new Vector3f(0,1,0));
@@ -184,20 +195,14 @@ public final class PhysicsLab {
             }
         } else {
             if(waterView!=null) waterView.draw();
-            else {
-                box(shader,cube,new Vector3f(8,.5f,8),new Vector3f(8,.5f,8),.3f,.36f,.42f);
-                for(var deformable:java.util.List.of(scene.cloth,scene.soft)) {
-                    for(var p:deformable.particles)box(shader,cube,p.position,new Vector3f(.09f),.95f,.4f,.3f);
-                    for(var link:deformable.links)if(!link.broken)for(int i=1;i<5;i++)box(shader,cube,new Vector3f(deformable.particles.get(link.a).position).lerp(deformable.particles.get(link.b).position,i/5f),new Vector3f(.025f),.95f,.7f,.4f);
-                }
-                for(var p:scene.particles.positions)box(shader,cube,p,new Vector3f(.12f),.1f,.5f,1);
-            }
+            else weatherView.render();
         }
         ui.begin(width,height);ui.rectangle(0,0,width,105,.04f,.06f,.09f,.95f);
         ui.text("VOXEL ONE / PHYSICS LAB",18,15,2);
         ui.text("1 Collapse   2 Joints   3 Water / fire   4 Cloth / SPH   5 Truck route",18,43,1.4f);
-        if (waterView!=null) {
-            waterView.hud(ui,width,height);
+        if (waterView!=null || weatherView!=null) {
+            if (waterView!=null) waterView.hud(ui,width,height);
+            else weatherView.hud(ui,width,height,gpuActive);
             if (diagnostics!=null) PhysicsOverlay.draw(ui,projection.mul(view),width,height,scene,clock,diagnostics);
             ui.end();
             return;

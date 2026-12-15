@@ -2,7 +2,7 @@
 
 Launch the native playground with `java -jar target/voxel-one-1.0-SNAPSHOT-client.jar --physics-lab` after `mvn package`. The lab uses synthetic scenes. It does not open a network connection, load an account, or edit a city or sandbox save. Escape closes it. F10 records the framebuffer through the game's recorder.
 
-Use 1–5 to switch scenes. In scene 3, V opens or closes the gate, H changes the channel elevation and N freezes or thaws a sealed water sample. S starts a storm, A repeats it with drainage and R returns to the water lab. Scene 5 has its own driving controls described below. In scenes 1–4, D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles wind. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
+Use 1–5 to switch scenes. In scene 3, V opens or closes the gate, H changes the channel elevation and N freezes or thaws a sealed water sample. S starts a storm, A repeats it with drainage and R returns to the water lab. Scene 5 has its own driving controls described below. In scenes 1–4, D cuts the central support; 28 connected voxels fall together as one rigid assembly. X applies a destructive blast. F loads the column and highlights the failed cell. R resets the scene, and Space pauses it. Left/Right orbit the camera; the mouse wheel zooms. I/J/K/L move the character and U jumps. Up/Down apply vehicle torque. B lowers joint break thresholds. W toggles uniform wind in scenes 1–3. In scenes 4 and 5 it starts or clears the regional weather cycle. P switches PBD/XPBD. G enables compute integration when OpenGL 4.3 is present, with a CPU fallback otherwise.
 
 The engine package `dev.jayms.physics` exposes the following systems. Units are blocks/metres, seconds, kilograms and newtons. Simulations use bounded steps; the playground advances at 120 Hz.
 
@@ -20,7 +20,7 @@ The engine package `dev.jayms.physics` exposes the following systems. Units are 
 | constrained bodies; hinges/doors; springs; cables | `Constraints.Distance`, `Hinge`, `Spring`; rope distance is unilateral, hinge aligns anchors and axes while leaving hinge rotation free. `TravelJoint` adds limited hinges, sliders and bounded motors |
 | suspension; wheels | `VehicleForces.Wheel` computes spring/damper support, slip-limited traction, brake torque and wheel angular speed; four contacts drive the lab vehicle |
 | buoyancy; cellular water | `WaterCoupler` links `FluidGrid` to `ShallowWater`, accounts for a floating box and applies buoyancy at its submerged centroid |
-| wind; explosions; breakable joints | Relative-wind drag/lift, cloth wind acceleration, radial impulse falloff; force/strain break thresholds cease solving broken joints |
+| wind; explosions; breakable joints | Relative-wind drag/lift, `RegionalWeather` and `WindRig` for gusts, radial impulse falloff; force/strain break thresholds cease solving broken joints |
 | stacking/sleeping; layers/masks | Iterated contact correction and stable near-contact impulses; quiet bodies sleep and applied impulses wake them; bilateral masks filter collisions and triggers |
 | sequential impulses | `PhysicsWorld` iterates contact normal/friction velocity resolution and position correction |
 | PBD; XPBD; soft bodies; cloth | `Deformable`: particle distance constraints, compliance/lambda XPBD, tetrahedral soft body and cloth structural/shear/bending links with pinned top row |
@@ -340,7 +340,7 @@ Run `mvn -pl voxel-physics -am -Dtest=TruckControllerTest,WheelContactTest,Truck
 | Empty | 2.278 | 0.536 | 0.050 | 0.841 |
 | Loaded | 1.670 | 0.551 | 0.124 | 1.312 |
 
-Other fixtures verify mixed road materials, the combined grip bound, airborne torque without traction, recontact, pause and restart. A headless steering test drove the loaded truck through the bend to x=95.86 m, z=−49.01 m. The native smoke test uses keyboard input to drive both loads, steer, brake on ice and restart. It captures `physics-vehicle.png`. The current F10 clip covers the storm in scene 3.
+Other fixtures verify mixed road materials, the combined grip bound, airborne torque without traction, recontact, pause and restart. A headless steering test drove the loaded truck through the bend to x=95.86 m, z=−49.01 m. The native smoke test uses keyboard input to drive both loads, steer, brake on ice and restart. It captures `physics-vehicle.png`. The current F10 clip covers the weather cycle in scene 4.
 
 On OpenJDK 21.0.13, median headless time per route tick was **1.091 ms empty** and **1.118 ms loaded**. The opt-in benchmark alternates both configurations, using three warmup runs and seven measured runs per load. Each run starts on a fresh route and applies full throttle for 360 ticks. This measures the complete controller and world step, excluding setup, drawing and recording. The trucks cover different distances at full throttle. Timings are observations on one host.
 
@@ -434,7 +434,7 @@ On OpenJDK 21.0.13 the same hydraulic run took a median **27.74 µs/tick** with 
 
 In **3**, press **S** to start an eight-second rain pulse. Water travels from the catchment on the right through the channel and into the building. Watch the pillar at the near end of the doorway. Its footing narrows as water washes away soil. The red pillar has detached. The dry control to the left shows how quickly heat can ignite a second piece of timber. Compare it with the lower timber inside the building.
 
-Press **A** to replay the same rain with a pump and pipe. The outfall on the right carries water and sediment away. The building stays dry and its footing holds. The timber inside now catches fire too, since water no longer cools it. **S** and **A** always start fresh runs. **Space** pauses and **R** returns to the original gate and heat experiment. The native smoke test captures `physics-storm.png`, `physics-drain.png` and an F10 clip of the unprotected storm in `physics-storm.mp4`.
+Press **A** to replay the same rain with a pump and pipe. The outfall on the right carries water and sediment away. The building stays dry and its footing holds. The timber inside now catches fire too, since water no longer cools it. **S** and **A** always start fresh runs. **Space** pauses and **R** returns to the original gate and heat experiment. The native smoke test captures `physics-storm.png` and `physics-drain.png`.
 
 ### Where the water and soil go
 
@@ -470,3 +470,36 @@ On OpenJDK 21.0.13 the opt-in benchmark cycled through the same building, therma
 | Pump and pipe | 55.8 µs | 77.6 µs |
 
 The unprotected case includes moving debris and contact solving. These timings describe one host. This accelerated lab uses a lumped catchment, a single pipe and a fixed opening. It has no pressure network, infiltration recovery, sediment feedback into channel geometry, spatially resolved gas transport or city persistence. The cutaway and timber sizes illustrate the model. The fluid grid excludes the exterior pillars, and detached masonry does not obstruct the opening.
+
+## Regional gusts, snow and ice (PHY-018)
+
+Select **4** and press **W**. Over 8.5 seconds a gust pushes the hanging cloth, cable and rooted stems. Snow collects, a water film freezes, the snow melts and the film thaws. Use **I/J/K/L** to walk and **U** to jump. The HUD reports wind speed, surface temperature, cover and grip at the yellow walker. Try changing direction on ice. **P** switches PBD and XPBD, **G** toggles the particle compute demonstration, **Space** pauses and **F10** records.
+
+In **5**, press **W** to try the same cycle while driving. The weather readout samples the truck centre. The wheel rows show available grip in kN at individual contact points. Drive on asphalt and brake with **Left Shift** before reaching the permanently icy blue section. **T** adds the passive trailer. Switching between scenes 4 and 5 carries the same weather frame. Other scenes suspend its clock. The uniform wind setting in scenes 1–3 stays independent, including when the regional cycle is cleared. Press **W** during a cycle to clear it immediately, or after thaw to replay it. Restarting the truck retains the weather. **R** in scene 4 rebuilds the lab.
+
+### Model and scope
+
+`RegionalWeather` uses a seed and a 120 Hz tick. Two smooth spatial waves set the arrival delay, from zero to half a second, and local intensity. Each frame can be sampled repeatedly at world X/Z coordinates with no mutable random stream. Seed 203 drives the lab. The gust builds for 0.75 s and fades by local second 4. `Deformable.step` relaxes each free point's velocity toward the field at that point. The cloth, slack cable and stems use drag rates of 2.4, 1.2 and 2 per second respectively. The cloth header, cable ends and first two nodes of each stem have zero inverse mass. Elastic recovery pulls stems upright.
+
+The prescribed weather cycle uses two `ThermalBody` samples. Snow accumulates over 1.5 seconds, scaled by regional cover. The reference snow layer starts at −10 °C. A 1 kg/m² surface film starts at 5 °C. It cools from local seconds 2–4 under a 210 kW/m² sink capped at −10 °C. Snow receives 240 kW/m² from second 4 and the film receives 210 kW/m² from second 6, each capped at 5 °C. The accelerated heat inputs include the latent heat plateau. The profile is computed once and interpolated at local arrival times.
+
+The grip multiplier is `(1 − 0.42 × snow) × (1 − 0.72 × ice)`, where both cover fractions range from zero to one. Each truck and trailer wheel samples the actual ray hit and scales the road material coefficient before limiting combined longitudinal and lateral force. Airborne wheels have zero grip. Thaw restores each substrate's original coefficient, including permanent ice. The walker scales horizontal control response on the ground. Jump and airborne response stay unchanged.
+
+This lab experiment models horizontal wind and surface films. It omits aerodynamic occlusion, snow depth geometry, meltwater runoff and snowfall feedback into terrain or city services. Road tint samples each road slab's centre. The weather clock, deformable state and wheel state live outside rigid-body snapshots. The lab does not persist them or change sandbox movement.
+
+### Reproduce the cycle
+
+Run `mvn -pl voxel-physics -am -Dtest=WeatherTest,WeatherBenchmark,TruckControllerTest,TrailerRigTest -Dsurefire.failIfNoSpecifiedTests=false test`. The headless fixture repeats 1,080 ticks at synthetic 30, 60 and 144 FPS. Every tick compares SHA-256 of field samples, particle positions and velocities, and six wheel grip, spin and traction readings on a stationary suspension fixture. Tick 540 produced `f9ca3969bf81bc3624a598b8a8c05246b37e88079bd7e07d3244a0e90010e5ac` on OpenJDK 21.0.13. Seed 204 changes the trace. Tests also cover a negative-coordinate boundary, pause, clearing, scene switching and the production scene 4 simulation path.
+
+The XPBD gust produced maximum downwind offsets from calm of **2.476 m** for cloth, **1.195 m** for cable and **1.056 m** for stems. All pins remained exact under both solvers. For the braking comparison the empty truck settled for three seconds, then started at 6 m/s with matching wheel speeds. Each run held the selected weather frame fixed on asphalt until speed fell below 0.1 m/s.
+
+| Surface | Weather tick | Stopping distance |
+| --- | ---: | ---: |
+| Dry | Off | 2.3700 m |
+| Snow only | 240 | 2.8905 m |
+| Ice only | 720 | 6.8909 m |
+| Thawed | 1,020 | 2.3700 m |
+
+On OpenJDK 21.0.13 the median tick cost was **42.03 µs calm** and **47.95 µs active**, about 14% more. The benchmark alternates five warmup and nine measured runs of 1,020 ticks per condition. Timing covers the three wind probes and six stationary tyre queries. It excludes setup, world stepping, soft-body and SPH updates, rendering and recording. These are observations on one host.
+
+The native smoke run exercises both solver settings, GPU integration and the **W** cycle. It checks movement of all three probes, fixed pins, snow, ice and recovery. It saves `physics-cloth-sph.png`, `physics-weather-ice.png`, `physics-weather-thaw.png` and the F10 clip `physics-weather.mp4`.
