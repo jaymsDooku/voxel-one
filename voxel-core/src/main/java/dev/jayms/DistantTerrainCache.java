@@ -16,8 +16,10 @@ final class DistantTerrainCache {
     private final Map<Tile, Long> stale = new HashMap<>();
     private final Map<Tile, Integer> rank = new HashMap<>();
     private final List<Tile> order = new ArrayList<>();
+    private final Map<Tile,Long> since = new HashMap<>();
+    private final Set<Tile> blocked = new HashSet<>();
     private int roots, limit, cursor, maxTiles;
-    private long reserved, maxBytes;
+    private long reserved, peakReserved, maxBytes;
 
     DistantTerrainCache(int mib) {
         budget(mib);
@@ -42,11 +44,30 @@ final class DistantTerrainCache {
     }
 
     void replan(DistantTerrainPlan plan, int x, int z, int mib) {
+        replan(plan,x,z,mib,new TerrainMeasurements(),0,0,0,Set.of());
+    }
+
+    void replan(DistantTerrainPlan plan,int x,int z,int mib,TerrainMeasurements errors,
+                int dx,int dz,long frame,Set<Tile> resident) {
         budget(mib);
         order.clear();
         rank.clear();
+        var scores=new HashMap<Tile,Double>();
+        for (var tile:plan.tiles()) {
+            if (needsBuild(tile,resident)) since.putIfAbsent(tile,frame);
+            else since.remove(tile);
+        }
+        var wanted=new HashSet<>(plan.tiles());
+        since.keySet().retainAll(wanted);
+        blocked.retainAll(wanted);
         Comparator<Node> priority = Comparator
-                .comparingInt((Node n) -> distance(n.tile(), x, z))
+                .comparingDouble((Node n) -> -scores.computeIfAbsent(n.tile(),tile -> {
+                    long start=frame;
+                    for (var child:n.children())
+                        start=Math.min(start,since.getOrDefault(child.tile(),frame));
+                    return plan.priority(tile,errors.error(tile),dx,dz,frame-start);
+                }))
+                .thenComparingInt(n -> distance(n.tile(), x, z))
                 .thenComparing(Comparator.comparingInt((Node n) -> n.tile().size()).reversed())
                 .thenComparingInt(n -> n.tile().x())
                 .thenComparingInt(n -> n.tile().z());
@@ -65,11 +86,13 @@ final class DistantTerrainCache {
     private void append(Node node, Queue<Node> splits) {
         rank.put(node.tile(), order.size());
         order.add(node.tile());
-        if (!node.children().isEmpty()) splits.add(node);
+        if (!node.children().isEmpty() && node.children().stream().noneMatch(n -> blocked.contains(n.tile())))
+            splits.add(node);
     }
 
     void invalidate(Predicate<Tile> dirty) {
         measured.keySet().removeIf(dirty);
+        blocked.removeIf(dirty);
         reset();
     }
 
@@ -86,11 +109,32 @@ final class DistantTerrainCache {
     }
 
     boolean needsBuild(Tile tile, Set<Tile> resident) {
-        return !resident.contains(tile) || stale.containsKey(tile);
+        return !blocked.contains(tile) && (!resident.contains(tile) || stale.containsKey(tile));
     }
 
-    // The old allocation is freed immediately before uploading its replacement.
-    // Charge the larger footprint until then, even if sibling uploads span frames.
+    // Oversize groups keep their parent. Reconsider on a relevant edit.
+    void block(Tile tile) { blocked.add(tile); }
+    int blocked() { return blocked.size(); }
+
+    void covered(Tile root,long bytes) {
+        long prior=cost(root);
+        stale.put(root,bytes);
+        reserved+=cost(root)-prior;
+        trim();
+    }
+
+    void waiting(Tile tile,long frame) { since.putIfAbsent(tile,frame); }
+    void installed(Tile tile) { since.remove(tile); }
+    long oldest(long frame) {
+        long oldest=0;
+        for (var entry:since.entrySet()) if (admitted(entry.getKey()))
+            oldest=Math.max(oldest,frame-entry.getValue());
+        return oldest;
+    }
+    void resetAge() { since.clear(); }
+
+    // Each tile pays the larger footprint. One extra result of headroom
+    // covers the smaller side of an atomic old/new replacement.
     private long cost(Tile tile) {
         return Math.max(stale.getOrDefault(tile, 0L), measured.getOrDefault(tile, 0L));
     }
@@ -100,6 +144,7 @@ final class DistantTerrainCache {
         if (old != null && admitted(tile) && old > cost(tile)) reset();
     }
 
+    long peakReservedBytes() { return peakReserved; }
     long reservedBytes() { return reserved; }
 
     private void reset() {
@@ -118,10 +163,11 @@ final class DistantTerrainCache {
     }
 
     private void trim() {
-        while (reserved > maxBytes && limit > 0) {
+        while (reserved > maxBytes-TerrainBuildQueue.RESULT && limit > 0) {
             int count = limit > roots ? 4 : 1;
             for (int i = 0; i < count; i++) reserved -= cost(order.get(--limit));
         }
+        peakReserved=Math.max(peakReserved,reserved);
     }
 
     // Only advance past uploaded tiles. A replan or invalidation rewinds the cursor.

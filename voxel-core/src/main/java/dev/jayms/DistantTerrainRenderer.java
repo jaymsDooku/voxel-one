@@ -27,10 +27,32 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                         int selected, int submitted, int parentDraws, List<Integer> lodDraws,
                         int coarsened, int refined,
                         long lastBuildNanos, long uploadNanos, long uploadBytes,
-                        int bricks, List<Integer> voxelNodes, int descended, int fallback) {}
+                        int bricks, List<Integer> voxelNodes, int descended, int fallback, Streaming streaming) {}
+
+    public record Streaming(long cpuCache,long cpuReady,long cpuReserved,long cpuScratch,long cpuPeak,long cpuLimit,
+                            long gpuReserved,long gpuReservedPeak,long gpuStage,long gpuStagePeak,
+                            long gpuPeak,long duplicatePeak,long evictions,long cancelled,long failures,
+                            long oldestNanos,long maxQueueNanos,long maxBuildNanos,long maxReadyNanos,
+                            long coverNanos,int provisional,long missingArea,int blocked,int cameraStep,long oldestAdmittedFrames) {}
+
+    private Streaming streaming(List<DistantTerrainPlan.Tile> cut) {
+        var cpu=queue.usage();
+        long area=plan==null ? 0 : plan.roots().size()*1024L*1024;
+        for (var tile:cut) area-=(long)tile.size()*tile.size();
+        long now=System.nanoTime(),oldest=0;
+        for (var job:pending.values()) oldest=Math.max(oldest,now-job.queued);
+        int step=0;
+        for (var tile:cut) if (tile.x()<=centerX && centerX<tile.x()+tile.size()
+                && tile.z()<=centerZ && centerZ<tile.z()+tile.size()) step=tile.step();
+        return new Streaming(hierarchy.chargedBytes(),cpu.ready(),cpu.reserved(),cpu.scratch()+(upload!=null?TerrainBuildQueue.UPLOAD:0),
+                cpu.peak()+peakGlScratch+hierarchy.peakBytes(),TerrainBuildQueue.LIMIT+BrickHierarchy.BYTE_LIMIT,cache.reservedBytes(),cache.peakReservedBytes(),
+                stagingBytes,peakStage,peakGpu,peakDuplicate,evictions,cancelled,failures,oldest,
+                cpu.maxQueueNanos(),cpu.maxBuildNanos(),maxReady,coverNanos,covers.size(),area,cache.blocked(),step,cache.oldest(frame));
+    }
 
     /** Snapshot on the render thread. Submitted and step counts exclude transition parents. */
     public Stats stats() {
+        if (plan!=null) selectTiles();
         return stats(selectedCache);
     }
 
@@ -55,7 +77,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 Arrays.stream(lodDraws).boxed().toList(),
                 plan == null ? 0 : plan.coarsened(), plan == null ? 0 : plan.refined(),
                 lastBuildNanos, uploadNanos, uploadBytes, bricks, Arrays.stream(nodes).boxed().toList(),
-                descended, fallback);
+                descended, fallback, streaming(selection));
     }
 
     private final ThreadPoolExecutor worker =
@@ -67,10 +89,19 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                     });
     private Terrain terrain;
     private final BrickHierarchy hierarchy=new BrickHierarchy();
-    private DistantTerrainMesher mesher;
+    private volatile DistantTerrainMesher mesher;
     private final Map<DistantTerrainPlan.Tile, Mesh> meshes = new HashMap<>();
     private final Map<DistantTerrainPlan.Tile, DistantTerrainMesher.Ranges> ranges = new HashMap<>();
-    private final Map<DistantTerrainPlan.Tile, Future<DistantTerrainMesher.Prepared>> pending = new LinkedHashMap<>();
+    private final Map<DistantTerrainPlan.Tile,TerrainBuildQueue.Job> pending=new LinkedHashMap<>();
+    private final TerrainBuildQueue queue=new TerrainBuildQueue();
+    private final Map<DistantTerrainPlan.Tile,Long> stamps=new HashMap<>();
+    private final Set<DistantTerrainPlan.Tile> covers=new HashSet<>();
+    private static final long FRAME_BYTES=2L<<20;
+    private World owner;
+    private Mesh.Upload upload;
+    private DistantTerrainPlan.Tile staging;
+    private long stagingBytes,peakGpu,peakStage,peakDuplicate,peakGlScratch;
+    private long evictions,cancelled,failures,frame,maxReady,coverNanos;
     private Map<String, Protocol.Edit> edits = Map.of();
     private long revision = -1;
     private DistantTerrainPlan plan;
@@ -165,27 +196,40 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     }
 
     public void update(World world, float x, float z) {
-        if (terrain.stressGrid() != world.terrain().stressGrid()) {
+        frame++;
+        uploadNanos=uploadBytes=coverNanos=0;
+        if (owner!=world || terrain.stressGrid()!=world.terrain().stressGrid()) {
             remove(t -> true);
             cache.invalidate(t -> true);
+            cache.resetAge();
+            stamps.clear();
             measurements.reset();
-            // Pending cancelled tasks retain their old terrain and overlay.
-            terrain=new Terrain(terrain.seed,terrain.version);
+            terrain=new Terrain(world.terrain().seed,world.terrain().version);
             terrain.stressGrid(world.terrain().stressGrid());
+            owner=world;
             revision=-1;
-            planDirty = true;
+            edits=Map.of();
+            plan=null;
+            casterRevision++;
         }
         int px = Math.floorDiv((int) Math.floor(x), 16) * 16;
         int pz = Math.floorDiv((int) Math.floor(z), 16) * 16;
         long now = System.nanoTime();
         boolean moved = plan == null || planDirty || px != centerX || pz != centerZ;
-        if (moved || measurements.due(now, pending.isEmpty() && meshes.size() == cache.limit())) {
+        // Under pressure a drained cut is the best affordable result. Re-ranking
+        // deferred siblings on every drain would repeatedly evict camera detail.
+        boolean drained=cache.deferred()==0 && pending.isEmpty() && meshes.size()==cache.limit();
+        if (moved || measurements.due(now,drained)) {
             planDirty = false;
+            boolean jump=plan==null || Math.max(Math.abs(px-centerX),Math.abs(pz-centerZ))>=512;
+            if (jump) cache.resetAge();
+            int dx=jump ? 0 : lead(px-centerX), dz=jump ? 0 : lead(pz-centerZ);
             centerX = px;
             centerZ = pz;
             plan = new DistantTerrainPlan(px,pz,screenProjection,screenHeight,orthographic,Math.max(0,elevation-24),radius,errorPixels,measurements::error);
             measurements.planned(plan, now, !moved);
-            cache.replan(plan, px, pz, cacheMiB);
+            stamps.keySet().retainAll(new HashSet<>(plan.tiles()));
+            cache.replan(plan,px,pz,cacheMiB,measurements,dx,dz,frame,meshes.keySet());
             selectedGeneration = -1;
             remove(t -> !cache.admitted(t));
             reprioritize();
@@ -194,8 +238,15 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             Map<String, Protocol.Edit> next = world.editsSnapshot();
             var changed = DistantTerrainMesher.changedTiles(terrain, edits, next);
             Predicate<DistantTerrainPlan.Tile> dirty = changed::contains;
+            for (var tile:plan.tiles()) if (dirty.test(tile)) {
+                stamps.put(tile,world.editsVersion());
+                cache.waiting(tile,frame);
+            }
+            measurements.invalidate(changed);
             cancel(dirty);
+            int blocked=cache.blocked();
             var drop = cache.invalidateEdits(dirty, meshes.keySet());
+            if (blocked!=cache.blocked()) planDirty=true;
             remove(drop::contains);
             reprioritize();
             edits = next;
@@ -203,29 +254,16 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             revision = world.editsVersion();
             casterRevision++;
         }
-        uploadNanos = 0;
-        long deadline=System.nanoTime()+1_500_000L,uploadedBytes=0;
-        while (System.nanoTime() < deadline && uploadedBytes < 2 * 1024 * 1024) {
-            int first = cache.firstMissing(meshes.keySet());
-            if (first >= cache.limit()) break;
+        coverRoots(world);
+        long deadline=System.nanoTime()+1_500_000L;
+        while (System.nanoTime()<deadline && uploadBytes<FRAME_BYTES) {
+            int first=cache.firstMissing(meshes.keySet());
+            if (first>=cache.limit()) break;
+            var tile=cache.tile(first);
+            if (!tile.equals(staging)) abandonUpload();
             try {
                 if (!reserveGroup(first)) break;
-                var tile = cache.tile(first);
-                var ready = pending.remove(tile).get();
-                measurements.measure(plan, tile, ready.error());
-                MeshData data = ready.data();
-                long bytes = DetailedMeshScheduler.bytes(data);
-                long start = System.nanoTime();
-                // Swap in the same frame, freeing the previous allocation before upload.
-                Mesh previous = meshes.remove(tile);
-                if (previous != null) dispose(tile, previous);
-                meshes.put(tile, new Mesh(data));
-                uploadNanos += System.nanoTime() - start;
-                recordRanges(tile,ready.ranges());
-                meshBytes += bytes;
-                meshGeneration++;
-                uploadedBytes += bytes;
-                transitionStart.put(tile, (float) org.lwjgl.glfw.GLFW.glfwGetTime());
+                if (!publish(world,tile,deadline)) break;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("Terrain generation interrupted", e);
@@ -233,18 +271,118 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 throw new IllegalStateException("Terrain generation failed", e.getCause());
             }
         }
-        uploadBytes = uploadedBytes;
-        for (int i = cache.firstMissing(meshes.keySet()); i < cache.limit() && pending.size() < MAX_PENDING; i++) {
-            var tile = cache.tile(i);
-            if (!cache.needsBuild(tile, meshes.keySet()) || pending.containsKey(tile)) continue;
-            var snapshot = mesher;
-            pending.put(tile, worker.submit(() -> {
-                long start = System.nanoTime();
-                var result = snapshot.prepare(tile);
-                lastBuildNanos = System.nanoTime() - start;
+        for (int i=cache.firstMissing(meshes.keySet());i<cache.limit() && pending.size()<MAX_PENDING;i++) {
+            var tile=cache.tile(i);
+            if (!cache.needsBuild(tile,meshes.keySet()) || pending.containsKey(tile)) continue;
+            var job=queue.reserve(stamps.getOrDefault(tile,0L),() -> {
+                long start=System.nanoTime();
+                // Dirty tasks are cancelled before the new index is published.
+                // Unaffected queued jobs need not pin historical edit indexes.
+                var result=mesher.prepare(tile);
+                lastBuildNanos=System.nanoTime()-start;
                 return result;
-            }));
+            });
+            if (job==null) break; // A cancelled callable is still unwinding.
+            pending.put(tile,job);
+            worker.execute(job);
         }
+    }
+
+    static int lead(int delta) { return Math.max(-96,Math.min(96,delta*4)); }
+
+    private void coverRoots(World world) {
+        for (var node:plan.roots()) {
+            var root=node.tile();
+            if (meshes.containsKey(root)) continue;
+            abandonUpload();
+            peakGlScratch=TerrainBuildQueue.UPLOAD+TerrainBuildQueue.COVER;
+            long start=System.nanoTime();
+            var data=DistantTerrainMesher.cover(world.terrain(),root);
+            long bytes=DetailedMeshScheduler.bytes(data.data());
+            int limit=cache.limit();
+            cache.covered(root,bytes);
+            if (cache.limit()<limit) remove(t -> !cache.admitted(t));
+            checkGpu(bytes,0);
+            try (var stage=new Mesh.Upload(data.data())) {
+                while (!stage.ready()) stage.pump((int)bytes,Long.MAX_VALUE);
+                meshes.put(root,stage.take());
+            }
+            covers.add(root);
+            recordRanges(root,data.ranges());
+            meshBytes+=bytes;
+            meshGeneration++;
+            uploadBytes+=bytes;
+            coverNanos+=System.nanoTime()-start;
+        }
+    }
+
+    private void checkGpu(long next,long old) {
+        if (meshBytes+next>cache.maxBytes()) throw new AssertionError("Terrain admission overflow");
+        peakGpu=Math.max(peakGpu,meshBytes+next);
+        peakStage=Math.max(peakStage,next);
+        peakDuplicate=Math.max(peakDuplicate,Math.min(next,old));
+    }
+
+    private void abandonUpload() {
+        if (upload!=null) {
+            upload.close();
+            upload=null;
+            staging=null;
+            stagingBytes=0;
+        }
+    }
+
+    private boolean current(World world,DistantTerrainPlan.Tile tile,TerrainBuildQueue.Job job) {
+        return owner==world && !world.isClosed() && world.editsVersion()==revision
+                && terrain.stressGrid()==world.terrain().stressGrid()
+                && stamps.getOrDefault(tile,0L)==job.stamp && pending.get(tile)==job && cache.admitted(tile);
+    }
+
+    private boolean publish(World world,DistantTerrainPlan.Tile tile,long deadline)
+            throws InterruptedException,ExecutionException {
+        var job=pending.get(tile);
+        var ready=job.get();
+        if (!current(world,tile,job)) { cancel(tile::equals); return false; }
+        long bytes=DetailedMeshScheduler.bytes(ready.data());
+        long start=System.nanoTime();
+        Mesh previous=meshes.get(tile);
+        try {
+            if (upload==null) {
+                checkGpu(bytes,previous==null?0:previous.byteSize());
+                peakGlScratch=Math.max(peakGlScratch,TerrainBuildQueue.UPLOAD);
+                upload=new Mesh.Upload(ready.data());
+                staging=tile;
+                stagingBytes=bytes;
+                maxReady=Math.max(maxReady,start-job.finished);
+            }
+            uploadBytes+=upload.pump((int)(FRAME_BYTES-uploadBytes),deadline);
+            if (!upload.ready()) return false;
+        } catch (IllegalStateException failed) {
+            // Keep the old parent and stop retrying this family until invalidated.
+            park(tile);
+            return false;
+        } finally {
+            uploadNanos+=System.nanoTime()-start;
+        }
+        if (!current(world,tile,job)) { cancel(tile::equals); return false; }
+        meshes.put(tile,upload.take());
+        abandonUpload();
+        if (previous!=null) dispose(tile,previous);
+        meshBytes+=bytes;
+        recordRanges(tile,ready.ranges());
+        measurements.measure(plan,tile,ready.error());
+        cache.installed(tile);
+        meshGeneration++;
+        transitionStart.put(tile,(float)org.lwjgl.glfw.GLFW.glfwGetTime());
+        pending.remove(tile).discard();
+        return true;
+    }
+
+    private void park(DistantTerrainPlan.Tile tile) {
+        failures++;
+        cache.block(tile);
+        planDirty=true;
+        cancel(tile::equals);
     }
 
     // Wait for every missing sibling without blocking the render thread. Reserve
@@ -260,14 +398,21 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         int oldLimit = cache.limit();
         for (int i = first; i < end && i < cache.limit(); i++) {
             var tile = cache.tile(i);
-            if (cache.needsBuild(tile, meshes.keySet()))
-                cache.measure(tile, DetailedMeshScheduler.bytes(pending.get(tile).get().data()));
+            if (cache.needsBuild(tile, meshes.keySet())) {
+                try {
+                    cache.measure(tile,DetailedMeshScheduler.bytes(pending.get(tile).get().data()));
+                } catch (ExecutionException failure) {
+                    park(tile);
+                    if (failure.getCause() instanceof DistantTerrainMesher.Oversize) return false;
+                    throw failure;
+                }
+            }
         }
         if (cache.limit() < oldLimit) {
             for (int i = oldLimit - 1; i >= cache.limit(); i--) {
                 var tile = cache.tile(i);
                 Mesh mesh = meshes.remove(tile);
-                if (mesh != null) dispose(tile, mesh);
+                if (mesh != null) { evictions++; dispose(tile,mesh); }
             }
             cancel(t -> !cache.admitted(t));
         }
@@ -284,6 +429,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     }
 
     private void dispose(DistantTerrainPlan.Tile tile, Mesh mesh) {
+        covers.remove(tile);
         cache.retired(tile);
         meshBytes -= mesh.byteSize();
         mesh.close();
@@ -298,6 +444,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 .removeIf(
                         e -> {
                             if (!obsolete.test(e.getKey())) return false;
+                            evictions++;
                             dispose(e.getKey(), e.getValue());
                             return true;
                         });
@@ -309,7 +456,9 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 .removeIf(
                         e -> {
                             if (!obsolete.test(e.getKey())) return false;
-                            e.getValue().cancel(true);
+                            if (e.getKey().equals(staging)) abandonUpload();
+                            cancelled++;
+                            e.getValue().discard();
                             return true;
                         });
         worker.purge();
@@ -463,10 +612,18 @@ public final class DistantTerrainRenderer implements AutoCloseable {
 
     @Override
     public void close() {
-        pending.values().forEach(f -> f.cancel(true));
+        cancel(t -> true);
+        edits=Map.of();
+        abandonUpload();
         worker.shutdownNow();
-        meshes.values().forEach(Mesh::close);
+        meshes.forEach(this::dispose);
         meshes.clear();
+        covers.clear();
+        meshBytes=0;
+        plan=null;
+        owner=null;
+        selectedCache=List.of();
+        cache.invalidate(t -> true);
         ranges.clear();
         pending.clear();
     }

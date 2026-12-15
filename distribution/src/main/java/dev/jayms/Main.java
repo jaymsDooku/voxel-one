@@ -1725,6 +1725,7 @@ public class Main {
             debugRefresh = now;
             terrainStats = distant.stats();
             var t = terrainStats;
+            var stream=t.streaming();
             var loaded = DensityStats.loaded(world, detailedMeshes);
             var failures = detailedMeshes.failures();
             var window = densityStats.window();
@@ -1760,8 +1761,15 @@ public class Main {
                 String.format(Locale.ROOT, "Resident %d / %d  |  %.2f / %d MiB",
                         t.resident(), t.maxTiles(), t.bytes() / 1048576.,
                         t.maxBytes() / 1048576),
+                String.format(Locale.ROOT,"GPU reserved %.1f  |  Staging %.1f  |  Peak %.1f MiB",
+                        stream.gpuReserved()/1048576.,stream.gpuStage()/1048576.,stream.gpuPeak()/1048576.),
+                String.format(Locale.ROOT,"CPU MiB  cache+ready %.1f  reserved %.1f  scratch %.1f",
+                        (stream.cpuCache()+stream.cpuReady())/1048576.,stream.cpuReserved()/1048576.,
+                        stream.cpuScratch()/1048576.),
+                "Temp roots " + stream.provisional() + "  |  Missing " + stream.missingArea()
+                        + " blocks^2  |  Evicted " + stream.evictions(),
                 "Pending " + t.pending() + " / " + DistantTerrainRenderer.MAX_PENDING
-                        + "  |  Deferred " + t.deferred() + (t.pressure() ? "  (pressure)" : ""),
+                        + "  |  Wait " + stream.oldestNanos()/1000000 + " ms  |  Deferred " + t.deferred() + (t.pressure() ? "  (pressure)" : ""),
                 String.format(Locale.ROOT, "Last build %.2f ms  |  Upload %.2f ms / %d KiB",
                         t.lastBuildNanos() / 1e6, t.uploadNanos() / 1e6, t.uploadBytes() / 1024),
                 "Selected " + t.selected() + "  |  Submitted " + t.submitted()

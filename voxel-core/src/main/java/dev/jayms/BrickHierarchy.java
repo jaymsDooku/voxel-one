@@ -29,6 +29,18 @@ final class BrickHierarchy {
     private final Map<Surface,Geometry> geometry=new LinkedHashMap<>(64,.75f,true);
     private int retainedQuads;
 
+    // Conservative payload charge (8-byte references, excludes VM object headers).
+    // Per summary: materials/locks, 73 reductions, 512 edits and four step cuts.
+    // Geometry may retain a cut after eviction of the corresponding summary.
+    static final long BYTE_LIMIT=LIMIT*(20480L+2560L)+32768L*40;
+    private volatile long charged,peak;
+    long chargedBytes() { return charged; }
+    long peakBytes() { return peak; }
+    private void account() {
+        charged=entries.size()*20480L+geometry.size()*2560L+retainedQuads*40L;
+        peak=Math.max(peak,charged);
+    }
+
     void store(Surface surface,long[] mask,List<DistantVolume.Quad> result) {
         var old=geometry.put(surface,new Geometry(mask,List.copyOf(result)));
         retainedQuads+=result.size()-(old==null?0:old.faces.size());
@@ -37,6 +49,7 @@ final class BrickHierarchy {
             retainedQuads-=oldest.next().faces.size();
             oldest.remove();
         }
+        account();
     }
 
     List<DistantVolume.Quad> lookup(Surface surface,long[] mask) {
@@ -152,6 +165,7 @@ final class BrickHierarchy {
         if (old==null) cold++;
         var entry=new Entry(tree,edits,gaps,gapsBelow,source.token,same ? old.levels : new Surface[4]);
         entries.put(key,entry);
+        account();
         return entry;
     }
 }

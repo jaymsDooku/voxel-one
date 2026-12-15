@@ -218,3 +218,44 @@ All 1,265,382 RGBA/depth pixel comparisons across 18 scenes matched the bounded 
 ## Distant brick detail
 
 See [Sparse volume LOD](distant-voxel-lod.md) for the hierarchy, edit invalidation and reproducible seam and shape error measurements.
+
+## Distant streaming under pressure
+
+The distant cache admits roots first, then complete sibling families. Within those dependencies the scheduler ranks a split by projected height error at the camera (75%) and along recent movement (25%). It uses the measured residual where known, otherwise the cell step. Each axis looks ahead by four planning increments up to 96 blocks. Jumps of 512 blocks or more clear prediction and age. The oldest missing child adds one point every 120 updates up to four points. Camera and near-mask priority protect local detail on slow builds. Under pressure, movement and settings changes apply new measurements. The scheduler keeps a settled cut while stationary so deferred families cannot rotate the camera back out of the cache.
+
+On entry or a non-overlapping jump, missing roots immediately get 4×4 sampled terrain patches with skirts. These temporary roots cover the footprint while ordinary meshes build. Their coarse colours and heights omit authored detail, forests and shadow casting. Sampling and uploading them synchronously can stall the first update. **Temp roots** in F3 counts these separately. **Missing** subtracts the selected, non-fading cut area from the aligned root footprint, before frustum and detailed-column masking. It measures missing horizontal blocks, independent of the accuracy of each proxy.
+
+World changes cancel existing jobs and invalidate the old coverage. An edit invalidates intersecting tiles and affected neighbours, including height errors and caster revisions. Previous coarse meshes remain selectable until replacement. Each upload checks the current world, surface overlay, affected tile revision and pending job identity before staging and again before publication. Unaffected tiles can finish across edits. World lighting and sky already check local authoritative edit stamps. A mesh upload alone does not change those stamps. Distant sun-map updates retain their existing throttle.
+
+### Mesh payload accounting
+
+* **GPU** counts installed vertex, index and surface buffers. Reservations include resident tiles and measured sibling results, charging the larger of old and new per tile. The 64–512 MiB cache setting includes 4 MiB of additional headroom for one staged replacement. The report checks live GPU payload as resident plus staging against the mesh allocator. Duplicate bytes are the smaller of the two simultaneous buffer footprints for the same tile, including replacement of temporary roots. Intentional ancestor meshes are already in resident bytes. The context thread transfers at most 2 MiB per update, including temporary roots. Normal uploads use 256 KiB slices and a soft 1.5 ms deadline. An oversize tile parks its family at the parent until an affected edit or departure from the plan.
+* **CPU** allows eight 4 MiB output slots. Completed arrays transfer from reserved to ready within a slot. Cancellation of running work holds the slot until the callable exits. The single worker reserves 12 MiB for doubling the builder arrays and keeping old arrays during copies, plus 10 MiB for the partial-cell writer and its final copy. The context thread allows 256 KiB upload scratch and 128 KiB for one temporary root. The hierarchy charges 20 KiB per summary including its four cuts and edit references, 2.5 KiB per geometry entry including any retained cut and 40 bytes per retained quad. Both entry counts cap at 512 and geometry caps at 32,768 quads. Total CPU payload allowance is 70,123,520 bytes. The CPU peak adds component high-water marks conservatively.
+* These are distant mesh payload budgets. They exclude JVM object headers, allocator and driver overhead, terrain generator caches, world history, edit indexes, planning collections and ancillary sampling objects. The worker reads the latest compatible index at start so queued jobs do not retain one historical edit index apiece. The report does not estimate total process memory.
+
+### Flight and jump report
+
+Use a desktop GL 3.3 or newer context. From the repository root run
+
+```sh
+mvn -pl voxel-core -Dtest='Distant*Test,AdaptiveTerrainTest,RenderDebugTest,BrickHierarchyTest,LocalLightingCaptureTest' test
+mvn -DskipTests package
+for v in 3 6; do
+  java -Xmx2g -Drevision="$(git rev-parse HEAD)" -Dgenerator="$v" \
+    -cp target/voxel-one-1.0-SNAPSHOT-client.jar deploy/TerrainStreamingReport.java \
+    "target/streaming-v$v.csv" > "target/streaming-v$v.txt"
+done
+```
+
+The hidden window runs the production planner, worker and GL uploads without drawing the scene. Seed 748291, a 1080p perspective projection at 70°, Y=90, radius 2048 and error target 6 pixels stress a 64 MiB GPU cache. After cold start the path flies 48 increments of (16,8), reverses 32 increments, edits and undoes a block while work is pending, jumps to (−8192,8192), returns to the origin for one update and jumps to (8192,−8192). The route sleeps 2 ms between ticks. Frame counts are scheduler updates. Timing depends on hardware, JIT and worker scheduling.
+
+The report distinguishes first coverage, completion of all ordinary roots, step 1 at the camera and three idle updates with every admitted tile resident and cancelled work released. Deferred tiles are outside the recovery target. It checks every update for missing area, excess payload, orphan GL bytes and upload failures. It checks for camera regression after recovery, unresolved admitted demand at rest and a 60-second timeout per stop. Oldest admission counts time since first request among currently admitted unresolved tiles, including time deferred. Queue, build and ready-to-upload maxima help separate worker stalls from context-thread transfer delays. No GPU feedback or readback drives admission.
+
+Local Linux trial with Mesa 25.0.7 llvmpipe (LLVM 19.1.7, GL 4.5). Both runs had zero uncovered cut area, zero failures and no pending demand among admitted tiles at the end of each stop.
+
+| Generator | Jump 1 step 1 / drained (ms) | Jump 2 step 1 / drained (ms) | Peak charged CPU / live GPU bytes | Peak duplicate bytes | Evictions / cancelled |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| V3 | 66 / 544 | 61 / 278 | 57,232,760 / 62,910,096 | 299,160 | 2,321 / 412 |
+| V6 | 893 / 3,479 | 7,989 / 17,173 | 58,005,280 / 62,892,792 | 366,552 | 1,225 / 137 |
+
+V6 spent up to 1,342 ms waiting for the worker, 264 ms building one tile and 549 ms waiting after a result was ready. Peak ordinary upload work per update was 2.17 ms. Temporary coverage took up to 89 ms synchronously, including cold startup. V3 maxima for those same stages were 24, 21, 23, 1.72 and 18 ms. These runs point to generation latency and immediate coverage costs as priorities before adding GPU feedback. They do not predict player frame rates or physical GPU performance.
