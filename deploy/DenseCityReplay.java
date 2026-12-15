@@ -26,6 +26,9 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private final Schedule schedule;
     private View point;
     private int actionIndex;
+    private static final boolean BACKLOG=Boolean.getBoolean("backlog");
+    private final Map<Chunk,Mesh> pendingBacklog=new LinkedHashMap<>();
+    private int backlogReplaced,peakWaiting,peakQueued,lastReplacement;
     private ByteBuffer pixels;
     private final Main game=new Main();
     private final PrintWriter frames,edits;
@@ -119,6 +122,11 @@ public final class DenseCityReplay implements Main.FrameObserver {
 
     private DenseCityReplay(Path dir,PrintWriter frames,PrintWriter edits,Schedule schedule) throws Exception {
         this.schedule=schedule;
+        if (BACKLOG) {
+            if (schedule==null || schedule.actions()!=3)
+                throw new IllegalArgumentException("Backlog requires fixed frames and three actions");
+            metadata.setProperty("backlog","six-resident-meshes-per-action-v1");
+        }
         this.frames=frames;
         this.edits=edits;
         frames.println("phase,frame,elapsed_ns,wall_ns,x,y,z,active_chunks,active_cells,logical_nodes,active_windows,"
@@ -326,6 +334,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
         camera(time);
         if (warm!=0 && (schedule!=null ? schedule.start(i,action,actionStart!=0)
                 : action<ACTIONS && actionStart==0 && time>=.30*action/ACTIONS && time<.34)) {
+            if (BACKLOG) queueBacklog();
             actionIndex=i;
             actionStart=System.nanoTime();
             if(action%2==0) {
@@ -339,6 +348,41 @@ public final class DenseCityReplay implements Main.FrameObserver {
             var hit=BlockRaycaster.cast(world,player.eyePosition(),player.facingDirection(),6);
             if(hit==null || hit.x()!=6 || hit.y()!=28 || hit.z()!=17 || hit.normalZ()!=1
                     || Math.abs(hit.distance()-3.5f)>.001f) wrong++;
+        }
+    }
+
+    // Eighteen distinct surrounding building chunks. Exclude the sign and its six neighbours.
+    // Mark for ordinary scheduled replacement without changing the world or bypassing budgets.
+    private void queueBacklog() {
+        int[][] offsets=switch(action) {
+            case 0 -> new int[][]{{1,-1},{1,0},{1,2}};
+            case 1 -> new int[][]{{2,-1},{2,0},{2,1}};
+            default -> new int[][]{{2,2},{2,3},{1,3}};
+        };
+        for (int side:new int[]{-1,1}) for (var offset:offsets) {
+            var pos=new ChunkPos(side*offset[0],1,offset[1]);
+            var chunk=world.getLoadedChunks().get(pos);
+            if (chunk==null || chunk.dirty() || chunk.coarseMesh() || chunk.getMesh()==null)
+                throw new AssertionError("Missing installed backlog mesh "+pos);
+            pendingBacklog.put(chunk,chunk.getMesh());
+            chunk.markDirty();
+        }
+    }
+
+    private void checkBacklog() {
+        peakWaiting=Math.max(peakWaiting,detail.waiting());
+        peakQueued=Math.max(peakQueued,detail.queued());
+        var iterator=pendingBacklog.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry=iterator.next();
+            var chunk=entry.getKey();
+            if (world.getLoadedChunks().get(chunk.position())!=chunk || chunk.getMesh()==null || chunk.coarseMesh())
+                throw new AssertionError("Backlog lost resident detail");
+            if (chunk.dirty()) continue;
+            if (chunk.getMesh()==entry.getValue()) throw new AssertionError("Missing replacement");
+            iterator.remove();
+            backlogReplaced++;
+            lastReplacement=durations.size();
         }
     }
 
@@ -391,6 +435,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 actionStart=0;
             }
         }
+        if (BACKLOG && !pendingBacklog.isEmpty()) checkBacklog();
         if (reference() && warm!=0) {
             int next=durations.size()+1;
             if (next==schedule.frames() || DenseDistrict.camera(next/(float)schedule.frames()).segment()!=point.segment())
@@ -456,6 +501,12 @@ public final class DenseCityReplay implements Main.FrameObserver {
     }
 
     private void report() throws Exception {
+        if (BACKLOG) {
+            System.out.printf("backlog_replaced=%d last_index=%d peak_waiting=%d peak_queued=%d%n",
+                    backlogReplaced,lastReplacement,peakWaiting,peakQueued);
+            if (backlogReplaced!=18 || !pendingBacklog.isEmpty() || peakWaiting==0 || peakQueued==0)
+                throw new AssertionError("Backlog did not queue and drain");
+        }
         Collections.sort(durations);
         Collections.sort(visibility);
         var loaded=new SurvivalWorld(save,0);
@@ -478,6 +529,12 @@ public final class DenseCityReplay implements Main.FrameObserver {
         // Only publish the completion marker after every functional gate and reload passed.
         var result=new Properties();
         result.setProperty("complete","true");
+        if (BACKLOG) {
+            result.setProperty("backlog_replaced",""+backlogReplaced);
+            result.setProperty("backlog_last_index",""+lastReplacement);
+            result.setProperty("backlog_peak_waiting",""+peakWaiting);
+            result.setProperty("backlog_peak_queued",""+peakQueued);
+        }
         result.setProperty("run_id",UUID.randomUUID().toString());
         result.setProperty("seam_samples",""+seams);
         result.setProperty("collision_samples",""+collisions);

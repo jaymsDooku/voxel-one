@@ -186,13 +186,25 @@ public class World implements AutoCloseable, BlockRaycaster.View {
     }
 
     private void dirtyNeighbors(ChunkPos p) {
-        for (Face f : Face.values()) {
-            Chunk c =
-                    loadedChunks.get(
-                            new ChunkPos(
-                                    p.chunkX() + f.dx(), p.chunkY() + f.dy(), p.chunkZ() + f.dz()));
-            if (c != null) c.markDirty();
-        }
+        for (Face face : Face.values()) dirtyNeighbor(p, face);
+    }
+
+    private void dirtyNeighbor(ChunkPos p, Face face) {
+        var neighbor = loadedChunks.get(new ChunkPos(
+                p.chunkX() + face.dx(), p.chunkY() + face.dy(), p.chunkZ() + face.dz()));
+        if (neighbor != null) neighbor.markDirty();
+    }
+
+    // Mesh visibility and palette blending read the immediately adjacent block on each
+    // face. An edit stays inside one block, including when its owner chunk is unloaded.
+    private void dirtyEditedBorders(ChunkPos p, Protocol.Edit edit) {
+        int x = Math.floorMod(edit.x(),16), y = Math.floorMod(edit.y(),16), z = Math.floorMod(edit.z(),16);
+        if (x == 0) dirtyNeighbor(p, Face.LEFT);
+        if (x == 15) dirtyNeighbor(p, Face.RIGHT);
+        if (y == 0) dirtyNeighbor(p, Face.BOTTOM);
+        if (y == 15) dirtyNeighbor(p, Face.TOP);
+        if (z == 0) dirtyNeighbor(p, Face.BACK);
+        if (z == 15) dirtyNeighbor(p, Face.FRONT);
     }
 
     public boolean isLoaded(int x, int y, int z) {
@@ -278,7 +290,7 @@ public class World implements AutoCloseable, BlockRaycaster.View {
         WorldVoxels.remember(edits.computeIfAbsent(p, k -> new WorldVoxels.History()), e);
         var c = loadedChunks.get(p);
         if (c != null)applyCanonical(c,e);
-        dirtyNeighbors(p);
+        dirtyEditedBorders(p, e);
     }
 
     /** Remove resident geometry while retaining authoritative edits for reload. */

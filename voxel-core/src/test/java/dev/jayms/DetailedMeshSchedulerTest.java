@@ -85,4 +85,107 @@ class DetailedMeshSchedulerTest {
             org.junit.jupiter.api.Assertions.assertTrue(world.dirtyMeshes().isEmpty(),"Resumed scans eventually retire every empty chunk without a full collection sweep");
         }
     }
+
+    private static ChunkPos adjacent(ChunkPos p,Face f) {
+        return new ChunkPos(p.chunkX()+f.dx(),p.chunkY()+f.dy(),p.chunkZ()+f.dz());
+    }
+
+    @Test void fractionalCaptureChargesOnlyUnloadedFaces() throws Exception {
+        try (var world=new World()) {
+            var p=new ChunkPos(0,4,0);
+            var c=new Chunk();
+            world.addChunk(p,c);
+            world.apply(new Protocol.Edit(15,68,4,Blocks.STONE,1,1,0,0));
+            world.apply(new Protocol.Edit(16,68,4,Blocks.LED,1,0,0,0).withColor(0x123456));
+            var faces=Face.values();
+            for (int loaded=0;loaded<=faces.length;loaded++) {
+                var snapshot=ChunkSnapshot.begin(world,p,c,false);
+                int remaining=(faces.length-loaded)*256;
+                assertEquals(remaining==0,snapshot.complete());
+                if (remaining!=0) {
+                    assertFalse(snapshot.pump(world,p,0,remaining),"Deadline");
+                    assertFalse(snapshot.pump(world,p,Long.MAX_VALUE,remaining-1),"Cell budget");
+                    assertTrue(snapshot.pump(world,p,Long.MAX_VALUE,1));
+                }
+                assertEquals(Blocks.LED,snapshot.material(256,64,64));
+                assertEquals(world.value(256,68*16,64),snapshot.value(256,64,64));
+                assertEquals(0,snapshot.material(256,64,79));
+                if (loaded<faces.length) world.addChunk(adjacent(p,faces[loaded]),new Chunk());
+            }
+        }
+    }
+
+    @Test void negativeCornerAndInteriorInvalidateOnlyDependentFaces() throws Exception {
+        try (var world=new World()) {
+            var p=new ChunkPos(-1,-1,-1);
+            world.addChunk(p,new Chunk());
+            for (var face:Face.values()) world.addChunk(adjacent(p,face),new Chunk());
+            for (int x:new int[]{-16,-8,-1}) for (int y:new int[]{-16,-8,-1}) for (int z:new int[]{-16,-8,-1}) {
+                for (var c:world.getLoadedChunks().values()) c.installMesh(null,null,c.meshRevision());
+                world.apply(new Protocol.Edit(x,y,z,Blocks.STONE,1,0,0,0));
+                assertTrue(world.getLoadedChunks().get(p).dirty());
+                for (var face:Face.values()) {
+                    boolean touched=ChunkPos.fromBlock(x+face.dx(),y+face.dy(),z+face.dz()).equals(adjacent(p,face));
+                    assertEquals(touched,world.getLoadedChunks().get(adjacent(p,face)).dirty(),face.name());
+                }
+            }
+        }
+    }
+
+    @Test void residentSnapshotSurvivesInteriorNeighborEditsButNotSeamOrReplacement() throws Exception {
+        try (var w=scene(); var s=new DetailedMeshScheduler()) {
+            var p=new ChunkPos(0,0,0);
+            var right=new ChunkPos(1,0,0);
+            w.addChunk(right,new Chunk());
+            assertTrue(s.request(w,p));
+            w.apply(new Protocol.Edit(17,2,2,Blocks.LED));
+            assertEquals(p,await(s,w).position());
+            assertTrue(s.request(w,p));
+            w.apply(new Protocol.Edit(16,2,2,Blocks.STONE));
+            assertNull(s.ready(w));
+            assertTrue(s.request(w,p));
+            w.unloadChunk(right);
+            assertNull(s.ready(w));
+            assertTrue(s.request(w,p));
+            w.apply(new Protocol.Edit(16,2,2,0));
+            assertNull(s.ready(w),"Unloaded fractional fallback depends on adjacent edits too");
+            assertTrue(s.request(w,p));
+            w.addChunk(right,new Chunk());
+            assertNull(s.ready(w));
+            assertEquals(4,s.rejected);
+        }
+    }
+
+    @Test void rapidUndoAndReloadDoNotStarveUnrelatedQueuedChunks() throws Exception {
+        try (var w=new World();var s=new DetailedMeshScheduler()) {
+            var p=new ChunkPos(0,4,0);
+            var red=new Protocol.Edit(6,68,4,Blocks.LED).withColor(0xff0000);
+            w.addChunk(p,new Chunk());
+            w.apply(red);
+            assertTrue(s.request(w,p));
+            for (int i=1;i<DetailedMeshScheduler.MAX_JOBS;i++) {
+                var other=new ChunkPos(i*2,4,0);
+                var chunk=new Chunk();
+                chunk.setBlock(1,1,1,Blocks.STONE);
+                w.addChunk(other,chunk);
+                assertTrue(s.request(w,other));
+            }
+            w.apply(red.withColor(0x0000ff));
+            w.apply(red);
+            for (int i=1;i<DetailedMeshScheduler.MAX_JOBS;i++)
+                assertEquals(new ChunkPos(i*2,4,0),await(s,w).position());
+            assertTrue(s.request(w,p));
+            w.unloadChunk(p);
+            var current=new Chunk();
+            w.addChunk(p,current);
+            assertNull(s.ready(w));
+            assertEquals(2,s.rejected);
+            assertTrue(s.request(w,p));
+            var latest=await(s,w);
+            assertSame(current,latest.chunk());
+            assertEquals(current.meshRevision(),latest.revision());
+            assertArrayEquals(MeshDataGenerator.generate(current).surface(),latest.data().surface());
+            assertEquals(0,s.queued());
+        }
+    }
 }
