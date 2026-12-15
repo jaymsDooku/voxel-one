@@ -31,7 +31,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private final List<BufferPoolMXBean> pools=ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class);
     private long handle,last,warm,actionStart,peakHeap,peakDirect,peakMesh,peakTerrain,peakTargets;
     private int cold,action,coveredPhases;
-    private boolean ready,done;
+    private boolean ready,done,awaitingRender;
     private long draws,triangles,detailUpload;
     private World world;
     private SurvivalWorld local;
@@ -162,6 +162,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
     public void beforeFrame(Main game) throws Exception {
         if (PLAY) return;
         long now=System.nanoTime();
+        if (awaitingRender) throw new AssertionError("Frame skipped before render completion");
         if (last!=0) {
             long elapsed=now-last;
             if (warm!=0) durations.add(elapsed);
@@ -181,6 +182,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
             return;
         }
         if(warm==0 && now-START>420_000_000_000L) throw new AssertionError("Cold settle timeout");
+        awaitingRender=true;
         camera(time);
         if (warm!=0 && action<ACTIONS && actionStart==0 && time>=.30*action/ACTIONS && time<.34) {
             actionStart=System.nanoTime();
@@ -208,6 +210,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
 
     public void afterFrame(Main game) throws Exception {
         if (PLAY || done) return;
+        if (!awaitingRender) throw new AssertionError("Unexpected render completion");
         if ((int)get("framebufferWidth")!=WIDTH || (int)get("framebufferHeight")!=HEIGHT)
             throw new AssertionError("Unexpected framebuffer dimensions");
         var chunk=world.getLoadedChunks().get(ChunkPos.fromBlock(6,28,17));
@@ -237,6 +240,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
         triangles=Mesh.triangles();
         detailUpload=detail.uploadBytes;
         if(glGetError()!=GL_NO_ERROR) throw new AssertionError("GL error");
+        awaitingRender=false;
     }
 
     private void sample(long now,long elapsed) {

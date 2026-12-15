@@ -327,7 +327,7 @@ This route uses the regular offline sandbox, V3 seed 748291. There are 24 buildi
 
 ### Reproduce
 
-Use a fresh output directory per process and a display that can accommodate a 1920×1080 framebuffer. The benchmark creates an isolated home, writes `district.dat` in that directory and opens it with Main. To play a fresh copy with normal controls, add `-Dinteractive=true` before `-cp`. For a separate F10 clip use `-Drecord=true` and omit interactive mode. Exclude recordings from timing comparisons.
+Use a fresh output directory per process and a display that can accommodate a 1920×1080 framebuffer. Keep the window in the foreground throughout the run. A skipped render, such as when minimizing produces a zero-sized framebuffer, invalidates the replay. The benchmark creates an isolated home, writes `district.dat` in that directory and opens it with Main. To play a fresh copy with normal controls, add `-Dinteractive=true` before `-cp`. For a separate F10 clip use `-Drecord=true` and omit interactive mode. Exclude recordings from timing comparisons.
 
 ```sh
 mvn -pl distribution -am -Dtest=DenseDistrictTest,BrickSessionTest -Dsurefire.failIfNoSpecifiedTests=false test
