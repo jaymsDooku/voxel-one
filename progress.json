@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T10:09:31+00:00",
+  "updatedAt": "2026-12-15T10:19:47+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7124,11 +7124,31 @@
           "kind": "link",
           "label": "Story 209",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/209"
+        },
+        {
+          "kind": "video",
+          "label": "phy024 crossing.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy024-crossing.mp4"
+        },
+        {
+          "kind": "image",
+          "label": "phy024 crossing.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy024-crossing.png"
+        },
+        {
+          "kind": "image",
+          "label": "phy024 reinforced.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy024-reinforced.png"
+        },
+        {
+          "kind": "image",
+          "label": "phy024 debris.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy024-debris.png"
         }
       ],
       "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #322 merged.",
-      "updatedAt": "2026-12-15T10:09:31+00:00"
+      "note": "Linux X11 crossing replay. Only overloaded ordinary span failed and flooded low room. Reinforced and empty controls held. All 83 F10 frames decoded.",
+      "updatedAt": "2026-12-15T10:19:47+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
