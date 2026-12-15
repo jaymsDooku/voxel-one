@@ -156,53 +156,132 @@ public final class SkyVisibilityScheduler implements AutoCloseable {
     private static boolean remoteUnloaded(World world,ChunkPos p,float x,float z) {
         return world.skyMembers(p).isEmpty()&&(Math.abs(p.chunkX()-Math.floorDiv((int)Math.floor(x),16))>6||Math.abs(p.chunkZ()-Math.floorDiv((int)Math.floor(z),16))>6);
     }
-    public Prepared update(World world,long nanos){return update(world,0,0,nanos);}
-    public Prepared update(World world,float x,float z,long nanos) {return update(world,x,z,nanos,false);}
+    private static final int MAX_CHANGES_PER_UPDATE = 64;
+    private static final int MAX_TILES_PER_UPDATE = 8;
+
+    private void collectPackedSky(World world) throws InterruptedException, ExecutionException {
+        if (packed == null || !packed.isDone()) return;
+        completed = packed.get();
+        packed = null;
+        boolean fenced = completed.hasPackingFence(world);
+        validated = fenced ? packingParts.size() : 0;
+        validationStamp = fenced ? completed.logicalMembership : world.skyStamp();
+        validationModels = world.models().revision();
+        validationGrid = world.terrain().stressGrid();
+    }
+
+    /** Resume validation across frames. Only publish once membership and all tiles are current. */
+    private Prepared validateAndPublish(World world, long deadline) {
+        int trace = OwnerTrace.begin("sky.publish");
+        int checks = 0, changes = 0;
+        try {
+            if (!completed.belongsTo(world)
+                    || validationModels != world.models().revision()
+                    || validationGrid != world.terrain().stressGrid()) return rejectPackedSky();
+            if (completed.unchangedTerrain(world)) {
+                validated = packingParts.size();
+                validationStamp = world.skyStamp();
+            }
+            while (validationStamp < world.skyStamp()
+                    && changes < MAX_CHANGES_PER_UPDATE
+                    && System.nanoTime() < deadline) {
+                var column = world.skyChange(++validationStamp);
+                changes++;
+                if (column == null) return rejectPackedSky();
+                var part = completed.localParts.get(column);
+                if (part != null && !part.ticket.displayValid(world)) {
+                    remove(column, part);
+                    return rejectPackedSky();
+                }
+            }
+            while (validationStamp == world.skyStamp()
+                    && validated < packingParts.size()
+                    && checks < MAX_TILES_PER_UPDATE
+                    && System.nanoTime() < deadline) {
+                var part = packingParts.get(validated++);
+                checks++;
+                if (!part.ticket.displayValid(world)) {
+                    remove(part.ticket.column, part);
+                    return rejectPackedSky();
+                }
+            }
+            if (validated != packingParts.size() || validationStamp != world.skyStamp())
+                return null;
+            return publishPackedSky(world);
+        } finally {
+            OwnerTrace.end(trace, checks + changes);
+        }
+    }
+
+    private Prepared rejectPackedSky() {
+        rejected++;
+        dirty = true;
+        completed = null;
+        packingParts = null;
+        return null;
+    }
+
+    private Prepared publishPackedSky(World world) {
+        published++;
+        if (submittedGeneration != generation || submittedTruncated) {
+            partialPublications++;
+            dirty = true;
+        }
+        var ready = completed;
+        lastProduced = ready.data;
+        ready.checked = world;
+        ready.stamp = ready.validationStamp(world);
+        ready.models = validationModels;
+        ready.geometry = world.skyGeometryRevision();
+        ready.grid = validationGrid;
+        ready.changesChecked = world.skyStamp();
+        completed = null;
+        packingParts = null;
+        return ready;
+    }
+
+    private void collectPreparedTiles(World world) throws InterruptedException, ExecutionException {
+        if (pending == null || !pending.isDone()) return;
+        var results = pending.get();
+        pending = null;
+        for (int i = 0; i < results.size(); i++) {
+            var ticket = tickets.get(i);
+            if (!ticket.valid(world)) {
+                rejected++;
+                continue;
+            }
+            var next = new Cached(ticket, results.get(i), generation + 1);
+            var old = cache.put(ticket.column, next);
+            if (old != null) cacheOrder.remove(old.installedGeneration, old);
+            cacheOrder.put(next.installedGeneration, next);
+            bytes += 4L * next.data.data.length - (old == null ? 0 : 4L * old.data.data.length);
+            generation++;
+            dirty = true;
+        }
+        tickets.clear();
+        inputs.clear();
+        if (bytes > 4L * WorldSkyVisibility.MAX_INTS)
+            throw new IllegalStateException(
+                    "Loaded sky visibility exceeds bounded buffer capacity");
+    }
+
+    public Prepared update(World world, long nanos) {
+        return update(world, 0, 0, nanos);
+    }
+
+    public Prepared update(World world, float x, float z, long nanos) {
+        return update(world, x, z, nanos, false);
+    }
+
     public Prepared update(World world,float x,float z,long nanos,boolean initial) {
         int trace=dev.jayms.OwnerTrace.begin("sky.update");try{
         int batch=initial?BATCH*2:BATCH;
         long start=System.nanoTime(),deadline=start+Math.max(0,nanos);Prepared ready=null;nearChecks=scanChecks=0;packingChecks=0;workerNanos=finishedWorkerNanos.getAndSet(0);
         if(closed||world.isClosed())return null;
         try {
-            if(packed!=null&&packed.isDone()) {
-                completed=packed.get();packed=null;boolean fenced=completed.hasPackingFence(world);validated=fenced?packingParts.size():0;
-                validationStamp=fenced?completed.logicalMembership:world.skyStamp();
-                validationModels=world.models().revision();validationGrid=world.terrain().stressGrid();
-            }
-            if(completed!=null) {
-                int publicationTrace=OwnerTrace.begin("sky.publish");int checks=0,changes=0;
-                try{
-                    boolean valid=completed.belongsTo(world)&&validationModels==world.models().revision()&&validationGrid==world.terrain().stressGrid();
-                    if(completed.unchangedTerrain(world)){validated=packingParts.size();validationStamp=world.skyStamp();}
-                    while(valid&&validationStamp<world.skyStamp()&&changes<64&&System.nanoTime()<deadline){
-                        var column=world.skyChange(++validationStamp);changes++;
-                        if(column==null){valid=false;break;}
-                        var part=completed.localParts.get(column);
-                        if(part!=null&&!part.ticket.displayValid(world)){remove(column,part);valid=false;}
-                    }
-                    while(valid&&validationStamp==world.skyStamp()&&validated<packingParts.size()&&checks<8&&System.nanoTime()<deadline){
-                        var c=packingParts.get(validated++);checks++;
-                        if(!c.ticket.displayValid(world)){remove(c.ticket.column,c);valid=false;break;}
-                    }
-                    if(!valid){rejected++;dirty=true;completed=null;packingParts=null;}
-                    else if(validated==packingParts.size()&&validationStamp==world.skyStamp()){
-                        published++;if(submittedGeneration!=generation||submittedTruncated){partialPublications++;dirty=true;}
-                        lastProduced=completed.data;ready=completed;ready.checked=world;ready.stamp=ready.validationStamp(world);ready.models=validationModels;ready.geometry=world.skyGeometryRevision();ready.grid=validationGrid;ready.changesChecked=world.skyStamp();
-                        completed=null;packingParts=null;
-                    }
-                }finally{OwnerTrace.end(publicationTrace,checks+changes);}
-            }
-            if(pending!=null&&pending.isDone()) {
-                var results=pending.get();pending=null;
-                for(int i=0;i<results.size();i++) {
-                    var ticket=tickets.get(i);if(!ticket.valid(world)){rejected++;continue;}
-                    var next=new Cached(ticket,results.get(i),generation+1);var old=cache.put(ticket.column,next);
-                    if(old!=null)cacheOrder.remove(old.installedGeneration,old);cacheOrder.put(next.installedGeneration,next);
-                    bytes+=4L*next.data.data.length-(old==null?0:4L*old.data.data.length);generation++;dirty=true;
-                }
-                tickets.clear();inputs.clear();
-                if(bytes>4L*WorldSkyVisibility.MAX_INTS)throw new IllegalStateException("Loaded sky visibility exceeds bounded buffer capacity");
-            }
+            collectPackedSky(world);
+            if (completed != null) ready = validateAndPublish(world, deadline);
+            collectPreparedTiles(world);
             long maintenanceDeadline=Math.min(deadline,start+Math.max(0,nanos)/8);
             long captureDeadline=Math.min(deadline,start+Math.max(0,nanos)*3/4);
             if(cleaning==null||!cleaning.hasNext())cleaning=cache.entrySet().iterator();
