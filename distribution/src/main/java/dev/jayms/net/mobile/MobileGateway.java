@@ -17,6 +17,7 @@ public final class MobileGateway implements AutoCloseable {
     public record Target(String host, int port, String fingerprint) {
         public Target { if(host==null || port<1 || port>65535 || fingerprint==null || fingerprint.isBlank())throw new IllegalArgumentException("Pinned server target required"); }
     }
+    private final SessionProfile profile;
     private final HttpServer server;
     private final ExecutorService executor=Executors.newFixedThreadPool(4);
     private final ScheduledExecutorService cleanup=Executors.newScheduledThreadPool(2);
@@ -29,10 +30,14 @@ public final class MobileGateway implements AutoCloseable {
     private final long idleNanos=Duration.ofMinutes(15).toNanos();
     private final java.util.concurrent.atomic.AtomicInteger connecting=new java.util.concurrent.atomic.AtomicInteger();
     public MobileGateway(int port, Target sandbox, Target city) throws IOException {
-        this(port,sandbox,city,target->null,target->null);
+        this(port,sandbox,city,SessionProfile.STANDARD);
+    }
+    public MobileGateway(int port, Target sandbox, Target city, SessionProfile profile) throws IOException {
+        this(port,sandbox,city,profile,target->null,target->null);
     }
     // Only the isolated fixture supplies server diagnostics. Production returns generic safe errors.
-    MobileGateway(int port, Target sandbox, Target city, java.util.function.Function<Target,MultiplayerServer.TransportFailure> fixtureFailure, java.util.function.Function<Target,MultiplayerServer.CityCommandStage> fixtureCityStage) throws IOException {
+    MobileGateway(int port, Target sandbox, Target city, SessionProfile profile, java.util.function.Function<Target,MultiplayerServer.TransportFailure> fixtureFailure, java.util.function.Function<Target,MultiplayerServer.CityCommandStage> fixtureCityStage) throws IOException {
+        this.profile=Objects.requireNonNull(profile);
         this.sandbox=sandbox;this.city=city;this.fixtureFailure=fixtureFailure;this.fixtureCityStage=fixtureCityStage;
         server=HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(),port),32);
         server.createContext("/mobile/v1/",this::handle);server.setExecutor(executor);
@@ -73,18 +78,22 @@ public final class MobileGateway implements AutoCloseable {
                 if(!authAllowed(exchange.getRemoteAddress().getAddress().getHostAddress()))throw new Failure(429,"Too many sign-in attempts; wait a minute");
                 if(connecting.incrementAndGet()>4){connecting.decrementAndGet();throw new Failure(503,"Sign-in busy");}
                 try{
-                    synchronized(sessions){if(sessions.size()>=32)throw new Failure(503,"Server full");}
+                    synchronized(sessions){if(sessions.size()>=profile.capacity)throw new Failure(503,"Server full");}
                     String game=Json.text(request,"game");Target target=game.equals("sandbox")?sandbox:game.equals("city")?city:null;
                     if(target==null)throw new Failure(400,"Choose a game");
                     String name=Json.text(request,"username");char[] password=Json.text(request,"password").toCharArray();
                     MultiplayerClient client;
                     try{client=new MultiplayerClient(target.host(),target.port(),name,password,Boolean.TRUE.equals(request.get("register")),target.fingerprint(),45000);}
-                    catch(MultiplayerClient.AuthenticationException e){throw new Failure(401,"Sign-in failed. Check your account and game server.");}
+                    catch(MultiplayerClient.AuthenticationException e){
+                        if(SessionProfile.FULL.equals(e.getMessage()))throw new Failure(503,"Server full");
+                        if(SessionProfile.SNAPSHOT_BUSY.equals(e.getMessage()))throw new Failure(503,"Sign-in busy");
+                        throw new Failure(401,"Sign-in failed. Check your account and game server.");
+                    }
                     catch(SocketTimeoutException e){throw new Failure(504,"Game sign-in timed out. Try again.");}
                     catch(IOException e){throw new Failure(503,"Game server connection failed. Try again.");}
                     finally{Arrays.fill(password,'\0');request.remove("password");}
                     var session=new Session(client,target);byte[] token=new byte[32];random.nextBytes(token);String key=Base64.getUrlEncoder().withoutPadding().encodeToString(token);
-                    synchronized(sessions){if(sessions.size()>=32){session.close();throw new Failure(503,"Server full");}sessions.put(key,session);}
+                    synchronized(sessions){if(sessions.size()>=profile.capacity){session.close();throw new Failure(503,"Server full");}sessions.put(key,session);}
                     result=Map.of("token",key,"state",session.state(Map.of()));
                 }finally{connecting.decrementAndGet();}
             }else{
@@ -139,7 +148,7 @@ public final class MobileGateway implements AutoCloseable {
         }
         return "Game server transport closed";
     }
-    private static final class Session implements AutoCloseable{
+    private final class Session implements AutoCloseable{
         final Target target;final MultiplayerClient client;final Terrain terrain;final WorldVoxels world;volatile Protocol.Pose pose;final Object poseLock=new Object();
         volatile long lastUsed=System.nanoTime();boolean respawned;long lastSequence=-1,lastCityReceipt;
         Protocol.Pose lastSentPose;long lastPoseSend;
@@ -174,6 +183,9 @@ public final class MobileGateway implements AutoCloseable {
                 view=new Protocol.Pose(client.id,(float)x,terrain.surfaceHeight((int)x,(int)z)+1,(float)z,0,0,0,0,false,0,0,false);
             }
             var result=MobileSnapshot.capture(world,terrain,view,client.inventory,client.health,client.city,client.notice(),16);
+            result.put("serverProtocol",client.serverProtocol);
+            result.put("sessionLimit",client.sessionLimit);
+            result.put("gatewayLimit",profile.capacity);
             result.put("pose",List.of(pose.x(),pose.y(),pose.z(),(float)Math.toRadians(pose.yaw()),(float)Math.toRadians(pose.pitch())));
             result.put("resetPose",respawned);respawned=false;
             result.put("drops",client.drops.values().stream().map(d->Map.of("id",d.id(),"type",d.type(),"x",d.x(),"y",d.y(),"z",d.z())).toList());
@@ -230,7 +242,8 @@ public final class MobileGateway implements AutoCloseable {
         String host=opts.getOrDefault("--server","127.0.0.1");
         var gateway=new MobileGateway(Integer.parseInt(opts.getOrDefault("--listen-port","25567")),
                 new Target(host,Integer.parseInt(opts.getOrDefault("--sandbox-port","25565")),opts.get("--sandbox-pin")),
-                new Target(host,Integer.parseInt(opts.getOrDefault("--city-port","25566")),opts.get("--city-pin")));
+                new Target(host,Integer.parseInt(opts.getOrDefault("--city-port","25566")),opts.get("--city-pin")),
+                SessionProfile.parse(opts.getOrDefault("--session-limit","32")));
         Runtime.getRuntime().addShutdownHook(new Thread(gateway::close));gateway.start();
         System.out.println("Mobile gateway listening on loopback port "+gateway.port()+"; an HTTPS reverse proxy is required for phone access.");
     }

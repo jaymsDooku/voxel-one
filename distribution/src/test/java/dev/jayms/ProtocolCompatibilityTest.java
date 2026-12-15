@@ -179,7 +179,7 @@ class ProtocolCompatibilityTest {
     void incompatibleVersionsAreRejectedWithActionableDiagnostics() throws Exception {
         var identity = SecureTransport.server(temp.resolve("tls"));
         // Protocol 22 is a supported reconnect target, covered by the aviation retry tests.
-        for (int version : List.of(13, 21, 23, 24, Protocol.VERSION + 1)) {
+        for (int version : List.of(13, 21, 23, 24, 32)) {
             try (var listener = identity.context().getServerSocketFactory()
                     .createServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
                 listener.setSoTimeout(10000);
@@ -199,6 +199,89 @@ class ProtocolCompatibilityTest {
                         "test-password".toCharArray(), false, identity.fingerprint()));
                 assertTrue(failure.getMessage().contains("server " + version));
                 assertTrue(failure.getMessage().contains(version < Protocol.VERSION ? "server needs" : "launcher"));
+                task.get(10, TimeUnit.SECONDS);
+            }
+        }
+    }
+    @Test
+    void extendedRosterChecksSnapshotAndLiveWireOrder() throws Exception {
+        var identity = SecureTransport.server(temp.resolve("tls"));
+        for (int count : List.of(64, 63)) {
+            try (var listener = identity.context().getServerSocketFactory()
+                    .createServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
+                listener.setSoTimeout(10000);
+                var task = new FutureTask<Void>(() -> {
+                    try (var first = listener.accept()) {
+                        first.setSoTimeout(10000);
+                        request(new DataInputStream(first.getInputStream()), 30, false);
+                        reply(new DataOutputStream(first.getOutputStream()), 31, false, "Mismatch");
+                    }
+                    try (var socket = listener.accept()) {
+                        socket.setSoTimeout(10000);
+                        var in = new DataInputStream(socket.getInputStream());
+                        var out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
+                        request(in, 31, false);
+                        reply(out, 31, true, "Welcome");
+                        out.writeInt(1);
+                        out.writeInt(64);
+                        out.writeInt(1);
+                        new Protocol.Pose(1, 8, 20, 24, 0, 0).write(out);
+                        out.writeUTF("tester");
+                        out.writeLong(Terrain.DEFAULT_SEED);
+                        out.writeInt(Terrain.CURRENT_VERSION);
+                        new ModelLibrary().write(out);
+                        new Inventory().write(out);
+                        out.writeByte(20);
+                        out.writeInt(0);
+                        out.writeInt(count);
+                        if (count == 64) {
+                            out.flush();
+                            assertEquals(-1, in.read());
+                            return null;
+                        }
+                        for (int id = 2; id <= 64; id++) {
+                            new Protocol.Pose(id, 8, 20, 24, 0, 0).write(out);
+                            out.writeUTF("p" + id);
+                        }
+                        out.writeInt(0);
+                        CityFrame.empty(GameConfig.sandbox()).write(out);
+                        out.flush();
+                        assertEquals(Protocol.READY, in.readUnsignedByte());
+                        out.writeByte(Protocol.READY);
+                        for (int id = 1; id <= 66; id++) {
+                            if (id == 65) {
+                                out.writeByte(Protocol.LEAVE);
+                                out.writeInt(2);
+                                out.writeByte(Protocol.MOVE);
+                                new Protocol.Pose(2, 8, 20, 24, 0, 0).write(out);
+                            }
+                            out.writeByte(Protocol.JOIN);
+                            new Protocol.Pose(id, 8, 20, 24, 0, 0).write(out);
+                            out.writeUTF("p" + id);
+                        }
+                        out.flush();
+                        assertEquals(-1, in.read());
+                    }
+                    return null;
+                });
+                var thread = new Thread(task);
+                thread.setDaemon(true);
+                thread.start();
+                Callable<MultiplayerClient> connect = () -> new MultiplayerClient("127.0.0.1",
+                        listener.getLocalPort(), "tester", "test-password".toCharArray(), false, identity.fingerprint());
+                if (count == 64) {
+                    assertEquals("Invalid player snapshot", assertThrows(IOException.class, connect::call).getMessage());
+                } else try (var client = connect.call()) {
+                    task.get(10, TimeUnit.SECONDS);
+                    client.poll();
+                    assertTrue(client.status().contains("Invalid live player roster"));
+                    assertEquals(63, client.players.size());
+                    assertEquals(client.players.keySet(), client.names.keySet());
+                    assertEquals(client.players.keySet(), client.remotePlayers.keySet());
+                    assertFalse(client.players.containsKey(1));
+                    assertFalse(client.players.containsKey(2));
+                    assertTrue(client.players.containsKey(65));
+                }
                 task.get(10, TimeUnit.SECONDS);
             }
         }

@@ -47,7 +47,9 @@ public final class MultiplayerServer implements AutoCloseable {
     private int cityTicks;
     private final Map<String, AttemptWindow> attempts = new HashMap<>();
     private final AtomicInteger ids = new AtomicInteger();
-    private final Semaphore connections = new Semaphore(64), hashing = new Semaphore(4);
+    private final SessionProfile profile;
+    private final Semaphore pendingLogins = new Semaphore(32), hashing = new Semaphore(4),
+            snapshots = new Semaphore(4);
     private final ExecutorService workers = Executors.newCachedThreadPool();
     private final ScheduledExecutorService saves = Executors.newSingleThreadScheduledExecutor();
     private final Path save;
@@ -109,6 +111,21 @@ public final class MultiplayerServer implements AutoCloseable {
     MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
             SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
             int requestedGenerator, Streams streams) throws IOException {
+        this(bind, port, save, accounts, tls, seed, game, production, requestedGenerator, streams,
+                SessionProfile.STANDARD);
+    }
+
+    public MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
+            SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
+            int requestedGenerator, SessionProfile profile) throws IOException {
+        this(bind, port, save, accounts, tls, seed, game, production, requestedGenerator,
+                new Streams() {}, profile);
+    }
+
+    private MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
+            SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
+            int requestedGenerator, Streams streams, SessionProfile profile) throws IOException {
+        this.profile = Objects.requireNonNull(profile);
         this.streams = streams;
         terrain = new Terrain(seed, requestedGenerator);
         this.save = save;
@@ -241,21 +258,20 @@ public final class MultiplayerServer implements AutoCloseable {
         while (running) {
             try {
                 Socket socket = listener.accept();
-                if (!connections.tryAcquire()) {
+                if (!pendingLogins.tryAcquire()) {
                     metrics.reject(Rejection.CONNECTION_LIMIT);
                     socket.close();
                     continue;
                 }
-                socket.setTcpNoDelay(true);
-                socket.setSoTimeout(15000);
-                workers.submit(
-                        () -> {
-                            try {
-                                handle(socket);
-                            } finally {
-                                connections.release();
-                            }
-                        });
+                try {
+                    socket.setTcpNoDelay(true);
+                    socket.setSoTimeout(15000);
+                    workers.submit(() -> handle(socket));
+                } catch (IOException | RuntimeException e) {
+                    pendingLogins.release();
+                    socket.close();
+                    throw e;
+                }
             } catch (SocketException e) {
                 if (running) throw e;
             } catch (RejectedExecutionException e) {
@@ -276,7 +292,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private void authReply(DataOutputStream out, boolean success, String message)
             throws IOException {
         out.writeInt(Protocol.MAGIC);
-        out.writeInt(Protocol.VERSION);
+        out.writeInt(profile.version);
         out.writeBoolean(success);
         out.writeUTF(message);
         out.flush();
@@ -285,7 +301,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private void handle(Socket socket) {
         Peer peer = null;
         String username = null;
-        boolean reserved = false;
+        boolean reserved = false, snapshotHeld = false;
         ServerMetrics.Input input = null;
         ServerMetrics.Output output = null;
         boolean handedOff = false;
@@ -296,7 +312,7 @@ public final class MultiplayerServer implements AutoCloseable {
             var out = new DataOutputStream(output);
             input.family = Family.AUTH;
 
-            if (in.readInt() != Protocol.MAGIC || in.readInt() != Protocol.VERSION) {
+            if (in.readInt() != Protocol.MAGIC || in.readInt() != profile.version) {
                 input.fail();
                 metrics.reject(Rejection.VERSION);
                 output.family = Family.AUTH;
@@ -348,18 +364,26 @@ public final class MultiplayerServer implements AutoCloseable {
             int initialHealth;
             CityFrame initialCity;
             synchronized (this) {
-                if (!running || sessions.size() >= 32) {
+                if (!running || sessions.size() >= profile.capacity) {
                     metrics.reject(Rejection.FULL_OR_STOPPING);
-                    authReply(out, false, "Server full or stopping.");
+                    authReply(out, false, SessionProfile.FULL);
                     return;
                 }
-                if (!sessions.add(username)) {
+                if (sessions.contains(username)) {
                     metrics.reject(Rejection.DUPLICATE);
                     authReply(out, false, "This account is already playing.");
                     return;
                 }
+                if (!snapshots.tryAcquire()) {
+                    metrics.reject(Rejection.SNAPSHOT_BUSY);
+                    authReply(out, false, SessionProfile.SNAPSHOT_BUSY);
+                    return;
+                }
+                snapshotHeld = true;
+                sessions.add(username);
                 reserved = true;
                 metrics.reserved.incrementAndGet();
+                pendingLogins.release();
                 peer = new Peer(socket, out, output, username, safeSpawn(ids.incrementAndGet()));
                 metrics.outboxes.add(peer.box);
                 inventories.computeIfAbsent(username, k -> new Inventory());
@@ -376,6 +400,7 @@ public final class MultiplayerServer implements AutoCloseable {
             peer.box.writing = new Write(started, started);
             authReply(out, true, "Welcome " + username);
             output.family = Family.SNAPSHOT;
+            profile.writeCapabilities(out);
             out.writeInt(peer.pose.id());
             peer.pose.write(out);
             out.writeUTF(username);
@@ -403,6 +428,8 @@ public final class MultiplayerServer implements AutoCloseable {
                 throw new IOException("Expected ready");
             }
             input.complete(Family.READY);
+            snapshots.release();
+            snapshotHeld = false;
             synchronized (this) {
                 peer.enqueue(new Event(Protocol.READY, null, null, null, 0, false));
                 for (var model : models.entries())
@@ -728,6 +755,8 @@ public final class MultiplayerServer implements AutoCloseable {
             if (running && !(e instanceof EOFException))
                 System.out.println("Connection closed: " + e.getMessage());
         } finally {
+            if (!reserved) pendingLogins.release();
+            if (snapshotHeld) snapshots.release();
             if (input != null) input.fail();
             if (!handedOff && output != null) output.fail();
             synchronized (this) {
@@ -1212,6 +1241,7 @@ public final class MultiplayerServer implements AutoCloseable {
             dev.jayms.combat.practice.PracticeServer.main(Arrays.copyOfRange(args, 1, args.length));
             return;
         }
+        SessionProfile profile = SessionProfile.STANDARD;
         String bind = "0.0.0.0", create = null;
         Integer explicitPort = null;
         var terrainOptions = new TerrainOptions();
@@ -1240,6 +1270,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--atmosphere" -> atmospherePreset=args[++i];
                 case "--atmosphere-haze" -> atmosphereHaze=Double.parseDouble(args[++i]);
                 case "--atmosphere-thickness" -> atmosphereThickness=Double.parseDouble(args[++i]);
+                case "--session-limit" -> profile = SessionProfile.parse(args[++i]);
                 case "--bind" -> bind = args[++i];
                 case "--terrain-version", "--alpine-year", "--alpine-season" -> terrainOptions.read(args, i++);
                 case "--seed" -> seed = Long.parseLong(args[++i]);
@@ -1250,7 +1281,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--create-account" -> create = args[++i];
                 default ->
                         throw new IllegalArgumentException(
-                                "Usage: --bind ADDRESS --port PORT --world FILE --accounts FILE"
+                                "Usage: --session-limit 32|64 --bind ADDRESS --port PORT --world FILE --accounts FILE"
                                         + " --tls-dir DIRECTORY --seed NUMBER --terrain-version 1|2|3|4|5|6 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --create-account NAME"
                                         + " --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
@@ -1284,7 +1315,7 @@ public final class MultiplayerServer implements AutoCloseable {
                         new GameConfig(cityGame, cityGame && cycle, daySeconds, startHour,atmosphere),
                         productionFile == null
                                 ? ProductionCatalog.cityGame()
-                                : ProductionCatalog.load(productionFile), generator)) {
+                                : ProductionCatalog.load(productionFile), generator, profile)) {
             Runtime.getRuntime()
                     .addShutdownHook(
                             new Thread(
