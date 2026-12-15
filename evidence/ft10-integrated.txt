@@ -1,0 +1,29 @@
+5335251a7cd7d507f0f25a24626ee352b8dc965a
+Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.229 s -- in dev.jayms.DetailedMeshSchedulerTest
+Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.035 s -- in dev.jayms.render.FrameBudgetTest
+Tests run: 10, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.038 s -- in dev.jayms.RenderingAlgorithmsTest
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 3.985 s -- in dev.jayms.AtmosphereReferenceTest
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.098 s -- in dev.jayms.AtmosphereLightingTest
+Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.030 s -- in dev.jayms.render.TransportMipTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in dev.jayms.OpaqueDetailTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.002 s -- in dev.jayms.render.SimplePostTest
+Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.004 s -- in dev.jayms.render.GpuTimestampRingTest
+Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.080 s -- in dev.jayms.AtmosphereConfigTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.921 s -- in dev.jayms.AtmosphereServerTest
+Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 4.507 s -- in dev.jayms.net.BrickSessionTest
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.862 s -- in dev.jayms.DenseDistrictTest
+PASS same-frame lighting HDR and depth 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1
+Playtest: PASS. GL 3.3 staged upload integration on inherited role display; Mesa llvmpipe; synthetic world. Exact GPU readback of sky/fine roots, fine nodes and irradiance; byte-ca
+PASS same-frame lighting HDR and depth 3.3 (Core Profile) Mesa 25.0.7-2+deb13u1
+Playtest: PASS. GL 3.3 staged upload integration on inherited role display; Mesa llvmpipe; synthetic world. Exact GPU readback of sky/fine roots, fine nodes and irradiance; byte-ca
+revision=5335251a7cd7d507f0f25a24626ee352b8dc965a seed=748291 V3 input_bytes=445044 input_sha=725b309c3f5d4bb34e53d99aa51ca38ef2ff15f5a850a75a372405cbdcb84c12 fixture_ms=232.97
+renderer=llvmpipe (LLVM 19.1.7, 256 bits) vendor=Mesa gl=4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 forced33=false os=Linux arch=amd64 cpus=4 java=21.0.13.1 max_heap=5368709120 size=1920x1080 Schedule[frames=100, actions=3, reference=false] timing_valid=true LOW horizon=512 detail=64 AA/shadow/autoExposure/vsync=off record=false
+DISPLAY_MODE=WINDOWED RESOLUTION=1280x720@60 VSYNC=OFF FRAME_CAP=0 SCALE=1 DYNAMIC=OFF TARGET=16.67 MIN_SCALE=0.5 MAX_SCALE=1 DETAIL=64 SCENERY=NORMAL HORIZON=512 LOD=12 TERRAIN_CACHE=64 SHADOW_DISTANCE=256 SHADOWS=OFF AO=OFF CONTACT=OFF GI=OFF REFLECTIONS=OFF WATER=OFF ATMOSPHERE=LOW HAZE=1 CLOUDS=OFF BLOOM=OFF AUTO_EXPOSURE=OFF EXPOSURE=1 AA=OFF MIPMAP=ON TEXTURE=SMOOTH ANISOTROPY=2 DIAGNOSTICS=OFF 
+fixed=Count[chunks=490, occupied=3007365056, nodes=143804, windows=608] authored_cells=117247936 remaining_generated_cells=2890117120 distinct_edit_codes=83 overrides=29224 model_cells_once=1482 Storage[nodes=145061, branches=25041, estimatedBytes=4683432] pool=off
+seam_samples=128 collision_samples=4097
+preload_ms=679.78 startup_to_preload_ms=4540.39
+cold_frames=16 startup_to_warm_ms=11875.60
+timing_valid=true warm_frames=100 p50_ms=456.985 p95_ms=573.454 p99_ms=617.576 edits=3 edit_p95_ms=1028.075 minimum_active_cells=4828917696 route_mask=7ff wrong_hits=0 missing_frames=0 failed_frames=0 reload=true save_sha=2eeaa1db6a4abee57166a7b1d8d8b6310b5a58a27c7f02970b22e706e22e3bf6
+peak_heap=1524171496 peak_buffer_pools=439326 sampled_mesh_bricks=71541864 peak_charged_far_cpu=65931800 peak_mesh_buffers=71550600 sampled_render_targets=290567792 timing_targets_met=false memory_scope=partial qualification=UNVERIFIED
+model name	: AMD EPYC 9V45 96-Core Processor
+VmHWM:	 2328948 kB
