@@ -1,37 +1,45 @@
 package dev.jayms.net;
 
 import dev.jayms.net.BridgeWire.*;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Game-thread presentation only. No voxel writes and no guesses about whether a load succeeds. */
 final class BridgePresentation {
     private static final double HZ=120, HORIZON=.1, MAX_ERROR=.5;
     private Snapshot latest;
-    private long pending, localBody, arrived, lastTick=-1;
+    private final Set<Long> pending = new HashSet<>();
+    private long localBody, arrived, lastTick=-1;
     private float from;
     private double duration, velocity;
 
-    void requested(long sequence) { pending=sequence; }
+    boolean requested(long sequence) {
+        return pending.size() < BridgeJournal.MAX_RECEIPTS && pending.add(sequence);
+    }
     Snapshot authoritative() { return latest; }
 
     void clear() {
+        pending.clear();
+        clearBody();
+    }
+
+    private void clearBody() {
         latest=null;
-        pending=localBody=0;
+        localBody=0;
         velocity=duration=0;
     }
 
     void accept(Message message, long now) {
         if (message instanceof Result receipt) {
-            if (pending>0 && receipt.sequence()==pending) {
-                pending=0;
-                localBody=receipt.body();
-            }
+            // A refusal releases only its request. Another request may already own the visible deck.
+            if (pending.remove(receipt.sequence()) && receipt.accepted()) localBody=receipt.body();
             return;
         }
         if (message.tick()<lastTick) return;
         if (message instanceof Remove removal) {
             if (latest!=null && removal.body()==latest.deck().lastId()) {
                 lastTick=removal.tick();
-                clear();
+                clearBody();
             }
             return;
         }

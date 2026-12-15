@@ -32,6 +32,40 @@ class BridgePresentationTest {
                 predicted,corrected+.121f);
     }
 
+    @Test void secondRequestBeforeFirstReplyPreservesPrediction() {
+        view.requested(3);
+        view.requested(4);
+        view.accept(new Result(120,3,1,"accepted"),0);
+        view.accept(baseline,0);
+        view.accept(new Result(120,4,0,"denied"),0);
+        assertEquals(-.12,view.display(100_000_000).displacement(),1e-6);
+        assertEquals(baseline,view.authoritative());
+    }
+
+    @Test void denialAfterBaselineCannotCancelAnAcceptedLoad() {
+        view.requested(3);
+        view.accept(new Result(120,3,1,"accepted"),0);
+        view.accept(baseline,0);
+        view.requested(4);
+        view.accept(new Result(121,4,0,"denied"),10_000_000);
+        assertEquals(-.12,view.display(100_000_000).displacement(),1e-6);
+        assertEquals(baseline,view.authoritative());
+    }
+
+    @Test void pendingWindowReleasesOnlyTheMatchingRequest() {
+        for (int i=1;i<=BridgeJournal.MAX_RECEIPTS;i++) assertTrue(view.requested(i));
+        assertFalse(view.requested(100));
+        view.accept(new Result(119,4,0,"denied"),0);
+        assertTrue(view.requested(100));
+        view.accept(new Result(119,4,0,"duplicate denial"),0);
+        assertFalse(view.requested(101));
+        view.accept(new Result(120,3,1,"accepted"),0);
+        view.accept(baseline,0);
+        assertEquals(-.12,view.display(100_000_000).displacement(),1e-6);
+        view.clear();
+        assertTrue(view.requested(1));
+    }
+
     @Test void remoteMotionUsesTicksAndDiscardsStaleOrUnrelatedPackets() {
         view.requested(3);
         view.accept(new Result(120,3,0,"denied"),0);

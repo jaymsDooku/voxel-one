@@ -565,10 +565,12 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             notice = bridgeCapable ? "Bridge service unavailable" : "Bridge loads require a server update";
             return false;
         }
+        if (!presentation.requested(sequence+1)) {
+            notice = "Wait for pending bridge requests";
+            return false;
+        }
         move(pose);
-        if (!requestBridge(new BridgeWire.Load(++sequence,x,y,z))) return false;
-        presentation.requested(sequence);
-        return true;
+        return requestBridge(new BridgeWire.Load(++sequence,x,y,z));
     }
 
     boolean requestBridge(BridgeWire.Load load) {
