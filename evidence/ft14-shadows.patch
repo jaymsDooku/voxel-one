@@ -1,0 +1,20 @@
+--- a/deploy/DenseCityReplay.java
++++ b/deploy/DenseCityReplay.java
+@@ -159,7 +159,7 @@
+         GraphicsProfile.preset(GraphicsProfile.Preset.LOW)
+                 .with(GraphicsProfile.Key.CLOUDS,Boolean.getBoolean("clouds")?"ON":"OFF")
+                 .with(GraphicsProfile.Key.HORIZON,"512").with(GraphicsProfile.Key.AA,"OFF")
+-                .with(GraphicsProfile.Key.SHADOWS,"OFF").with(GraphicsProfile.Key.VSYNC,"OFF")
++                .with(GraphicsProfile.Key.SHADOWS,"LOW").with(GraphicsProfile.Key.VSYNC,"OFF")
+                 .with(GraphicsProfile.Key.DETAIL,"64").with(GraphicsProfile.Key.AUTO_EXPOSURE,"OFF")
+                 .save(Controls.directory().resolve("graphics.properties"));
+         set("offlineSave",save);
+@@ -231,7 +231,7 @@
+             if (requested) throw previousClient;
+         }
+         System.out.printf("renderer=%s vendor=%s gl=%s forced33=%b os=%s arch=%s cpus=%d java=%s max_heap=%d "
+-                +"size=%dx%d %s timing_valid=%b LOW horizon=512 detail=64 AA/shadow/autoExposure/vsync=off record=%b%n",
++                +"size=%dx%d %s timing_valid=%b LOW horizon=512 detail=64 SHADOWS=LOW AA/autoExposure/vsync=off record=%b%n",
+                 glGetString(GL_RENDERER),glGetString(GL_VENDOR),glGetString(GL_VERSION),Boolean.getBoolean("voxel.gl33"),
+                 System.getProperty("os.name"),System.getProperty("os.arch"),Runtime.getRuntime().availableProcessors(),
+                 System.getProperty("java.version"),Runtime.getRuntime().maxMemory(),WIDTH,HEIGHT,
