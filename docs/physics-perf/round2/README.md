@@ -160,3 +160,58 @@ water p95s of 3.566/6.890/13.480 µs, full mixed 113.121 µs and scheduled
 short limit. The crossing replay hashes and scaling checks matched. To compare
 the archived JSON and corresponding filtered logs against `9c6e255`, run
 `python3 tools/physics_perf.py docs/physics-perf/round2/water-short --base docs/physics-perf/round2/short`.
+
+## PERF-08 · persistent sparse voxel edits
+
+In a separate Flight Recorder profile of the sustained suite at `f8fcfc5`,
+117 execution samples in the octree were in point writes and 61 in reads.
+The estimated allocation weight for point writes was 3.36 GB across the run.
+The [first implementation](immutable.report) (`d105bff`) selected X/Y/Z
+octants from successive bits of the original coordinates. It deferred cloning
+until a child changed and skipped collapse tests for nonuniform replacements.
+This brought the 1,024-cell batch to 154.273 µs p50 and 289.547 µs p95
+(range 222.917–357.120) at 614,400 B. The p95 miss motivated a second change.
+
+Point edits now update branch arrays only while a unique token identifies
+exclusive ownership. Leaves stay immutable. Copying, taking a region, freezing
+or serializing revokes the current token. A subsequent edit clones affected
+shared paths and assigns a fresh token to new branches. Tokens have no back
+reference to the owning tree. Generation, decoding and fill construct unowned
+branches. Writers and snapshot capture synchronize on the handle. For concurrent
+readers use a safely published snapshot, since ordinary live reads do not
+acquire that lock. Frequent snapshots still incur path cloning. The extra token
+reference fits the 24-byte node estimate with compressed references and 8-byte
+alignment, but the storage census excludes token objects and tree handles.
+
+[Regression tests](../../../voxel-core/src/test/java/dev/jayms/net/model/SparseVoxelOctreeTest.java)
+compare seeded edits, fills and clears with a map across sizes 1 through 256.
+The pre-change SHA-256 of all serialized trees still matches. Additional checks
+cover generated trees, terrain values, uniform collapse, nested regions,
+sibling snapshots, stream callbacks, invalid inputs and frozen trees.
+
+Measured `150144b0fc2fb367e9123ed3ddd3fd89223ff2ef` with three fresh JVMs.
+[Final sustained report](sparse.report) and raw [1](sparse-1.json),
+[2](sparse-2.json), [3](sparse-3.json) include the early windows.
+
+| 1,024 writes + reads + neighbor probes | p50 µs | p95 µs | p99 µs | p95 min–max µs | median B |
+|---|---:|---:|---:|---:|---:|
+| Baseline | 253.934 | 407.296 | 707.129 | 394.566–417.701 | 614400 |
+| Bit selection and deferred clones | 154.273 | 289.547 | 452.744 | 222.917–357.120 | 614400 |
+| Exclusive branch reuse | 70.928 | 90.908 | 132.110 | 89.645–142.505 | 24576 |
+
+Water p95s were 3.405/8.062/13.130 µs and four channels used 352 B.
+One two-channel fork reached 17.497 µs. Mixed full and scheduled medians
+passed at 136.636/152.791 µs. The retained grid missed at 627.739 µs
+(range 516.431–657.293). These are controls, since the change targets point
+edits. Run the following from the repository root to reproduce both comparisons.
+
+```sh
+python3 tools/physics_sustained.py docs/physics-perf/round2/immutable
+python3 tools/physics_sustained.py docs/physics-perf/round2/sparse
+python3 tools/physics_perf.py docs/physics-perf/round2/sparse-short --base docs/physics-perf/round2/short
+```
+
+The separate [short controls](sparse-short.report) passed all seven original
+checks. Sparse p95 changed from 13.901 to 4.597 µs at 64 cells, from 100.382
+to 20.852 µs at 256, and from 350.409 to 103.526 µs at 1,024. Median bytes
+fell from 38,400/153,600/614,400 to 1,536/6,144/24,576 respectively.

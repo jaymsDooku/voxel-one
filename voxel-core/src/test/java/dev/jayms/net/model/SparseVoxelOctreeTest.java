@@ -114,4 +114,45 @@ class SparseVoxelOctreeTest {
         assertThrows(IOException.class,()->read(new byte[]{1,2}));
         assertThrows(IOException.class,()->read(new byte[]{1,1,0,1,2,3}));
     }
+    @Test void regionsRevokeOwnershipEvenAfterFillAndRepeatedEdits() throws IOException {
+        var tree=new SparseVoxelOctree(32);
+        tree.set(14,12,11,WHITE);
+        tree.set(14,12,11,BLUE);
+        tree.fill(18,2,0,20,4,2,TERRAIN);
+        var region=tree.region(8,8,8,8);
+        tree.set(14,12,11,0);
+        assertEquals(BLUE,region.get(6,4,3));
+        region.set(6,4,3,WHITE);
+        var nested=region.region(4,4,0,4);
+        region.set(6,4,3,0);
+        assertEquals(WHITE,nested.get(2,0,3));
+        assertEquals(0,tree.get(14,12,11));
+
+        var sibling=nested.copy();
+        nested.set(2,0,3,BLUE);
+        var frozen=nested.copy().freeze();
+        nested.set(2,0,3,0);
+        assertTrue(nested.isEmpty());
+        assertEquals(BLUE,frozen.get(2,0,3));
+        assertEquals(WHITE,sibling.get(2,0,3));
+        assertArrayEquals(bytes(sibling),bytes(read(bytes(sibling))));
+    }
+
+    @Test void streamCallbackCannotChangeTheSnapshotBeingWritten() throws IOException {
+        var tree=new SparseVoxelOctree(16);
+        tree.set(15,15,15,BLUE);
+        var expected=bytes(tree);
+        tree.set(15,15,15,WHITE);
+        tree.set(15,15,15,BLUE);
+        var buffer=new ByteArrayOutputStream() {
+            @Override public void write(int b) {
+                super.write(b);
+                // The size and root tag have been emitted, but not the last leaf.
+                if (size()==2) tree.set(15,15,15,WHITE);
+            }
+        };
+        tree.write(new DataOutputStream(buffer));
+        assertArrayEquals(expected,buffer.toByteArray());
+        assertEquals(WHITE,tree.get(15,15,15));
+    }
 }
