@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T14:40:18+00:00",
+  "updatedAt": "2026-12-15T14:40:41+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7819,11 +7819,56 @@
           "kind": "report",
           "label": "ft9 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft9-results.md"
+        },
+        {
+          "kind": "link",
+          "label": "FT-010 \u00b7 Reduce repeated work in atmospheric perspective",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/359"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 parity45.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-parity45.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 parity33.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-parity33.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 measure45.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-measure45.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 measure33.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-measure33.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 screen summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-screen-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 diagnostic reach.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-diagnostic-reach.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 diagnostic draw.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-diagnostic-draw.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 diagnostic measure.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-diagnostic-measure.csv"
         }
       ],
       "status": "in_progress",
-      "note": "FT-009. Opt-in single-channel shadow reads lowered 1080p median p95 from 647.7 to 624.2 ms but raised 640\u00d7360 p95 from 155.4 to 165.3 ms and p99 from 184.0 to 199.6 ms. The default shader retains the original radiance alpha lookup.",
-      "updatedAt": "2026-12-15T13:55:59+00:00"
+      "note": "FT-010 at 7404af1b. Exact comparison passed on GL 4.5 and 3.3. Median 360p p95 fell 7.5% over six pairs, but 1080p p95 rose 3.9%. Investigating lighting coverage and late frames before merge. Diagnostic times with forced readback are excluded from whole-frame results.",
+      "updatedAt": "2026-12-15T14:40:41+00:00"
     },
     {
       "id": "perf-02",
