@@ -10,11 +10,59 @@ import static org.lwjgl.opengl.GL33.*;
  */
 final class LightingStores implements AutoCloseable {
     private record Shape(int internal,int width,int height,int depth) {}
-    private static final class Texture {
-        final int id=glGenTextures();final String role;final Map<Integer,Shape> levels=new HashMap<>();boolean borrowed;long fence;
-        Texture(String role){this.role=role;}
+    private static final int GENERATIONS = 2;
+
+    private abstract static class Store {
+        final int id;
+        boolean borrowed;
+        long fence;
+
+        Store(int id) {
+            this.id = id;
+        }
+
+        boolean reusable() {
+            if (borrowed) return false;
+            if (fence == 0) return true;
+
+            int status = glClientWaitSync(fence, 0, 0);
+            if (status == GL_WAIT_FAILED) throw new IllegalStateException("Lighting retirement fence failed");
+            if (status != GL_ALREADY_SIGNALED && status != GL_CONDITION_SATISFIED) return false;
+            glDeleteSync(fence);
+            fence = 0;
+            return true;
+        }
+
+        int borrow() {
+            borrowed = true;
+            return id;
+        }
+
+        void release(String kind) {
+            if (!borrowed) throw new IllegalStateException("Lighting " + kind + " released twice");
+            borrowed = false;
+            fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        }
     }
-    private static final class Buffer {final int id=glGenBuffers();long capacity;boolean borrowed;long fence;}
+
+    private static final class Texture extends Store {
+        final String role;
+        final Map<Integer, Shape> levels = new HashMap<>();
+
+        Texture(String role) {
+            super(glGenTextures());
+            this.role = role;
+        }
+    }
+
+    private static final class Buffer extends Store {
+        long capacity;
+
+        Buffer() {
+            super(glGenBuffers());
+        }
+    }
+
     private static final String[] VOLUME_ROLES={"sky","irradiance","fine","radiance","distance","probe0","probe1","probe2"},SKY_ROLES={"sky"};
     private final Map<Integer,Texture> textures=new HashMap<>();
     private final Map<Integer,Buffer> buffers=new HashMap<>();
@@ -142,25 +190,64 @@ final class LightingStores implements AutoCloseable {
         int trace=dev.jayms.OwnerTrace.begin("gl.flush");try{if(pixelFlush){glFlush();pixelFlush=false;}
         }finally{dev.jayms.OwnerTrace.end(trace,0);}
     }
-    int texture(String role){
-        if(closed)throw new IllegalStateException("Lighting stores closed");
-        for(var t:textures.values())if(t.role.equals(role)&&!t.borrowed&&ready(t)){t.borrowed=true;return t.id;}
-        long count=textures.values().stream().filter(t->t.role.equals(role)).count();
-        if(count>=2)throw new IllegalStateException("Lighting texture generations exceeded: "+role);
-        var t=new Texture(role);t.borrowed=true;textures.put(t.id,t);return t.id;
+    int texture(String role) {
+        if (closed) throw new IllegalStateException("Lighting stores closed");
+        int count = 0;
+        for (Texture texture : textures.values()) {
+            if (!texture.role.equals(role)) continue;
+            if (texture.reusable()) return texture.borrow();
+            count++;
+        }
+        if (count >= GENERATIONS)
+            throw new IllegalStateException("Lighting texture generations exceeded: " + role);
+        Texture texture = new Texture(role);
+        textures.put(texture.id, texture);
+        return texture.borrow();
     }
-    int buffer(){if(closed)throw new IllegalStateException("Lighting stores closed");for(var b:buffers.values())if(!b.borrowed&&ready(b)){b.borrowed=true;return b.id;}if(buffers.size()>=2)throw new IllegalStateException("Lighting buffer generations exceeded");var b=new Buffer();b.borrowed=true;buffers.put(b.id,b);return b.id;}
-    private boolean signaled(long fence){if(fence==0)return true;int status=glClientWaitSync(fence,0,0);if(status==GL_WAIT_FAILED)throw new IllegalStateException("Lighting retirement fence failed");return status==GL_ALREADY_SIGNALED||status==GL_CONDITION_SATISFIED;}
-    private boolean ready(Texture t){if(!signaled(t.fence))return false;if(t.fence!=0){glDeleteSync(t.fence);t.fence=0;}return true;}
-    private boolean ready(Buffer b){if(!signaled(b.fence))return false;if(b.fence!=0){glDeleteSync(b.fence);b.fence=0;}return true;}
+
+    int buffer() {
+        if (closed) throw new IllegalStateException("Lighting stores closed");
+        for (Buffer buffer : buffers.values())
+            if (buffer.reusable()) return buffer.borrow();
+        if (buffers.size() >= GENERATIONS)
+            throw new IllegalStateException("Lighting buffer generations exceeded");
+        Buffer buffer = new Buffer();
+        buffers.put(buffer.id, buffer);
+        return buffer.borrow();
+    }
+
     /** Poll only. Never wait on a store still referenced by queued GPU reads. */
-    boolean available(boolean volume){return available(volume,true);}
-    boolean available(boolean volume,boolean atlas){
-        String[] roles=volume?VOLUME_ROLES:SKY_ROLES;
-        for(String role:roles){if(!atlas&&role.equals("sky"))continue;int count=0;boolean free=false;for(var t:textures.values())if(t.role.equals(role)){count++;if(!t.borrowed&&ready(t))free=true;}if(!free&&count>=2)return false;}
-        if(volume){boolean free=false;for(var b:buffers.values())if(!b.borrowed&&ready(b))free=true;if(!free&&buffers.size()>=2)return false;}
-        return true;
+    boolean available(boolean volume) {
+        return available(volume, true);
     }
+
+    boolean available(boolean volume, boolean atlas) {
+        for (String role : volume ? VOLUME_ROLES : SKY_ROLES) {
+            if (!atlas && role.equals("sky")) continue;
+            if (!textureAvailable(role)) return false;
+        }
+        return !volume || bufferAvailable();
+    }
+
+    private boolean textureAvailable(String role) {
+        int count = 0;
+        boolean free = false;
+        for (Texture texture : textures.values()) {
+            if (!texture.role.equals(role)) continue;
+            count++;
+            // Poll every matching fence so completed retirements are cleaned up together.
+            if (texture.reusable()) free = true;
+        }
+        return free || count < GENERATIONS;
+    }
+
+    private boolean bufferAvailable() {
+        boolean free = false;
+        for (Buffer buffer : buffers.values())
+            if (buffer.reusable()) free = true;
+        return free || buffers.size() < GENERATIONS;
+    }
+
     void texture3D(int id,int level,int internal,int w,int h,int d,int format,boolean growDepth){
         var texture=textures.get(id);var old=texture.levels.get(level);
         if(old!=null&&old.internal==internal&&old.width==w&&old.height==h&&(growDepth?old.depth>=d:old.depth==d))return;
@@ -175,12 +262,24 @@ final class LightingStores implements AutoCloseable {
         long capacity=Math.max(65536,Long.highestOneBit(Math.max(1,bytes-1))<<1);
         long start=System.nanoTime();glBufferData(GL_TEXTURE_BUFFER,capacity,GL_DYNAMIC_DRAW);allocationNanos+=System.nanoTime()-start;allocations++;b.capacity=capacity;
     }
-    void releaseTexture(int id){if(id==0)return;var t=textures.get(id);if(t==null)glDeleteTextures(id);else{if(!t.borrowed)throw new IllegalStateException("Lighting texture released twice");t.borrowed=false;t.fence=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);}}
-    void releaseBuffer(int id){if(id==0)return;var b=buffers.get(id);if(b==null)glDeleteBuffers(id);else{if(!b.borrowed)throw new IllegalStateException("Lighting buffer released twice");b.borrowed=false;b.fence=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);}}
+    void releaseTexture(int id) {
+        if (id == 0) return;
+        Texture texture = textures.get(id);
+        if (texture == null) glDeleteTextures(id);
+        else texture.release("texture");
+    }
+
+    void releaseBuffer(int id) {
+        if (id == 0) return;
+        Buffer buffer = buffers.get(id);
+        if (buffer == null) glDeleteBuffers(id);
+        else buffer.release("buffer");
+    }
+
     /** Explicit startup preparation: no full store allocations for normal terrain arrivals. */
     void warmDefaults(){
         var borrowed=new ArrayList<Integer>();var borrowedBuffers=new ArrayList<Integer>();
-        for(int generation=0;generation<2;generation++){
+        for(int generation=0;generation<GENERATIONS;generation++){
             int atlas=texture("sky");borrowed.add(atlas);glBindTexture(GL_TEXTURE_3D,atlas);
             int aw=96,ah=128;if(96+(WorldSkyVisibility.MAX_INTS+aw*ah-1)/(aw*ah)>glGetInteger(GL_MAX_3D_TEXTURE_SIZE)){aw=ah=256;}texture3D(atlas,0,GL_R32I,aw,ah,96+(WorldSkyVisibility.MAX_INTS+aw*ah-1)/(aw*ah),GL_RED_INTEGER,true);
             int irradiance=texture("irradiance");borrowed.add(irradiance);glBindTexture(GL_TEXTURE_3D,irradiance);texture3D(irradiance,0,GL_RGBA8,96,128,96,GL_RGBA,false);
