@@ -57,7 +57,8 @@ public final class ServerMetrics {
                          int active, long oldestActiveNanos) {}
     public record Activity(Timing lockWait, Timing work) {}
     public record Backlog(int queued, long oldestQueuedNanos, int writing,
-                          long oldestWriteNanos, long oldestPendingNanos) {}
+                          long oldestWriteNanos, long oldestPendingNanos,
+                          long outstandingBytes, long peakPeerBytes, long coalesced, long writerFlushes) {}
     public record Snapshot(Map<Family, Traffic> received, Map<Family, Traffic> sent,
                            Map<Rejection, Long> rejected, Map<Operation, Activity> activity,
                            int reservedSessions, int activeSessions, Backlog backlog,
@@ -89,8 +90,10 @@ public final class ServerMetrics {
     private final Map<Operation, Timer> waits = map(Operation.class, k -> new Timer());
     private final Map<Operation, Timer> work = map(Operation.class, k -> new Timer());
     private final long[] baseline = gc();
+    final LongAdder writerFlushes = new LongAdder(), coalesced = new LongAdder();
+    final LongAccumulator peakPeerBytes = new LongAccumulator(Long::max, 0);
     final AtomicInteger reserved = new AtomicInteger();
-    final Set<Outbox<?>> outboxes = ConcurrentHashMap.newKeySet();
+    final Set<Outbox> outboxes = ConcurrentHashMap.newKeySet();
 
     void reject(Rejection reason) { rejected.get(reason).increment(); }
 
@@ -140,6 +143,20 @@ public final class ServerMetrics {
             bytes = 0;
             family = null;
         }
+        void batch(List<Outbox.Pending> batch) throws IOException {
+            boolean success = false;
+            try {
+                for (var pending : batch) out.write(pending.frame().bytes());
+                out.flush();
+                writerFlushes.increment();
+                success = true;
+            } finally {
+                for (var pending : batch) {
+                    var frame = pending.frame();
+                    sent.get(frame.family()).add(frame.bytes().length, success);
+                }
+            }
+        }
         void fail() {
             if (family != null) {
                 sent.get(family).add(bytes, false);
@@ -148,14 +165,7 @@ public final class ServerMetrics {
         }
     }
 
-    record Pending<T>(T event, long queuedAt) {}
     record Write(long queuedAt, long started) {}
-    static final class Outbox<T> {
-        final BlockingQueue<Pending<T>> queue = new ArrayBlockingQueue<>(512);
-        final AtomicBoolean overflow = new AtomicBoolean();
-        volatile Write writing;
-        volatile boolean ready;
-    }
 
     private static final class Timer {
         private long completed, failures, total, max;
@@ -205,11 +215,12 @@ public final class ServerMetrics {
 
     Snapshot snapshot() {
         int active = 0, queued = 0, writing = 0;
-        long oldest = 0, write = 0, pending = 0;
+        long oldest = 0, write = 0, pending = 0, bytes = 0;
         for (var box : outboxes) {
             if (box.ready) active++;
-            queued += box.queue.size();
-            var head = box.queue.peek();
+            queued += box.queued();
+            bytes += box.bytes();
+            var head = box.oldest();
             var current = box.writing;
             long now = System.nanoTime();
             if (head != null) oldest = Math.max(oldest, now - head.queuedAt());
@@ -224,7 +235,8 @@ public final class ServerMetrics {
                 map(Family.class, k -> sent.get(k).snapshot()),
                 map(Rejection.class, k -> rejected.get(k).sum()),
                 map(Operation.class, k -> new Activity(waits.get(k).snapshot(), work.get(k).snapshot())),
-                reserved.get(), active, new Backlog(queued, oldest, writing, write, Math.max(oldest, pending)),
+                reserved.get(), active, new Backlog(queued, oldest, writing, write, Math.max(oldest, pending),
+                        bytes, peakPeerBytes.get(), coalesced.sum(), writerFlushes.sum()),
                 Math.max(0, gc[0] - baseline[0]), Math.max(0, gc[1] - baseline[1]));
     }
 }
