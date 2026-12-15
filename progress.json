@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T16:57:00+00:00",
+  "updatedAt": "2026-12-15T16:57:03+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8194,6 +8194,21 @@
       "status": "in_progress",
       "note": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
       "updatedAt": "2026-12-15T16:41:51+00:00"
+    },
+    {
+      "id": "net-12",
+      "title": "NET-12 \u00b7 Replace global city frames with scoped updates",
+      "description": "Planning a versioned City feed for local entities, citywide changes and private results, with bounded pacing and a full reference for comparison.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/232"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning a versioned City feed for local entities, citywide changes and private results, with bounded pacing and a full reference for comparison.",
+      "updatedAt": "2026-12-15T16:57:03+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
