@@ -112,3 +112,30 @@ for (var tick : frame.ticks()) {
 - SHA-256 covers the tick index, ordered post-step world state and applied events using big-endian primitive fields. Future input and render timing (including backlog) are excluded. Compare equivalent builds, JDKs and floating-point settings. Snapshots are in-memory and single-threaded. Custom joints, persistent replay files, network synchronization, lab subsystems outside PhysicsWorld and production loop integration are outside this API. Existing `PhysicsWorld.step(float)` callers retain their own timing.
 
 Run `mvn -pl voxel-physics -am -Dtest=PhysicsReplayTest -Dsurefire.failIfNoSpecifiedTests=false test` without a display. The seeded stack and bridge each run 360 ticks with shuffled commands and a swept sensor. The test compares every hash and event against headless execution at synthetic 30, 60 and 144 FPS, with restores at different boundaries. Changing an impulse at tick 212 must leave all prior ticks equal and change that tick's hash. Separate cases exercise retained time, invalid inputs, overlap continuity and broken joints.
+
+## Structural materials (PHY-003)
+
+`PhysicalMaterials.DEFAULTS` reads [materials.conf](../voxel-physics/src/main/resources/dev/jayms/physics/materials.conf) once. These are game tuning values. For a local override, open a UTF-8 reader and pass `PhysicalMaterials.withOverrides(reader)` as the third argument to `Destruction`. Close the reader after loading. Use one key per line. Blank lines and lines beginning with `#` are ignored.
+
+```ini
+block.165=stone
+material.stone.density=2450 kg/m3
+material.stone.strength=90000000 Pa
+```
+
+Existing materials inherit omitted fields. New lowercase names require all six fields. Density accepts 0.001–100000 kg/m3, strength 1–10¹² Pa, and specificHeat 1–100000 J/(kg*K). Include the unit exactly as in the file, separated by whitespace. Friction, restitution and moisture are dimensionless in [0, 1]. All fields must be finite. Duplicate keys within one file, unknown fields, unknown references and invalid base IDs fail loading.
+
+| Base ID or fallback | Material | kg/m³ | Friction | Restitution | Strength (MPa) | J/(kg·K) | Moisture |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Wood 6, planks 165 | timber | 600 | 0.4 | 0.25 | 30 | 1700 | 0.12 |
+| Stone 3 | stone | 2600 | 0.8 | 0.10 | 100 | 790 | 0.01 |
+| Bricks 166 | brick | 1800 | 0.6 | 0.15 | 20 | 840 | 0.03 |
+| Other solids and unassigned models | generic | 1000 | 0.6 | 0.15 | 10 | 1000 | 0 |
+
+Use `fallback=timber` to change the fallback. Bind a registered model with `model.<fingerprint>=timber`, substituting the lowercase 64-digit SHA-256 from `ModelDefinition.fingerprint()`. It includes name and voxel data, so renaming or editing requires a new binding. Missing definitions, air and water cannot be placed. The configuration is external to saves. Supply the same registry on each runtime.
+
+Resolution happens at placement. Static bodies and debris use the assigned contact coefficients. Detached mass is density times occupied cubic metres, independent of collision clearance. A model occupies its octree fill fraction, with one conservative box for collision. A piece inherits `Blocks.material` and occupies 1/8 per subdivision level. Destruction owns one placement per cell and places pieces at the minimum corner. Connectivity stays cell-based. The optional single-argument `stressFracture` tests the existing lattice under a uniform load in newtons per cell with nominal 1 m² support area. The lab retains its explicit two-argument threshold. Heat and moisture are metadata for future consumers.
+
+Reproduce the swap and cost comparison with `mvn -pl voxel-physics -am -Dtest=PhysicalMaterialsTest,MaterialBenchmark -Dsurefire.failIfNoSpecifiedTests=false test`. The same 1 m³ plank starts sliding at 6 m/s for 20 ticks at 120 Hz. The 600 kg timber specimen should retain more speed than 2600 kg stone. Under 50 MPa timber should fail and stone should hold. The optional benchmark compares wood, stone and a fingerprint-bound half-filled 8³ model over 21 batches of 1000 lookups after 10 warmup batches. Medians measure resolution only. They exclude world edits, integration and rendering. Model bindings add serialization and hashing at placement.
+
+On the Linux OpenJDK 21.0.13 test host, the swap retained 4.04 m/s for timber and 3.23 m/s for stone. Only timber failed. Median resolution cost was 88 ns for wood, 83 ns for stone and 2058 ns for the model. Treat these as local observations. JVM warmup and host load can affect timing.
