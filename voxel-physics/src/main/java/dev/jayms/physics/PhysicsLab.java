@@ -80,14 +80,16 @@ public final class PhysicsLab {
         for(int i=0;i<3;i++)shader.setInt("uCascadeProbes["+i+"]",8+i);
         shader.setInt("uClusters",11);shader.setInt("uLightIndices",12);shader.setInt("uLights",13);
         shader.setInt("uReflectionProbe",14);
+        shader.setInt("uTransmittance",15);
         Vector3f eye=new Vector3f(8+(float)Math.sin(yaw)*distance,12,8+(float)Math.cos(yaw)*distance);
         shader.setMatrix4("uProjection",new Matrix4f().perspective((float)Math.toRadians(48),(float)width/Math.max(1,height),.1f,100));
         shader.setMatrix4("uView",new Matrix4f().lookAt(eye,new Vector3f(8,2,8),new Vector3f(0,1,0)));
         shader.setInt("uVertexColor",0);shader.setInt("uInstanced",0);shader.setInt("uLightingEnabled",0);shader.setFloat("uTransparency",0);shader.setVector3("uLightDirection",-.5f,-1,-.3f);
         if(scene.scene==1||scene.scene==2||scene.scene==5) {
-            for(var body:scene.physics.bodies) {
-                if(body.trigger)continue;
-                float r=body.inverseMass==0?.3f:body.material==Blocks.BRICKS?.85f:.65f,g=body.inverseMass==0?.36f:.45f,b=body.inverseMass==0?.42f:.2f;
+            for (var parent : scene.physics.bodies) for (int i = 0; i < parent.boxCount(); i++) {
+                if (parent.trigger) continue;
+                var body = parent.box(i);
+                float r=parent.inverseMass==0?.3f:body.material==Blocks.BRICKS?.85f:.65f,g=parent.inverseMass==0?.36f:.45f,b=parent.inverseMass==0?.42f:.2f;
                 if(body==scene.vehicle){r=.2f;g=.7f;b=.3f;}
                 shader.setVector3("uColor",r,g,b);shader.setMatrix4("uModel",new Matrix4f().translation(body.position).rotate(body.rotation).scale(body.halfSize.x*2,body.halfSize.y*2,body.halfSize.z*2).translate(-.5f,-.5f,-.5f));cube.render();
             }

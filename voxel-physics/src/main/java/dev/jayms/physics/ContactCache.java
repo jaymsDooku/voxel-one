@@ -1,7 +1,6 @@
 package dev.jayms.physics;
 
 import dev.jayms.physics.ContactImpulse.Point;
-import dev.jayms.physics.PhysicsWorld.Overlap;
 import java.util.*;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -19,11 +18,16 @@ final class ContactCache {
         }
     }
 
+    record Pair(RigidBody a, int i, RigidBody b, int j) {
+        RigidBody first() { return a.box(i); }
+        RigidBody second() { return b.box(j); }
+    }
+
     record Patch(Vector3f normal, List<Point> points) {}
 
-    final Map<Overlap, Patch> patches = new HashMap<>();
+    final Map<Pair, Patch> patches = new HashMap<>();
     final Map<RigidBody, Pose> poses = new IdentityHashMap<>();
-    private final Set<Overlap> solved = new HashSet<>();
+    private final Set<Pair> solved = new HashSet<>();
     int reused;
 
     private static boolean dynamic(RigidBody b) {
@@ -41,7 +45,7 @@ final class ContactCache {
         var ids = new IdentityHashMap<RigidBody, Integer>();
         for (int i = 0; i < bodies.size(); i++) ids.put(bodies.get(i), i);
         var wake = new HashSet<RigidBody>();
-        var discard = new ArrayList<Overlap>();
+        var discard = new ArrayList<Pair>();
         for (var pair : patches.keySet()) {
             var a = pair.a();
             var b = pair.b();
@@ -64,22 +68,30 @@ final class ContactCache {
         return b.kinematic && (b.velocity.lengthSquared() > 0 || b.angularVelocity.lengthSquared() > 0);
     }
 
-    BoxContact.Hit contact(RigidBody a, RigidBody b) {
-        return patches.containsKey(new Overlap(a, b)) ? BoxContact.persistent(a, b) : BoxContact.contact(a, b);
+    BoxContact.Hit contact(Pair pair) {
+        var a = pair.first();
+        var b = pair.second();
+        if (!BoxContact.aligned(a, b) && !a.bounds().expanded(.002f).overlaps(b.bounds())) return null;
+        return patches.containsKey(pair) ? BoxContact.persistent(a, b) : BoxContact.contact(a, b);
     }
 
-    void resolve(RigidBody a, RigidBody b, Vector3f normal) {
-        var key = new Overlap(a, b);
+    void resolve(Pair key, Vector3f normal) {
+        var a = key.a;
+        var b = key.b;
+        var firstBox = key.first();
+        var secondBox = key.second();
+        float friction = (float) Math.sqrt(firstBox.friction * secondBox.friction);
         if (!active(a) && !active(b)) return;
         boolean first = solved.add(key);
         var patch = patches.get(key);
         if (first || patch == null || patch.normal.dot(normal) < .999f) {
             // Restitution belongs to impacts only. Never replay a bounce as a support impulse.
-            var positions = ContactPatch.points(a, b, normal);
+            var positions = ContactPatch.points(firstBox, secondBox, normal);
             if (Math.abs(new Vector3f(a.velocity).sub(b.velocity).dot(normal)) >= .5f
                     || ContactImpulse.impact(a, b, positions, normal)) {
                 patches.remove(key);
-                ContactImpulse.resolve(a, b, normal);
+                ContactImpulse.resolve(a, b, normal, positions, friction,
+                        Math.max(firstBox.restitution, secondBox.restitution));
                 return;
             }
             var points = new ArrayList<Point>();
@@ -93,7 +105,7 @@ final class ContactCache {
             patch = new Patch(new Vector3f(normal), points);
             patches.put(key, patch);
         }
-        for (var point : patch.points) point.solve(a, b, patch.normal, first && point.load > 0);
+        for (var point : patch.points) point.solve(a, b, patch.normal, first && point.load > 0, friction);
     }
 
     private void match(Point point, List<Point> old, Vector3f normal) {
@@ -145,7 +157,7 @@ final class ContactCache {
 
     void finish() {
         poses.clear();
-        patches.keySet().removeIf(pair -> BoxContact.persistent(pair.a(), pair.b()) == null);
+        patches.keySet().removeIf(pair -> BoxContact.persistent(pair.first(), pair.second()) == null);
         for (var pair : patches.keySet()) {
             poses.computeIfAbsent(pair.a(), Pose::new);
             poses.computeIfAbsent(pair.b(), Pose::new);

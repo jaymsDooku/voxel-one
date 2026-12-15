@@ -25,7 +25,28 @@ class PhysicsTest {
     @Test void distanceRopeSpringAndBreakage(){RigidBody a=body(0,0,0,0),b=body(3,0,0,1);Constraints.Distance d=new Constraints.Distance(a,b,1,0,false);d.solve(.01f);assertEquals(1,b.position.x,.001);b.position.x=.5f;var rope=new Constraints.Distance(a,b,1,0,true);rope.solve(.01f);assertEquals(.5f,b.position.x);b.position.x=3;rope.breakForce=1;rope.solve(.01f);assertTrue(rope.broken());var spring=new Constraints.Spring(a,b,1,20,2);spring.solve(.01f);assertTrue(b.velocity.x<0);}
     @Test void hingeKeepsAnchorAndAllowsDoorRotation(){RigidBody a=body(0,0,0,0),b=body(1,0,0,1);var hinge=new Constraints.Hinge(a,b,new Vector3f(),new Vector3f(-1,0,0),new Vector3f(0,1,0));b.rotation.rotateY(.8f);b.rotation.transform(new Vector3f(1,0,0),b.position);hinge.solve(.01f);assertEquals(0,b.anchor(new Vector3f(-1,0,0)).distance(a.position),.0001);assertTrue(Math.abs(b.rotation.y)>.2f);}
     @Test void componentsAreAnchoredOrDetachedAndBudgetSafe(){var a=new VoxelStructures.Cell(0,0,0);var b=new VoxelStructures.Cell(0,1,0);var c=new VoxelStructures.Cell(5,2,0);Set<VoxelStructures.Cell> cells=Set.of(a,b,c);var r=VoxelStructures.analyze(cells,cells::contains,a::equals,20);assertEquals(List.of(Set.of(c)),r.detached());var limited=VoxelStructures.analyze(List.of(a),cells::contains,x->false,1);assertTrue(limited.truncated());assertTrue(limited.detached().isEmpty());}
-    @Test void supportCutCreatesDebrisAndPreservesOtherTower()throws Exception{try(var s=new PhysicsScene()){s.destroySupport();assertEquals(28,s.detached);assertEquals(0,s.voxels.sample(7,5,7));assertEquals(Blocks.STONE,s.voxels.sample(12,2,12));float y=s.physics.bodies.stream().filter(b->b.inverseMass==1f/1800&&b.material==Blocks.BRICKS).findFirst().orElseThrow().position.y;for(int i=0;i<60;i++)s.step(1f/120,0,new Vector3f(),false);assertTrue(s.physics.bodies.stream().filter(b->b.inverseMass==1f/1800&&b.material==Blocks.BRICKS).anyMatch(b->b.position.y<y));int count=s.detached;s.destroySupport();assertEquals(count,s.detached);}}
+    @Test void supportCutCreatesDebrisAndPreservesOtherTower() throws Exception {
+        try (var s = new PhysicsScene()) {
+            s.destroySupport();
+            assertEquals(28, s.detached);
+            assertEquals(0, s.voxels.sample(7, 5, 7));
+            assertEquals(Blocks.STONE, s.voxels.sample(12, 2, 12));
+            var debris = s.physics.bodies.stream().filter(b -> !b.children.isEmpty()).toList();
+            assertEquals(1, debris.size());
+            var beam = debris.get(0);
+            assertEquals(28, beam.children.size());
+            assertEquals(25, beam.children.stream().filter(c -> c.material() == Blocks.BRICKS).count());
+            assertEquals(3, beam.children.stream().filter(c -> c.material() == Blocks.PLANKS).count());
+            assertEquals(46800, 1 / beam.inverseMass, .01);
+            float y = beam.position.y;
+            for (int i = 0; i < 60; i++) s.step(1f / 120, 0, new Vector3f(), false);
+            assertTrue(beam.position.y < y);
+            int count = s.detached;
+            s.destroySupport();
+            assertEquals(count, s.detached);
+            assertEquals(1, s.physics.bodies.stream().filter(b -> !b.children.isEmpty()).count());
+        }
+    }
     @Test void voxelStressFracturesOverloadedCells(){Set<VoxelStructures.Cell> cells=new HashSet<>();for(int y=0;y<6;y++)cells.add(new VoxelStructures.Cell(0,y,0));var cracks=VoxelStructures.fracture(cells,c->c.y()==0,1,2);assertTrue(cracks.contains(new VoxelStructures.Cell(0,1,0)));assertFalse(cracks.contains(new VoxelStructures.Cell(0,0,0)));}
     @Test void wheelSuspensionTractionBuoyancyDragAndBlast(){var wheel=new VehicleForces.Wheel();var f=wheel.force(.5f,0,0,100,0,.8f,3000,.01f);assertTrue(f.y>0);assertTrue(wheel.angularSpeed>0);assertEquals(0,wheel.force(3,0,0,0,0,.8f,3000,.01f).length());assertEquals(4905,VehicleForces.buoyancy(0,2,1,1,1000,9.81f).y,.01);assertTrue(VehicleForces.dragLift(new Vector3f(10,0,0),new Vector3f(),1,1,1,.2f,new Vector3f(0,1,0)).x<0);assertTrue(VehicleForces.explosion(new Vector3f(1,0,0),new Vector3f(),5,10).x>0);assertEquals(0,VehicleForces.explosion(new Vector3f(10,0,0),new Vector3f(),5,10).length());}
     @Test void waterConservesMassAndWallsBlockFlow(){FluidGrid g=new FluidGrid(6,3,2);g.water[g.index(0,2,0)]=1;for(int y=0;y<3;y++)for(int z=0;z<2;z++)g.solid[g.index(3,y,z)]=true;for(int i=0;i<200;i++)g.step(.02f);double sum=0;for(float d:g.water){assertTrue(d>=0&&d<=1);sum+=d;}assertEquals(1,sum,1e-5);assertEquals(0,g.water[g.index(4,0,0)]);assertTrue(g.water[g.index(0,0,0)]>0);}

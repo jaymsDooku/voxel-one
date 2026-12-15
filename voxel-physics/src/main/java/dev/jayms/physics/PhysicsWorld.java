@@ -47,20 +47,22 @@ public final class PhysicsWorld {
                 if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)||!a.bounds().expanded(.002f).overlaps(b.bounds()))continue;
                 float sum = weight(a) + weight(b);
                 if (sum == 0) continue;
-                var hit = contacts.contact(a, b);
-                if (hit == null) continue;
-                Vector3f normal = hit.normal();
-                float depth = hit.depth();
-                contacts.resolve(a, b, normal);
-                float correction=Math.max(0,depth-.0001f)/sum*.8f;
-                a.position.fma(correction*weight(a),normal);b.position.fma(-correction*weight(b),normal);
+                for (int i = 0; i < a.boxCount(); i++) for (int j = 0; j < b.boxCount(); j++) {
+                    var pair = new ContactCache.Pair(a, i, b, j);
+                    var hit = contacts.contact(pair);
+                    if (hit == null) continue;
+                    contacts.resolve(pair, hit.normal());
+                    float correction = Math.max(0, hit.depth() - .0001f) / sum * .8f;
+                    a.position.fma(correction * weight(a), hit.normal());
+                    b.position.fma(-correction * weight(b), hit.normal());
+                }
             }
             for(var joint:joints)if(!(joint instanceof Constraints.Spring))joint.solve(h);
         }
         for(var joint:joints)if(joint instanceof Constraints.Spring)joint.solve(h);
         Set<Overlap> current=new LinkedHashSet<>();
         for(int i=0;i<bodies.size();i++)for(int j=i+1;j<bodies.size();j++){
-            var a=bodies.get(i);var b=bodies.get(j);if((a.trigger||b.trigger)&&a.interacts(b)&&BoxContact.overlaps(a,b))current.add(new Overlap(a,b));
+            var a=bodies.get(i);var b=bodies.get(j);if((a.trigger||b.trigger)&&a.interacts(b)&&overlapsAny(a,b))current.add(new Overlap(a,b));
         }
         recordOverlaps(Set.copyOf(current));
         contacts.finish();
@@ -92,22 +94,34 @@ public final class PhysicsWorld {
         for(int contact=0;contact<256 && remaining>0;contact++) {
             final float duration=remaining;
             grid.rebuild(bodies,b->b.bounds().swept(motionVelocity(b).mul(duration)));
-            float fraction=1;RigidBody first=null,second=null;Vector3f normal=null;
+            float fraction = 1;
+            ContactCache.Pair impact = null;
+            Vector3f normal = null;
             for(RigidBody a:bodies)for(RigidBody b:grid.query(a.bounds().swept(motionVelocity(a).mul(duration)))) {
                 if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)
                         ||weight(a)+weight(b)==0||!moving(a)&&!moving(b))continue;
                 Vector3f relative=motionVelocity(a).sub(motionVelocity(b)).mul(duration);
-                var hit=BoxContact.sweep(a,b,relative);
-                if(hit!=null&&hit.time()<=fraction&&relative.dot(hit.normal())<-1e-8f) {
-                    fraction=hit.time();first=a;second=b;normal=hit.normal();
+                for (int i = 0; i < a.boxCount(); i++) for (int j = 0; j < b.boxCount(); j++) {
+                    var left = a.box(i);
+                    var right = b.box(j);
+                    if (!BoxContact.aligned(left, right)
+                            && !left.bounds().swept(relative).expanded(.002f).overlaps(right.bounds())) continue;
+                    var hit = BoxContact.sweep(left, right, relative);
+                    if (hit != null && hit.time() <= fraction && relative.dot(hit.normal()) < -1e-8f) {
+                        fraction = hit.time();
+                        impact = new ContactCache.Pair(a, i, b, j);
+                        normal = hit.normal();
+                    }
                 }
             }
             float elapsed=remaining*fraction;
             recordSweptTriggers(elapsed);
             for(RigidBody b:bodies)if(moving(b))b.position.fma(elapsed,motionVelocity(b));
             remaining-=elapsed;
-            if(first==null)break;
-            contacts.resolve(first, second, normal);
+            if (impact == null) break;
+            var first = impact.a();
+            var second = impact.b();
+            contacts.resolve(impact, normal);
             // Normal-only clearance absorbs floating-point TOI roundoff without
             // shortening tangential travel or consuming rebound time.
             float sum=weight(first)+weight(second);
@@ -123,6 +137,12 @@ public final class PhysicsWorld {
             }
         }
     }
+    static boolean overlapsAny(RigidBody a, RigidBody b) {
+        for (int i = 0; i < a.boxCount(); i++) for (int j = 0; j < b.boxCount(); j++)
+            if (BoxContact.overlaps(a.box(i), b.box(j))) return true;
+        return false;
+    }
+
     private void recordOverlaps(Set<Overlap> current) {
         for(var pair:current)if(!overlaps.contains(pair))entered.add(pair);
         for(var pair:overlaps)if(!current.contains(pair))exited.add(pair);
@@ -135,12 +155,18 @@ public final class PhysicsWorld {
             var a=bodies.get(i);var b=bodies.get(j);
             if(!(a.trigger||b.trigger)||!a.interacts(b))continue;
             var motion = motionVelocity(a).sub(motionVelocity(b)).mul(elapsed);
-            var passage = BoxContact.passage(a, b, motion);
-            if (passage == null) continue;
+            boolean inside = false, endsInside = false, crossed = false;
+            for (int u = 0; u < a.boxCount(); u++) for (int v = 0; v < b.boxCount(); v++) {
+                var passage = BoxContact.passage(a.box(u), b.box(v), motion);
+                if (passage == null) continue;
+                crossed = true;
+                inside |= passage.start();
+                endsInside |= passage.end();
+            }
             var pair = new Overlap(a, b);
-            if (passage.start()) start.add(pair);
-            if (passage.end()) end.add(pair);
-            if (!passage.start() && !passage.end()) {
+            if (inside) start.add(pair);
+            if (endsInside) end.add(pair);
+            if (crossed && !inside && !endsInside) {
                 entered.add(pair);
                 exited.add(pair);
             }
@@ -153,7 +179,14 @@ public final class PhysicsWorld {
     public RayHit raycast(Vector3f origin,Vector3f direction,float distance,int mask) {
         if(!origin.isFinite()||!direction.isFinite()||direction.lengthSquared()<1e-12f||!Float.isFinite(distance)||distance<0)throw new IllegalArgumentException("Invalid ray");
         Vector3f normalized=new Vector3f(direction).normalize();RayHit best=null;
-        for(var b:bodies)if((mask&b.layer)!=0){var hit=b.bounds().ray(origin,normalized,distance);if(hit!=null&&(best==null||hit.time()*distance<best.distance))best=new RayHit(b,hit.time()*distance,hit.normal());}
+        for (var b : bodies) if ((mask & b.layer) != 0) {
+            for (int i = 0; i < b.boxCount(); i++) {
+                var box = b.box(i);
+                var hit = box.ray(origin, normalized, distance);
+                if (hit != null && (best == null || hit.time() * distance < best.distance))
+                    best = new RayHit(b, hit.time() * distance, hit.normal());
+            }
+        }
         return best;
     }
     public void explode(Vector3f origin,float radius,float impulse){for(var b:bodies)b.impulse(VehicleForces.explosion(b.position,origin,radius,impulse));}

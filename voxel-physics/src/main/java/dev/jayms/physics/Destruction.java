@@ -10,8 +10,8 @@ import org.joml.Vector3f;
 public final class Destruction {
     private final World world;private final PhysicsWorld physics;
     private final Set<VoxelStructures.Cell> structure=new LinkedHashSet<>(),anchors=new HashSet<>();
-    private record Placed(RigidBody collider, PhysicalMaterials.Solid solid) {}
-    private final Map<VoxelStructures.Cell, Placed> placed = new HashMap<>();
+
+    private final Map<VoxelStructures.Cell, VoxelCompound.Cell> placed = new HashMap<>();
     private final PhysicalMaterials materials;
 
     public Destruction(World world, PhysicsWorld physics) {
@@ -38,7 +38,7 @@ public final class Destruction {
         world.apply(new Protocol.Edit(c.x(), c.y(), c.z(), type, depth, 0, 0, 0));
         structure.add(c);
         if (anchor) anchors.add(c);
-        placed.put(c, new Placed(body, solid));
+        placed.put(c, new VoxelCompound.Cell(body, solid));
         physics.bodies.add(body);
     }
 
@@ -53,7 +53,7 @@ public final class Destruction {
         anchors.remove(c);
         var old = placed.remove(c);
         if (old != null) {
-            physics.bodies.remove(old.collider);
+            physics.bodies.remove(old.collider());
             for (var other : physics.bodies) if (other.inverseMass > 0) other.wake();
         }
         world.setBlock(c.x(), c.y(), c.z(), Blocks.AIR);
@@ -66,16 +66,16 @@ public final class Destruction {
     public int detach() {
         var analysis=VoxelStructures.analyze(structure,structure::contains,anchors::contains,8192);
         if(analysis.truncated())return 0;
-        int count=0;
-        for(var component:analysis.detached())for(var c:component) {
-            var cell = placed.get(c);
-            var box = cell.collider;
-            remove(c);
-            // Collision clearance affects contact geometry only.
-            var debris = new RigidBody(box.position, new Vector3f(box.halfSize).mul(.98f), cell.solid.massKg());
-            configure(debris, box.material, cell.solid.material());
+        var order = Comparator.comparingInt(VoxelStructures.Cell::x)
+                .thenComparingInt(VoxelStructures.Cell::y).thenComparingInt(VoxelStructures.Cell::z);
+        var components = analysis.detached().stream().map(group -> group.stream().sorted(order).toList())
+                .sorted(Comparator.comparing(group -> group.get(0), order)).toList();
+        int count = 0;
+        for (var component : components) {
+            var debris = VoxelCompound.build(component.stream().map(placed::get).toList());
+            component.forEach(this::remove);
             physics.bodies.add(debris);
-            count++;
+            count += component.size();
         }
         return count;
     }
@@ -83,7 +83,7 @@ public final class Destruction {
     public int stressFracture(float loadPerCellN) {
         var loads = VoxelStructures.stress(structure, anchors::contains, loadPerCellN);
         var cracks = structure.stream().filter(c -> !anchors.contains(c)
-                && placed.get(c).solid.material().failsAt(loads.get(c))).toList();
+                && placed.get(c).solid().material().failsAt(loads.get(c))).toList();
         cracks.forEach(this::remove);
         return cracks.size() + detach();
     }
