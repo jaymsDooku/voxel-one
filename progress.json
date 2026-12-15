@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:42:48+00:00",
+  "updatedAt": "2026-12-15T02:44:53+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6049,11 +6049,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/223"
+        },
+        {
+          "kind": "link",
+          "label": "Measurements and reproduction guide",
+          "url": "https://github.com/jaymsDooku/voxel-one/tree/ce5022cc07a6486a4e359ba187b5627951a24ae5/deploy/baseline"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49447534311"
         }
       ],
-      "status": "in_progress",
-      "note": "Preparing to measure multiplayer load and verify the staging fixtures under normal admission rules.",
-      "updatedAt": "2026-12-15T02:16:06+00:00"
+      "status": "complete",
+      "note": "PR #275 merged at ce5022c after independent review and passing checks. All 33 isolated trials validated. The network baseline epic is complete. The server remains capped at 32 by default.",
+      "updatedAt": "2026-12-15T02:44:53+00:00"
     },
     {
       "id": "phy-005",
