@@ -16,6 +16,17 @@ import java.util.concurrent.CancellationException;
 
 /** Builds indexed quads for a cubic chunk, preserving the order of fractional and full faces. */
 public final class MeshDataGenerator {
+    enum Limit { VERTEX, INDEX }
+
+    static final class BudgetExceeded extends IllegalStateException {
+        final Limit limit;
+
+        BudgetExceeded(Limit limit) {
+            super("Chunk mesh exceeds bounded " + (limit == Limit.VERTEX ? "vertex" : "index") + " budget");
+            this.limit = limit;
+        }
+    }
+
     private static final int SIDE = Chunk.WIDTH;
     private static final int CELLS_PER_BLOCK = 16;
     private static final int MAX_PARTIAL_QUADS =
@@ -357,7 +368,7 @@ public final class MeshDataGenerator {
 
         void add(float value) {
             if (count == MAX_ELEMENTS)
-                throw new IllegalStateException("Chunk mesh exceeds bounded vertex budget");
+                throw new BudgetExceeded(Limit.VERTEX);
             if (count == data.length)
                 data = Arrays.copyOf(data, Math.min(MAX_ELEMENTS, data.length * 2));
             data[count++] = value;
@@ -380,7 +391,7 @@ public final class MeshDataGenerator {
 
         void add(int value) {
             if (count == MAX_ELEMENTS)
-                throw new IllegalStateException("Chunk mesh exceeds bounded index budget");
+                throw new BudgetExceeded(Limit.INDEX);
             if (count == data.length)
                 data = Arrays.copyOf(data, Math.min(MAX_ELEMENTS, data.length * 2));
             data[count++] = value;
