@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-14T23:55:32+00:00",
+  "updatedAt": "2026-12-15T00:06:34+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5669,11 +5669,16 @@
           "kind": "image",
           "label": "terrain v6.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/terrain-v6.png"
+        },
+        {
+          "kind": "link",
+          "label": "V6 implementation",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/161"
         }
       ],
       "status": "in_progress",
-      "note": "Ridge error fell from 0.326 to 0.062 blocks across 59,584 deposits. Two-player restart and 32-seed corner checks passed. Reviewer retested the sealed mesh and lighting fixes. Scenery and distance work continues.",
-      "updatedAt": "2026-12-14T23:55:32+00:00"
+      "note": "PR 161 submitted. Independent seam, port, lighting and scenery checks passed. Linux and Windows CI are running. Software replay shows higher frame cost during rapid travel. GPU validation remains outstanding.",
+      "updatedAt": "2026-12-15T00:06:34+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
