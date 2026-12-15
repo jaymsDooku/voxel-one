@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T16:40:57+00:00",
+  "updatedAt": "2026-12-15T16:41:51+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8169,6 +8169,21 @@
       "status": "in_progress",
       "note": "Compare clear and cloud-enabled sky costs from #359 at unchanged settings, geometry and lighting. Physical GPU qualification is separate.",
       "updatedAt": "2026-12-15T16:40:57+00:00"
+    },
+    {
+      "id": "perf-06",
+      "title": "PERF-06 \u00b7 Measure sustained updates and archive the second-pass roadmap",
+      "description": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story #374",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/374"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning in an isolated worktree. Comparing sustained and short timings at 120 Hz.",
+      "updatedAt": "2026-12-15T16:41:51+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
