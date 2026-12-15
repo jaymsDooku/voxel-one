@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T14:58:38+00:00",
+  "updatedAt": "2026-12-15T15:01:57+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7864,11 +7864,131 @@
           "kind": "report",
           "label": "ft10 diagnostic measure.csv",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-diagnostic-measure.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 checks.txt",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-checks.txt"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 atlas parity45.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-atlas-parity45.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 atlas parity33.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-atlas-parity33.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 atlas measure45.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-atlas-measure45.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 atlas measure33.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-atlas-measure33.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 marker comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-marker-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 marker hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-marker-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 marker combo summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-marker-combo-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 cumulative.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-cumulative.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 cumulative summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-cumulative-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 cumulative hd.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-cumulative-hd.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 cumulative45 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-cumulative45-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 cumulative33 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-cumulative33-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft10 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft10-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "FT-010 at 7404af1b. Exact comparison passed on GL 4.5 and 3.3. Median 360p p95 fell 7.5% over six pairs, but 1080p p95 rose 3.9%. Investigating lighting coverage and late frames before merge. Diagnostic times with forced readback are excluded from whole-frame results.",
-      "updatedAt": "2026-12-15T14:40:41+00:00"
+      "note": "FT-010. Three 1080p pairs improved warm p95 from a median 671.3 to 608.7 ms (9.3%). Six 640\u00d7360 pairs improved median p95 from 167.2 to 155.0 ms (7.2%). Mesa software rendering. The default uses both exact lighting lookups.",
+      "updatedAt": "2026-12-15T15:01:57+00:00"
     },
     {
       "id": "perf-02",
