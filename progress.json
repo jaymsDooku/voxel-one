@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T12:38:22+00:00",
+  "updatedAt": "2026-12-15T12:42:29+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7409,11 +7409,86 @@
           "kind": "report",
           "label": "ft6 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft6-results.md"
+        },
+        {
+          "kind": "link",
+          "label": "FT-007 \u00b7 Avoid redundant atmosphere and lighting work",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/336"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 parity.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-parity.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 screen summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-screen-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 disabled summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-disabled-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft7 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft7-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "FT-006. The guarded default lowered median warm p95 from 376.4 to 195.1 ms (48.2%) at 640\u00d7360. A single 1080p pair fell from 2,277.2 to 965.5 ms. Both use Mesa software rendering.",
-      "updatedAt": "2026-12-15T12:18:37+00:00"
+      "note": "FT-007. Median warm p95 fell from 798.1 to 650.4 ms across three 1080p pairs (18.5%) and from 186.9 to 168.3 ms across five 640\u00d7360 pairs (10.0%) on Mesa software rendering.",
+      "updatedAt": "2026-12-15T12:42:29+00:00"
     },
     {
       "id": "net-07",
