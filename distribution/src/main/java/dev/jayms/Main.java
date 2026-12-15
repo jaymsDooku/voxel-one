@@ -922,7 +922,7 @@ public class Main {
     }
 
     private void renderBridge() {
-        var remote = network == null ? null : network.bridge();
+        var remote = network == null ? null : network.displayedBridge(System.nanoTime());
         if (remote == null && (local == null || !local.span().pending() || bridgeBlocked)) return;
         var deck = remote == null ? local.span() : remote.deck();
         float dy = remote == null ? local.bridgeDisplacement() : remote.displacement();

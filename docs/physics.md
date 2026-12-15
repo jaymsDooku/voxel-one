@@ -541,20 +541,20 @@ On OpenJDK 21.0.13, 40 warmups and 100 measurements gave the following single-ho
 
 ## Multiplayer Sandbox bridge collapse (PHY-020)
 
-Build the same clear 3–15 block timber deck and level landing as in offline Sandbox. On a supporting surface, stand clear of the fall, aim at one visible deck cell within six blocks and press **B**. The client sends its usual movement update followed by the request. It renders the latest server pose of each timber until the deck settles. A denied request consumes no material.
+Build the same clear 3–15 block timber deck and level landing as in offline Sandbox. On a supporting surface, stand clear of the fall, aim at one visible deck cell within six blocks and press **B**. The client sends its usual movement update followed by the request. It displays the deck until the server places the landed timber. A denied request consumes no material.
 
 ### Ownership and ordering
 
 - Sandbox servers advertise `Welcome <normalized username> [bridge-load-v1]` in the existing successful login message. City servers keep the repair greeting. Protocol 30, staging 31 and BRICKS keep their snapshot and roster layouts. The client subscribes explicitly after READY. The response supplies the server tick and last sequence for that account. A legacy peer receives ordinary voxel changes without extra physics messages. A client on a legacy server declines the action locally.
 - A load contains a positive 64-bit sequence and three integer coordinates. The server accepts only a live authenticated Sandbox player with health, footing, clearance and no flight or mount. It raycasts from the last accepted pose using the server's terrain, models and voxel edits. It checks the hit, explicitly placed timber, stone seats, headroom, sides, floor, player occupancy and capacity for **both** batches. This inherits the existing server's pose validation. It does not validate the entire path used to reach that pose.
-- The world owner serializes checks and mutations under the same monitor. It keeps 32 recent requests and replies per normalized account, with room for 4,096 accounts per process. Repeating the same sequence and target returns the original reply, including its original tick. Conflicting targets and older uncached sequences fail. New accounts fail closed at capacity. Receipt history and monotonically assigned deck IDs last for this server run.
+- The world owner serializes checks and mutations under the same monitor. It keeps 32 recent requests and replies per normalized account, with room for 4,096 accounts per world. Repeating the same sequence and target returns the original reply, including its original tick. Conflicting targets and older uncached sequences fail. New accounts fail closed at capacity. Saved worlds retain receipts and monotonically assigned deck IDs across restarts.
 - One deck may fall at a time. The server builds the compound before removing the deck in a single batch. It reserves the shaft, seats and landing plus the required edit capacity against other writes. Occupied paths pause the simulation. The server runs fixed 120 Hz steps, normally grouped at the 100 ms server cadence, with up to one second of elapsed time per advance. Settlement places the original materials as one batch. Both batches use ordinary world publication and preserve global BRICKS revisions. Neither batch creates drops or takes inventory.
 
 ### Interest and persistence
 
-Every subscriber within one chunk on each axis of **any** traversed chunk gets the complete body on entry. Subsequent changes carry only tick, body ID and vertical offset. Exiting interest or settling removes the body. Re-entry sends its current pose and materials again. Legacy and distant clients still receive the global voxel stream, so they retain the same revision sequence. The controls and solver remain limited to straight, level decks with vertical translation. There is no local prediction or remote interpolation in this step.
+Every subscriber within one chunk on each axis of **any** traversed chunk gets the complete body on entry. Subsequent changes carry only tick, body ID and vertical offset. Exiting interest or settling removes the body. Re-entry sends its current pose and materials again. Legacy and distant clients still receive the global voxel stream, so they retain the same revision sequence. The controls and solver remain limited to straight, level decks with vertical translation.
 
-A checkpoint during a fall includes the reserved landing in a separate save image without changing the live revision or interrupting the fall. This preserves the timber on disk. Restart from such a checkpoint shows a settled deck. Recovery of in-flight poses, receipts and stable IDs across server restarts is outside this step.
+The owner saves moving and resting decks as described in the recovery section below.
 
 ### Reproduce the checks
 
@@ -562,7 +562,7 @@ Run `mvn -pl distribution -am -Dtest=NetworkBridgeTest,BridgeWireBenchmark,Bridg
 
 The scenario places four planks and one wood block at x=14…18, y=80, z=24 across the x=15/16 boundary. Stone seats are at x=13 and 19, and the floor is at y=69. Two subscribed players submit competing loads on distinct sockets. One wins. Replays before and after settlement return the original result. An observer leaves interest at x=48.5 and rejoins at x=32.5, where only the eastern end is in range. Both subscribers and a third unsubscribed client receive the same five removals and five placements at y=70. Tests also exercise blocked sight, occupied paths, flight, invalid sequences, conflicting payloads, eviction, account reconnect, malformed packets, insufficient revisions, reserved edits and a mid-fall checkpoint.
 
-On OpenJDK 21.0.13 one loopback run took 19.03 ms for both competing replies on standard, 9.36 ms on staging and 9.44 ms on BRICKS, including polling. Two subscribers together received 942–984 body bytes depending on tick timing. These single observations are sensitive to scheduling and warmup.
+Before adding the journal, one OpenJDK 21.0.13 loopback run took 19.03 ms for both competing replies on standard, 9.36 ms on staging and 9.44 ms on BRICKS, including polling. Two subscribers together received 942–984 body bytes depending on tick timing. These single observations are sensitive to scheduling and warmup.
 
 The separate codec benchmark alternates 500 warmup and 1,000 measured trials per layout on one host. It encodes and decodes the same 11 frames for one continuously interested observer. The experiment excludes world updates, TLS, socket transport and rendering. A five-cell baseline uses 143 bytes, a motion update 21 bytes and removal 17 bytes.
 
@@ -570,3 +570,34 @@ The separate codec benchmark alternates 500 warmup and 1,000 measured trials per
 |---|---:|---:|---:|
 | Full pose and materials each update | 1,447 | 23.55 | 38.74 |
 | Baseline and motion deltas | 349 | 7.31 | 8.94 |
+
+## Bridge motion, restart and reconnect (PHY-021)
+
+### Display under lag
+
+The client's `bridge()` is the authoritative pose. The renderer samples `displayedBridge(now)` on the game thread. After an accepted request and its baseline, the requesting player sees predicted vertical motion. Each update estimates speed from the change in height over server ticks and the solver's 24 m/s² downward acceleration. The prediction extends at most 100 ms and stays within 0.5 m of the server pose. Corrections blend over 60 ms within that limit. Large errors snap to within the bound. Silence, including a blocked shaft, returns the display to the confirmed pose by 200 ms.
+
+Other players interpolate between received heights for the tick interval, capped at 100 ms. They hold the last sample if data stops. Older ticks and duplicate motion updates cannot rewind the pose. A denied request gets no prediction. Interest exit, settlement and disconnect discard displayed motion. Re-entry starts from the latest baseline. Neither display path edits voxels, changes collision or predicts whether the load will succeed. The network format and subscription rules remain unchanged.
+
+### World checkpoints
+
+A Sandbox server with a save path writes version `-10` once it has bridge history. The world retains the packed voxel baseline and its revision, inventories and drops. A CRC32-protected section in the same file holds the physics clock and fractional remainder, body IDs, geometry, vertical pose, velocity, completed fall steps, and recent per-account commands and results. The existing `-8` and `-9` readers still accept earlier worlds. A journaled world requires an updated server.
+
+- Every body has one record. Loading rebuilds membership in each affected chunk from that geometry. There can be up to 4,096 body records and one moving deck. The journal is limited to 32 MiB. The owner verifies counts, canonical account names, ordered IDs and sequences, revision, receipt targets, terrain consistency and the available landing reservation.
+- A moving body owns the timber while the source and landing cells are empty. The server replays just the completed fall steps with the same physics settings and checks the resulting pose and speed. Time spent blocked stays in the server clock. Reconnecting players can block the path again. The server advances from restored simulation time and ignores wall time spent offline.
+- After settlement, a sleeping record retains the ID and exact landed pose with zero velocity. Only the ordinary voxel stream supplies its visible timber. Editing a member cell retires that record across all chunks and leaves the remaining terrain in place. Sleeping decks do not continue to solve contacts.
+- For accepted loads and settlement, the owner stages the entire next world, atomically replaces the save, then publishes the voxel batch. A failed load checkpoint denies the request. A failed landing retains the reserved body and retries. This requires atomic file replacement and can pause the world during disk I/O. There is no power-loss guarantee beyond the filesystem. Other movement, denials and unrelated changes resume from the latest periodic, explicit or shutdown checkpoint. A crash can replay motion since the last checkpoint. A server without a save path has only in-memory state.
+
+### Reproduce the interruption
+
+Run `mvn -pl distribution -am -Dtest=NetworkBridgeTest,BridgeJournalTest,BridgePresentationTest,BridgeJournalBenchmark -Dsurefire.failIfNoSpecifiedTests=false test` with TLS loopback available. The cross-chunk scenario above uses two builders and a reconnecting observer on real sockets with a controlled server physics clock. It takes a copy at tick 66 after 30 fall steps, a fractional tick and 36 blocked ticks. One owner continues. A fresh owner reads the copy, the clients rejoin and a duplicate command returns the original receipt. Both runs produce **body 1 at −4.379998 m and −14.399991 m/s** at tick 108 after 72 fall steps. Both finish with five landed timbers, identical edits and journal, and revision 31. A further restart through the standard profile preserves the sleeping ID and allocates ID 2 on the next load.
+
+The lag test supplies an authoritative offset of −0.121 m at 100 ms. At 200 ms the requester displays −0.482 m. After a long interruption a −4.2 m packet immediately reduces the error to 0.5 m and the remaining error reaches zero within 200 ms. The remote test observes the halfway pose 25 ms into a six-tick interval. The tests also cover malformed records with recomputed checksums, mismatched revisions and voxels, write failures, stale updates and removal.
+
+The restart benchmark rotates three small worlds on OpenJDK 21.0.13. Each receives 15 warmups and 50 measurements. Timings include reading the world, constructing the server, binding a loopback socket and rebuilding the simulation or sleeping index. They exclude writing the fixture, TLS identity setup, client login and shutdown. The fixture uses three timber cells, no inventory or drops and one receipt for journaled worlds. The moving case replays 72 steps. Host scheduling and JVM warmup affect these samples, especially the tail.
+
+| World checkpoint | Bytes | Median ms | p95 ms |
+|---|---:|---:|---:|
+| Legacy packed, settled | 252 | 5.882 | 17.807 |
+| Journaled, moving | 413 | 8.517 | 43.672 |
+| Journaled, sleeping | 466 | 3.790 | 20.399 |

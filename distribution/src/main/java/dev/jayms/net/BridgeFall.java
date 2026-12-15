@@ -138,5 +138,7 @@ final class BridgeFall {
     }
 
     int ticks() { return ticks; }
+    boolean landed() { return landed; }
+    float speed() { return deck.velocity.y; }
     float displacement() { return deck.position.y - 1.5f; }
 }

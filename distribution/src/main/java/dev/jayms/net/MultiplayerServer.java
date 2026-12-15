@@ -26,6 +26,7 @@ public final class MultiplayerServer implements AutoCloseable {
 
     // Package-private stream boundary for deterministic backpressure and filesystem tests.
     interface Streams {
+        default long bridgeNanos() { return System.nanoTime(); }
         default void delivered(int id, long queued, long started, long flushed, boolean last) {}
         default long admissionTimeoutMillis() { return 120_000; }
         default OutputStream socket(Socket socket) throws IOException { return socket.getOutputStream(); }
@@ -56,7 +57,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private long lastTick = System.nanoTime();
     private int cityTicks;
     private final BridgeAuthority bridges;
-    private long bridgeTime = System.nanoTime();
+    private long bridgeTime;
     private final Map<String, AttemptWindow> attempts = new HashMap<>();
     private final AtomicInteger ids = new AtomicInteger();
     private final SessionProfile profile;
@@ -134,7 +135,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 new Streams() {}, profile);
     }
 
-    private MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
+    MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
             SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
             int requestedGenerator, Streams streams, SessionProfile profile) throws IOException {
         this.profile = Objects.requireNonNull(profile);
@@ -143,12 +144,14 @@ public final class MultiplayerServer implements AutoCloseable {
         terrain = new Terrain(seed, requestedGenerator);
         this.save = save;
         this.accounts = accounts;
+        BridgeJournal journal=null;
         if (save != null && Files.exists(save)) {
             try (var in = new DataInputStream(Files.newInputStream(save))) {
                 if (in.readInt() != Protocol.MAGIC) throw new IOException("Invalid world save");
                 int count = in.readInt();
                 terrain = new Terrain(seed, Terrain.LEGACY_VERSION);
-                boolean packed = count == -9;
+                boolean journaled = count == -10;
+                boolean packed = count == -9 || journaled;
                 brickSave |= packed;
                 boolean itemFormat = count == -8 || packed;
                 boolean versioned = count == -7 || itemFormat;
@@ -207,6 +210,7 @@ public final class MultiplayerServer implements AutoCloseable {
                         nextDrop = Math.max(nextDrop, d.id());
                     }
                 }
+                if (journaled) journal=BridgeJournal.read(in,terrain.version,edits.revision());
                 if (packed && in.read() != -1) throw new IOException("Trailing server save data");
             }
         }
@@ -258,7 +262,12 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             public int getBlock(int x,int y,int z) { return block(x,y,z); }
             public SparseVoxelOctree cell(int x,int y,int z) { return voxels.cell(x,y,z); }
-        }, edits, e -> peers.values().stream().anyMatch(p -> overlaps(p.pose,e)), this::publishEdits);
+        }, edits, e -> peers.values().stream().anyMatch(p -> overlaps(p.pose,e)), this::commitBridge);
+        if (journal!=null) {
+            if (city.config().city()) throw new IOException("Bridge checkpoint requires Sandbox");
+            bridges.restore(journal);
+        }
+        bridgeTime = streams.bridgeNanos();
         city.collectHistory();
         this.tls = Objects.requireNonNull(tls);
         deadlines.setRemoveOnCancelPolicy(true);
@@ -636,7 +645,7 @@ public final class MultiplayerServer implements AutoCloseable {
                             sendBridge(peer);
                         } else if (type == Protocol.BRIDGE_LOAD) {
                             if (peer.bridge == null) throw new IOException("Missing bridge subscription");
-                            advanceBridges(System.nanoTime());
+                            advanceBridges();
                             var result = bridges.request(peer.name,peer.pose,canLoadBridge(peer),load);
                             peer.enqueue(result.frame());
                             for (var recipient : peers.values()) sendBridge(recipient);
@@ -724,6 +733,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                                     0));
                                 }
                                 sendInventory(peer);
+                                bridges.edited(e);
                                 voxels.apply(e);
                                 WorldVoxels.remember(edits, e);
                                 if (profile == SessionProfile.BRICKS)
@@ -948,7 +958,12 @@ public final class MultiplayerServer implements AutoCloseable {
         if (message != null) peer.enqueue(message.frame());
     }
 
-    private void advanceBridges(long now) {
+    synchronized BridgeJournal bridgeJournal() { return bridges.journal(List.of(),false); }
+
+    synchronized Set<Long> bridgeBodies(dev.jayms.ChunkPos chunk) { return bridges.bodiesIn(chunk); }
+
+    private void advanceBridges() {
+        long now=streams.bridgeNanos();
         bridges.advance(now - bridgeTime);
         bridgeTime = now;
         for (var peer : peers.values()) sendBridge(peer);
@@ -957,7 +972,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private void tickLocked() {
         if (!running) return;
         long now = System.nanoTime();
-        if (!city.config().city()) advanceBridges(now);
+        if (!city.config().city()) advanceBridges();
         city.advance((now - lastTick) / 1e9);
         lastTick = now;
         if (++cityTicks % 2 == 0) broadcast(cityState());
@@ -1355,6 +1370,7 @@ public final class MultiplayerServer implements AutoCloseable {
         if (!edits.canRememberAll(batch)) throw new IllegalStateException("World edit limit exceeded");
         long base = edits.revision();
         for (var edit : batch) {
+            if (bridges != null) bridges.edited(edit);
             voxels.apply(edit);
             WorldVoxels.remember(edits, edit);
         }
@@ -1402,22 +1418,41 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private void persistLocked() throws IOException {
+        writeWorld(List.of(),false);
+        city.save(citySave);
+    }
+
+    private void commitBridge(List<Protocol.Edit> batch, boolean settling) throws IOException {
+        if (save != null) writeWorld(batch,settling);
+        publishEdits(batch);
+    }
+
+    // Full-cell writes replace all prior subdivisions in the same order as History.remember.
+    private BrickEdits.Frame checkpointEdits(List<Protocol.Edit> staged) {
+        if (staged.isEmpty()) return BrickEdits.Frame.snapshot(terrain.version,edits);
+        var replaced = new HashSet<String>();
+        for (var e : staged) replaced.add(e.cellKey());
+        var saved = new ArrayList<Protocol.Edit>();
+        for (var e : edits.values()) if (!replaced.contains(e.cellKey())) saved.add(e);
+        saved.addAll(staged);
+        return new BrickEdits.Frame(terrain.version,-1,edits.revision()+staged.size(),saved);
+    }
+
+    private void writeWorld(List<Protocol.Edit> staged, boolean settling) throws IOException {
+        boolean journaled = bridges.hasJournal();
         Path absolute = save.toAbsolutePath();
         Files.createDirectories(absolute.getParent());
         Path temp = absolute.resolveSibling(absolute.getFileName() + ".tmp");
         try (var out = new DataOutputStream(streams.checkpoint(temp))) {
             out.writeInt(Protocol.MAGIC);
-            out.writeInt(brickSave ? -9 : -8);
+            out.writeInt(journaled ? -10 : brickSave ? -9 : -8);
             out.writeLong(terrain.seed);
             out.writeInt(terrain.version);
             models.write(out);
-            var projected = bridges.projectedLanding();
-            if (brickSave) BrickEdits.write(out, projected != null ? projected
-                    : BrickEdits.Frame.snapshot(terrain.version, edits), models);
+            if (journaled || brickSave) BrickEdits.write(out, checkpointEdits(staged), models);
             else {
-                var saved = projected != null ? projected.edits() : edits.values();
-                out.writeInt(saved.size());
-                for (var e : saved) e.write(out);
+                out.writeInt(edits.size());
+                for (var e : edits.values()) e.write(out);
             }
             out.writeInt(inventories.size());
             for (var e : inventories.entrySet()) {
@@ -1427,6 +1462,7 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             out.writeInt(drops.size());
             for (ItemDrop drop : drops.values()) drop.write(out);
+            if (journaled) bridges.journal(staged,settling).write(out);
         }
         try {
             Files.move(
@@ -1435,9 +1471,9 @@ public final class MultiplayerServer implements AutoCloseable {
                     StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
         } catch (AtomicMoveNotSupportedException e) {
+            if (journaled) throw e;
             Files.move(temp, absolute, StandardCopyOption.REPLACE_EXISTING);
         }
-        city.save(citySave);
     }
 
     @Override
