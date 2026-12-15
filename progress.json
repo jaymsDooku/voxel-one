@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T09:31:33+00:00",
+  "updatedAt": "2026-12-15T09:43:24+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7024,11 +7024,16 @@
           "kind": "link",
           "label": "Story 207",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/207"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/317"
         }
       ],
-      "status": "in_progress",
-      "note": "Planning and testing in isolated feature worktree after PR #313 merged.",
-      "updatedAt": "2026-12-15T09:15:08+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #317 merged at 84ca071. 565 tests passed. Moving route p95 177.51 us vs 226.42 us full.",
+      "updatedAt": "2026-12-15T09:43:24+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
