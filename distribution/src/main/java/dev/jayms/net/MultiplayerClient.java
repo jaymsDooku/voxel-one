@@ -15,6 +15,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     private final DataOutputStream out;
     public final int id;
     public final int serverProtocol, sessionLimit;
+    private final boolean roadRepair;
     private BrickEdits.Cursor bricks;
     public final String username;
     public final Protocol.Pose spawn;
@@ -69,6 +70,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         in = connection.in();
         out = connection.out();
         serverProtocol = connection.version();
+        roadRepair = connection.roadRepair();
         try {
             sessionLimit = SessionProfile.readCapacity(in, serverProtocol);
             id = in.readInt();
@@ -146,7 +148,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     }
 
     private record Connection(
-            Socket socket, DataInputStream in, DataOutputStream out, int version) {}
+            Socket socket, DataInputStream in, DataOutputStream out, int version, boolean roadRepair) {}
 
     private static Connection authenticate(
             String host, int port, String username, char[] password, boolean register,
@@ -187,7 +189,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 boolean success = in.readBoolean();
                 String message = Protocol.readText(in, 256);
                 if (!success) throw new AuthenticationException(message);
-                return new Connection(socket, in, out, version);
+                return new Connection(socket, in, out, version,
+                        version >= 30 && message.equals(SessionProfile.roadRepairWelcome(username)));
             } catch (IOException e) {
                 socket.close();
                 throw e;
@@ -276,7 +279,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             notice = "Coastal ports require a server update.";
             return false;
         }
-        if (serverProtocol < 30 && command.kind() == CityCommand.REPAIR_ROAD) {
+        if (!roadRepair && command.kind() == CityCommand.REPAIR_ROAD) {
             notice = "Road repairs require a server update.";
             return false;
         }

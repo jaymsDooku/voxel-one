@@ -451,7 +451,7 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             long started = System.nanoTime();
             peer.box.writing = new Write(started, started);
-            authReply(out, true, "Welcome " + username);
+            authReply(out, true, SessionProfile.roadRepairWelcome(username));
             output.family = Family.SNAPSHOT;
             profile.writeCapabilities(out);
             out.writeInt(peer.pose.id());

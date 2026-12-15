@@ -121,6 +121,11 @@ class CityMultiplayerTest {
                 assertTrue(roadReply.get().contains(" built:"));
                 int sectionId=b.city.addresses().nearest(95,90).id();
                 Thread.sleep(550);
+                var repair = new java.util.concurrent.atomic.AtomicReference<String>();
+                assertTrue(a.cityCommand(new CityCommand(CityCommand.REPAIR_ROAD,sectionId,List.of()), repair::set));
+                until(() -> { a.poll(); return repair.get()!=null; });
+                assertTrue(repair.get().startsWith("Road needs no repair"), repair.get());
+                Thread.sleep(550);
                 a.cityCommand(new CityCommand(CityCommand.EDIT_ROAD,sectionId,
                         List.of(new Polygon.Point(3,0))));
                 until(() -> { a.poll(); b.poll(); return a.city.roads().stream()
