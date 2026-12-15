@@ -169,31 +169,75 @@ public final class WorldSkyVisibility {
                 for(var cell:leaves)add(paths,new Segment(x+dx+cell.x()*scale,y+dy+cell.y()*scale,z+dz+cell.z()*scale,x+dx+(cell.x()+cell.side())*scale,y+dy+(cell.y()+cell.side())*scale,z+dz+(cell.z()+cell.side())*scale,0));
         }else add(paths,new Segment(x,y,z,x+size,y+size,z+size,type==Blocks.GLASS||type==Blocks.WATER?.7f:0));
     }
-    private static List<Segment> compact(List<Segment> source){
-        cancelled();
-        // Octrees split a 1/32 planar roof into many cubes. Merge only touching
-        // rectangles with identical height/transmission; retain every real gap.
-        // A full-column opaque ceiling blocks every lower sky ray, even across
-        // caves. Keep layers and fractional footprints above it exactly.
-        Segment ceiling=null;
-        for(var a:source){cancelled();if(a.transmission==0&&a.x1-a.x0==1&&a.z1-a.z0==1&&(ceiling==null||a.y1>ceiling.y1))ceiling=a;}
-        List<Segment> result=source;
-        if(ceiling!=null){result=new ArrayList<>();for(var a:source){cancelled();if(a==ceiling||a.y1>ceiling.y1)result.add(a);}}
-        for(boolean axisX:new boolean[]{true,false}){
-            Comparator<Segment> order=Comparator.comparingDouble(Segment::y0).thenComparingDouble(Segment::y1).thenComparingDouble(Segment::transmission)
-                .thenComparingDouble(a->axisX?a.z0:a.x0).thenComparingDouble(a->axisX?a.z1:a.x1).thenComparingDouble(a->axisX?a.x0:a.z0);
-            result.sort((a,b)->{cancelled();return order.compare(a,b);});
-            var merged=new ArrayList<Segment>();
-            for(var a:result){cancelled();
-                if(!merged.isEmpty()){
-                    var b=merged.get(merged.size()-1);
-                    if(a.y0==b.y0&&a.y1==b.y1&&a.transmission==b.transmission&&(axisX?a.z0==b.z0&&a.z1==b.z1&&a.x0==b.x1:a.x0==b.x0&&a.x1==b.x1&&a.z0==b.z1)){
-                        merged.set(merged.size()-1,new Segment(b.x0,b.y0,b.z0,axisX?a.x1:b.x1,b.y1,axisX?b.z1:a.z1,b.transmission));continue;
-                    }
-                }merged.add(a);
-            }result=merged;
-        }return result;
+    private static final Comparator<Segment> MERGE_X = mergeOrder(true);
+    private static final Comparator<Segment> MERGE_Z = mergeOrder(false);
+
+    private static Comparator<Segment> mergeOrder(boolean alongX) {
+        Comparator<Segment> order = Comparator.comparingDouble(Segment::y0)
+                .thenComparingDouble(Segment::y1)
+                .thenComparingDouble(Segment::transmission)
+                .thenComparingDouble(s -> alongX ? s.z0 : s.x0)
+                .thenComparingDouble(s -> alongX ? s.z1 : s.x1)
+                .thenComparingDouble(s -> alongX ? s.x0 : s.z0);
+        return (a, b) -> {
+            cancelled();
+            return order.compare(a, b);
+        };
     }
+
+    private static List<Segment> compact(List<Segment> source) {
+        cancelled();
+        if (source.size() < 2) return source;
+        var visible = discardBuriedSegments(source);
+        // Octree leaves can split one thin planar roof into many small rectangles.
+        var strips = mergeTouching(visible, true);
+        return mergeTouching(strips, false);
+    }
+
+    private static List<Segment> discardBuriedSegments(List<Segment> source) {
+        Segment ceiling = null;
+        for (var segment : source) {
+            cancelled();
+            boolean opaqueColumn = segment.transmission == 0
+                    && segment.x1 - segment.x0 == 1
+                    && segment.z1 - segment.z0 == 1;
+            if (opaqueColumn && (ceiling == null || segment.y1 > ceiling.y1)) ceiling = segment;
+        }
+        if (ceiling == null) return source;
+
+        // A full opaque ceiling hides everything below it, even across a cave.
+        var visible = new ArrayList<Segment>();
+        for (var segment : source) {
+            cancelled();
+            if (segment == ceiling || segment.y1 > ceiling.y1) visible.add(segment);
+        }
+        return visible;
+    }
+
+    private static List<Segment> mergeTouching(List<Segment> segments, boolean alongX) {
+        if (segments.size() < 2) return segments;
+        segments.sort(alongX ? MERGE_X : MERGE_Z);
+        var merged = new ArrayList<Segment>();
+        for (var next : segments) {
+            cancelled();
+            int last = merged.size() - 1;
+            Segment joined = last < 0 ? null : join(merged.get(last), next, alongX);
+            if (joined == null) merged.add(next);
+            else merged.set(last, joined);
+        }
+        return merged;
+    }
+
+    private static Segment join(Segment a, Segment b, boolean alongX) {
+        if (a.y0 != b.y0 || a.y1 != b.y1 || a.transmission != b.transmission) return null;
+        if (alongX) {
+            if (a.z0 != b.z0 || a.z1 != b.z1 || a.x1 != b.x0) return null;
+            return new Segment(a.x0, a.y0, a.z0, b.x1, a.y1, a.z1, a.transmission);
+        }
+        if (a.x0 != b.x0 || a.x1 != b.x1 || a.z1 != b.z0) return null;
+        return new Segment(a.x0, a.y0, a.z0, a.x1, a.y1, b.z1, a.transmission);
+    }
+
     private static void add(Map<Column,List<Segment>> paths,Segment a){
         cancelled();
         for(int x=(int)Math.floor(a.x0);x<(int)Math.ceil(a.x1);x++)for(int z=(int)Math.floor(a.z0);z<(int)Math.ceil(a.z1);z++){cancelled();
