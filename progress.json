@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T06:38:44+00:00",
+  "updatedAt": "2026-12-15T06:38:47+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6709,6 +6709,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #297 merged at ee4d23c. 535 tests passed including sealed outlets and zero buoyancy at first contact.",
       "updatedAt": "2026-12-15T06:38:44+00:00"
+    },
+    {
+      "id": "phy-016",
+      "title": "PHY-016 \u00b7 Model heat transfer and material state changes",
+      "description": "Planning and testing in isolated feature worktree after PR #297 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 201",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/201"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #297 merged.",
+      "updatedAt": "2026-12-15T06:38:47+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
