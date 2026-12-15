@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:53:30+00:00",
+  "updatedAt": "2026-12-15T01:53:33+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5878,6 +5878,21 @@
       "status": "in_progress",
       "note": "Preparing the density backlog and verification plan, beginning with a reproducible geometry and storage benchmark.",
       "updatedAt": "2026-12-15T01:41:47+00:00"
+    },
+    {
+      "id": "phy-003",
+      "title": "PHY-003 \u00b7 Load a validated physical material registry",
+      "description": "Planning and testing in isolated feature worktree after PR #245 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 188",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/188"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #245 merged.",
+      "updatedAt": "2026-12-15T01:53:33+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
