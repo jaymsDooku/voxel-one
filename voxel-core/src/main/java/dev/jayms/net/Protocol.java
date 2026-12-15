@@ -14,6 +14,7 @@ public final class Protocol {
     public static final int HISTORY_QUERY=21, HISTORY_REPLY=22;
     public static final int BRIDGE_SUBSCRIBE = 23, BRIDGE_LOAD = 24, BRIDGE_RESULT = 25,
             BRIDGE_READY = 26, BRIDGE_SNAPSHOT = 27, BRIDGE_DELTA = 28, BRIDGE_REMOVE = 29;
+    public static final int CHUNK_PAGE = 30, CHUNK_ACK = 31, CHUNK_REQUEST = 32;
     public static final int LOGIN = 1, REGISTER = 2;
 
     public record Pose(

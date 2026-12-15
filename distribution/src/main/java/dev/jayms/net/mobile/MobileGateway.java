@@ -162,7 +162,7 @@ public final class MobileGateway implements AutoCloseable {
                 client.move(pose);lastSentPose=pose;lastPoseSend=now;
             }
         }}
-        void poll(){client.poll().forEach(world::apply);if(client.respawn!=null){synchronized(poseLock){pose=client.respawn;}client.respawn=null;respawned=true;}}
+        void poll(){client.poll(world::clearChunk,world::apply);if(client.respawn!=null){synchronized(poseLock){pose=client.respawn;}client.respawn=null;respawned=true;}}
         void move(Map<String,Object> request){
             if(!request.containsKey("x"))return;
             if(request.containsKey("sequence")){

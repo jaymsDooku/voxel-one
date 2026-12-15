@@ -293,6 +293,31 @@ public class World implements AutoCloseable, BlockRaycaster.View {
         dirtyEditedBorders(p, e);
     }
 
+    /** Forget the previous override set, including detached terrain replay and resident meshes. */
+    public void clearChunk(ChunkPos p) {
+        try {
+            unloadChunk(p);
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot discard chunk geometry", e);
+        }
+        var previous = editedCells.remove(p);
+        if (previous != null) voxels.clearCells(previous.keySet());
+        edits.remove(p);
+        var column = column(p);
+        var members = skyEditChunks.get(column);
+        if (members != null && members.remove(p)) {
+            if (members.isEmpty()) {
+                skyEditChunks.remove(column);
+                if (!columnMembers.containsKey(column)) skyPositions.remove(column);
+            }
+            if (editedCeilings.contains(column) && members.stream().flatMap(q -> edits.get(q).values().stream()).noneMatch(e -> e.y()>terrain.maxY()))
+                editedCeilings.remove(column);
+        }
+        skyEditVersions.put(column,++editsVersion);
+        changedSky(column);
+        dirtyNeighbors(p);
+    }
+
     /** Remove resident geometry while retaining authoritative edits for reload. */
     public void unloadChunk(ChunkPos position)throws Exception {
         if(terrainScheduler!=null)terrainScheduler.cancel(position);

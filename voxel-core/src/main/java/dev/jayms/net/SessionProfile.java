@@ -7,7 +7,8 @@ public enum SessionProfile {
     STANDARD(Protocol.VERSION, 32),
     STAGING(31, 64),
     DETAIL(33, 128),
-    BRICKS(0x425201, 32);
+    BRICKS(0x425201, 32),
+    CHUNKS(0x425202, 32);
 
     // Stable refusals also understood by the gateway. Never forward arbitrary auth text.
     public static final String FULL = "Server full or stopping.";
@@ -46,7 +47,7 @@ public enum SessionProfile {
     }
 
     public static int readCapacity(DataInput in, int version) throws IOException {
-        if (version <= Protocol.VERSION || version == BRICKS.version) return STANDARD.capacity;
+        if (version <= Protocol.VERSION || version == BRICKS.version || version == CHUNKS.version) return STANDARD.capacity;
         var profile = version == DETAIL.version ? DETAIL : STAGING;
         if (version != profile.version || in.readInt() != (profile == DETAIL ? 3 : EXTENDED_ROSTER)
                 || in.readInt() != profile.capacity)

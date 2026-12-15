@@ -1180,7 +1180,7 @@ public class Main {
             // World changes are applied before physics, including collision recovery for late
             // edits.
             if (network != null) {
-                for (var e : network.poll()) world.apply(e);
+                network.poll(world::clearChunk,world::apply);
                 predicted.entrySet().removeIf(e -> !network.pending(e.getValue()));
                 if (!network.connected()) {
                     for (var e : predicted.values()) world.apply(e);
@@ -1983,6 +1983,10 @@ public class Main {
                 if (place) player.swing(true);
             }
         } else if (network.edit(edit, player.pose(network.id), inventoryHud.selected)) {
+            if (network.chunkStream()) {
+                if (place) player.swing(true);
+                return;
+            }
             var old = edit.withType(world.region(edit));
             if (Blocks.material(old.type()) == Blocks.LED)
                 old = old.withColor(WorldVoxels.lightColor(world.regionValue(edit)));

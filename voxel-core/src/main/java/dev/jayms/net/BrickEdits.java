@@ -136,6 +136,11 @@ public final class BrickEdits {
     /** No caller sees a partial frame, even if its last page or CRC is truncated. */
     public static Frame read(DataInputStream in, int expectedGenerator, ModelLibrary models, boolean snapshot)
             throws IOException {
+        return read(in, expectedGenerator, models, snapshot, MAX_EDITS);
+    }
+
+    static Frame read(DataInputStream in, int expectedGenerator, ModelLibrary models, boolean snapshot,
+            int limit) throws IOException {
         byte[] header = new byte[28];
         in.readFully(header);
         var data = new DataInputStream(new ByteArrayInputStream(header));
@@ -144,6 +149,7 @@ public final class BrickEdits {
         long base = data.readLong(), revision = data.readLong();
         int count = data.readInt();
         check(expectedGenerator, base, revision, count, snapshot);
+        if (count > limit) throw new IOException("Brick page over budget");
         var crc = new CRC32();
         crc.update(header);
         var edits = new ArrayList<Edit>();

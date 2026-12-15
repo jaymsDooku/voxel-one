@@ -26,6 +26,7 @@ public final class MultiplayerServer implements AutoCloseable {
 
     // Package-private stream boundary for deterministic backpressure and filesystem tests.
     interface Streams {
+        default boolean deliverChunkDelta(BrickEdits.Frame delta) { return true; }
         default void flushed(int id, Frame frame) {}
         default void visibility(int near, int far) {}
         default long bridgeNanos() { return System.nanoTime(); }
@@ -45,6 +46,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private final Map<Integer, Peer> peers = new HashMap<>();
     private final Set<String> sessions = new HashSet<>();
     // City paving emits many edits. Index by cell so replacement never scans the whole world.
+    private final ChunkStream chunks;
     private WorldVoxels.History edits = new WorldVoxels.History();
     private boolean brickSave;
     private final Set<Peer> joining = new HashSet<>();
@@ -229,6 +231,8 @@ public final class MultiplayerServer implements AutoCloseable {
                 if (packed && in.read() != -1) throw new IOException("Trailing server save data");
             }
         }
+        chunks = profile == SessionProfile.CHUNKS
+                ? new ChunkStream(terrain.version,models,edits.values()) : null;
         voxels = new WorldVoxels(terrain);
         edits.values().forEach(voxels::apply);
         citySave = save == null ? null : save.resolveSibling(save.getFileName() + ".city");
@@ -442,6 +446,7 @@ public final class MultiplayerServer implements AutoCloseable {
             username = AccountStore.normalize(username);
             Map<String, Protocol.Edit> snapshot;
             BrickEdits.Frame baseline = null;
+            List<ChunkStream.Spawn> spawn = null;
             List<Participant> initialPlayers;
             Subscriptions.View initialView;
             Map<Integer, ItemDrop> initialDrops;
@@ -474,7 +479,10 @@ public final class MultiplayerServer implements AutoCloseable {
                 metrics.outboxes.add(peer.box);
                 inventories.computeIfAbsent(username, k -> new Inventory());
                 health.putIfAbsent(username, 20);
-                if (profile == SessionProfile.BRICKS) {
+                if (chunks != null) {
+                    spawn = peer.view.spawn(peer.pose);
+                    snapshot = Map.of();
+                } else if (profile == SessionProfile.BRICKS) {
                     baseline = BrickEdits.Frame.snapshot(terrain.version, edits);
                     joining.add(peer);
                     snapshot = Map.of();
@@ -506,7 +514,8 @@ public final class MultiplayerServer implements AutoCloseable {
             initialModels.write(out);
             initialInventory.write(out);
             out.writeByte(initialHealth);
-            if (baseline != null) BrickEdits.write(out, baseline, initialModels);
+            if (spawn != null) ChunkStream.Spawn.write(out,spawn,initialModels);
+            else if (baseline != null) BrickEdits.write(out, baseline, initialModels);
             else {
                 out.writeInt(snapshot.size());
                 for (var e : snapshot.values()) e.write(out);
@@ -535,7 +544,8 @@ public final class MultiplayerServer implements AutoCloseable {
                 peer.enqueue(new Event(Protocol.READY, null, null, null, 0, false));
                 for (var model : models.entries())
                     if (initialModels.get(model.id()) == null) peer.enqueue(modelEvent(model));
-                if (joining.remove(peer)) {
+                if (chunks != null) peer.view.ready(peer.pose);
+                else if (joining.remove(peer)) {
                     // The current map alone cannot capture a removed child of an unchanged parent.
                     for (Frame frame : peer.catchup) peer.enqueue(frame);
                     peer.catchup.clear();
@@ -578,19 +588,28 @@ public final class MultiplayerServer implements AutoCloseable {
                 peer.startWriter();
             }
             long second = System.nanoTime();
-            int messages = 0;
+            int messages = 0, receipts = 0;
             while (running) {
                 int type = in.readUnsignedByte();
                 input.family = Family.of(type);
                 if (System.nanoTime() - second > 1000000000L) {
                     second = System.nanoTime();
-                    messages = 0;
+                    messages = receipts = 0;
                 }
-                if (++messages > 120) {
+                boolean receipt = chunks != null && (type == Protocol.CHUNK_ACK || type == Protocol.CHUNK_REQUEST);
+                if (receipt ? ++receipts > 2048 : ++messages > 120) {
                     input.fail();
                     metrics.reject(Rejection.MESSAGE_RATE);
                     recordTransportFailure(TransportFailure.MESSAGE_RATE);
                     throw new IOException("Message rate exceeded");
+                }
+                if (receipt) {
+                    long id = in.readLong();
+                    synchronized (this) {
+                        peer.view.ack(id, type == Protocol.CHUNK_REQUEST);
+                    }
+                    input.complete(input.family);
+                    continue;
                 }
                 Protocol.Pose pose = type == Protocol.MOVE ? Protocol.Pose.read(in) : null;
                 Protocol.BlockRequest request =
@@ -740,7 +759,8 @@ public final class MultiplayerServer implements AutoCloseable {
                                 bridges.edited(e);
                                 voxels.apply(e);
                                 WorldVoxels.remember(edits, e);
-                                if (profile == SessionProfile.BRICKS)
+                                if (chunks != null) publishChunks(List.of(e));
+                                else if (profile == SessionProfile.BRICKS)
                                     brickDelta(edits.revision() - 1, List.of(e));
                                 else broadcast(new Event(Protocol.BLOCK, null, e, null, 0, true));
                                 publishPose(peer, false, true);
@@ -1081,6 +1101,7 @@ public final class MultiplayerServer implements AutoCloseable {
 
     private void move(Peer peer, Protocol.Pose pose) {
         peer.pose = pose;
+        if (chunks != null) peer.view.move(pose);
         spatial.track(pose);
     }
 
@@ -1374,6 +1395,7 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private final class Peer {
+        final ChunkStream.View view = chunks == null ? null : chunks.new View(this::enqueue,streams::deliverChunkDelta);
         final Socket transport;
         final String name;
         volatile Protocol.Pose pose;
@@ -1516,8 +1538,12 @@ public final class MultiplayerServer implements AutoCloseable {
         publishEdits(batch);
     }
 
+    private void publishChunks(List<Protocol.Edit> batch) {
+        chunks.publish(batch, peers.values().stream().map(peer -> peer.view).toList());
+    }
+
     private void publishEdits(List<Protocol.Edit> batch) {
-        if (profile == SessionProfile.BRICKS) {
+        if (profile == SessionProfile.BRICKS || chunks != null) {
             try {
                 for (var e : batch) BrickEdits.validate(e, terrain.version, models);
             } catch (IOException e) {
@@ -1530,6 +1556,10 @@ public final class MultiplayerServer implements AutoCloseable {
             if (bridges != null) bridges.edited(edit);
             voxels.apply(edit);
             WorldVoxels.remember(edits, edit);
+        }
+        if (chunks != null) {
+            publishChunks(batch);
+            return;
         }
         for (int start = 0; start < batch.size(); start += 8192) {
             try {
@@ -1673,7 +1703,7 @@ public final class MultiplayerServer implements AutoCloseable {
         Integer explicitPort = null;
         var terrainOptions = new TerrainOptions();
         long seed = Terrain.DEFAULT_SEED;
-        boolean cityGame = false, cycle = true, bricks = false;
+        boolean cityGame = false, cycle = true, bricks = false, streamChunks = false;
         double daySeconds = 1200, startHour = 8;
         String atmospherePreset="earth";double atmosphereHaze=1,atmosphereThickness=1;
         Path save = Path.of("world.dat"),
@@ -1697,6 +1727,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--atmosphere" -> atmospherePreset=args[++i];
                 case "--atmosphere-haze" -> atmosphereHaze=Double.parseDouble(args[++i]);
                 case "--atmosphere-thickness" -> atmosphereThickness=Double.parseDouble(args[++i]);
+                case "--chunk-stream" -> streamChunks = true;
                 case "--brick-edits" -> bricks = true;
                 case "--subscriptions" ->
                     mode = Subscriptions.Mode.valueOf(args[++i].toUpperCase(Locale.ROOT));
@@ -1714,10 +1745,15 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--create-account" -> create = args[++i];
                 default ->
                         throw new IllegalArgumentException(
-                                "Usage: --session-limit 32|64|128 [--subscriptions off|shadow|filter] [--brick-edits] --bind ADDRESS --port PORT --world FILE --accounts FILE"
+                                "Usage: --session-limit 32|64|128 [--subscriptions off|shadow|filter] [--brick-edits|--chunk-stream] --bind ADDRESS --port PORT --world FILE --accounts FILE"
                                         + " --tls-dir DIRECTORY --seed NUMBER --terrain-version 1|2|3|4|5|6 --alpine-year 0..16 --alpine-season winter|spring|summer|autumn --create-account NAME"
                                         + " --production-config FILE --pedestrian-spacing BLOCKS --mounted-spacing BLOCKS");
             }
+        if (streamChunks) {
+            if (bricks || profile != SessionProfile.STANDARD || mode != Subscriptions.Mode.OFF)
+                throw new IllegalArgumentException("--chunk-stream requires 32 sessions, subscriptions off and no --brick-edits");
+            profile = SessionProfile.CHUNKS;
+        }
         if (bricks) {
             if (profile != SessionProfile.STANDARD)
                 throw new IllegalArgumentException("--brick-edits supports 32 sessions");

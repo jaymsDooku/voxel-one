@@ -13,11 +13,14 @@ public final class ServerMetrics {
         AUTH, SNAPSHOT, MOVE, BLOCK, LEAVE, READY, JOIN, EDIT_RESULT, INVENTORY, DROP,
         SWAP, RESPAWN, MODEL_CREATE, MODEL_DEFINE, MODEL_RESULT, CRAFT, CRAFT_RESULT,
         CITY_STATE, CITY_COMMAND, CITY_WORLD, CITY_RESULT, DROP_ITEM, HISTORY_QUERY,
-        HISTORY_REPLY, BRIDGE_COMMAND, BRIDGE_RESULT, BRIDGE_BODY, UNKNOWN;
+        HISTORY_REPLY, BRIDGE_COMMAND, BRIDGE_RESULT, BRIDGE_BODY, CHUNK_PAGE, CHUNK_ACK, CHUNK_REQUEST, UNKNOWN;
 
         static Family of(int tag) {
             return switch (tag) {
                 case Protocol.MOVE -> MOVE;
+                case Protocol.CHUNK_PAGE -> CHUNK_PAGE;
+                case Protocol.CHUNK_ACK -> CHUNK_ACK;
+                case Protocol.CHUNK_REQUEST -> CHUNK_REQUEST;
                 case Protocol.BLOCK -> BLOCK;
                 case Protocol.LEAVE -> LEAVE;
                 case Protocol.READY -> READY;

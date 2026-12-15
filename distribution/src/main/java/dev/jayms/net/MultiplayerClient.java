@@ -22,6 +22,9 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     private final BridgePresentation presentation = new BridgePresentation();
     private BridgeWire.Result bridgeResult;
     private BrickEdits.Cursor bricks;
+    private ChunkStream.Receiver chunks;
+    private java.util.function.Consumer<dev.jayms.ChunkPos> reset;
+    private java.util.function.Consumer<Protocol.Edit> apply;
     public final String username;
     public final Protocol.Pose spawn;
     public final long seed;
@@ -92,7 +95,10 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             models = ModelLibrary.read(in);
             inventory = Inventory.read(in,serverProtocol>=29);
             health = in.readUnsignedByte();
-            if (serverProtocol == SessionProfile.BRICKS.version) {
+            if (serverProtocol == SessionProfile.CHUNKS.version) {
+                chunks = new ChunkStream.Receiver(generatorVersion);
+                chunks.spawn(in,models,initialEdits);
+            } else if (serverProtocol == SessionProfile.BRICKS.version) {
                 var baseline = BrickEdits.read(in, generatorVersion, models, true);
                 bricks = new BrickEdits.Cursor(baseline);
                 initialEdits.addAll(baseline.edits());
@@ -179,7 +185,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 // Reconnect because old servers close on mismatch.
                 if (requested == Protocol.VERSION && version >= Protocol.CITY_BASE_VERSION
                         && (version <= Protocol.SPECIAL_BUILDINGS_VERSION || version == 22 || version == 29
-                                || version == SessionProfile.DETAIL.version || version == SessionProfile.STAGING.version || version == SessionProfile.BRICKS.version)) {
+                                || version == SessionProfile.DETAIL.version || version == SessionProfile.STAGING.version || version == SessionProfile.BRICKS.version
+                                || version == SessionProfile.CHUNKS.version)) {
                     if (in.readBoolean()) throw new IOException("Unexpected protocol acceptance");
                     Protocol.readText(in, 256);
                     socket.close();
@@ -385,6 +392,19 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     var state = CityFrame.read(in, serverProtocol < 16 ? 6 : serverProtocol < 19 ? 8 : serverProtocol < 20 ? 9 : serverProtocol < 21 ? 10 : serverProtocol < 22 ? 11 : serverProtocol < 24 ? 12 : serverProtocol < 25 ? 13 : serverProtocol < 26 ? 14 : serverProtocol < 27 ? 15 : serverProtocol < 28 ? 16 : 17);
                     long time = System.nanoTime();
                     event = () -> acceptCity(state, time);
+                } else if (type == Protocol.CHUNK_PAGE && chunks != null) {
+                    var update = chunks.receive(in,wireModels);
+                    event = () -> {
+                        if (update.reset() != null) reset.accept(update.reset());
+                        update.edits().forEach(apply);
+                        if (!send(() -> {
+                            out.writeByte(update.request() ? Protocol.CHUNK_REQUEST : Protocol.CHUNK_ACK);
+                            out.writeLong(update.id());
+                            out.flush();
+                        })) close();
+                    };
+                } else if (type == Protocol.CITY_WORLD && chunks != null) {
+                    throw new IOException("Unversioned chunk change");
                 } else if (type == Protocol.CITY_WORLD && bricks != null) {
                     var delta = BrickEdits.read(in, generatorVersion, wireModels, false);
                     if (!bricks.advance(delta)) continue;
@@ -429,7 +449,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                         throw new IOException("Invalid live player roster");
                     event = () -> join(p, name);
                 } else if (type == Protocol.BLOCK) {
-                    if (bricks != null) throw new IOException("Unversioned brick change");
+                    if (bricks != null || chunks != null) throw new IOException("Unversioned brick change");
                     var e = Protocol.Edit.read(in);
                     event = () -> pendingEdits.add(e);
                 } else if (type == Protocol.EDIT_RESULT) {
@@ -440,7 +460,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     event =
                             () -> {
                                 pending.remove(request);
-                                pendingEdits.addAll(state.edits());
+                                if (chunks == null) pendingEdits.addAll(state.edits());
                                 if (!accepted)
                                     notice =
                                             "Placement rejected: occupied block, player overlap, or"
@@ -533,7 +553,31 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         }
     }
 
+    public boolean chunkStream() { return chunks != null; }
+
+    /** World consumers must handle replacement boundaries in wire order. */
+    public void poll(java.util.function.Consumer<dev.jayms.ChunkPos> clear,
+            java.util.function.Consumer<Protocol.Edit> edit) {
+        reset = clear;
+        apply = edit;
+        try {
+            drain();
+            pendingEdits.forEach(edit);
+            pendingEdits.clear();
+        } finally {
+            reset = null;
+            apply = null;
+        }
+    }
+
+    /** Flat event observer for clients without a persistent world. */
     public List<Protocol.Edit> poll() {
+        var result = new ArrayList<Protocol.Edit>();
+        poll(ignored -> {}, result::add);
+        return result;
+    }
+
+    private void drain() {
         Runnable event;
         while ((event = events.poll()) != null) event.run();
         if (!connected) {
@@ -541,9 +585,6 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             java.util.function.Consumer<String> completion;
             while ((completion = cityResults.poll()) != null) completion.accept("Disconnected: road placement not confirmed");
         }
-        var result = new ArrayList<>(pendingEdits);
-        pendingEdits.clear();
-        return result;
     }
 
     public boolean connected() {
