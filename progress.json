@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T07:20:06+00:00",
+  "updatedAt": "2026-12-15T07:20:09+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6784,6 +6784,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #299 merged at 0f5b069. 545 tests passed. Verified drainage, support loss and cooling of adjacent timber.",
       "updatedAt": "2026-12-15T07:20:06+00:00"
+    },
+    {
+      "id": "phy-018",
+      "title": "PHY-018 \u00b7 Apply regional weather to cloth and terrain",
+      "description": "Planning and testing in isolated feature worktree after PR #299 merged.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 203",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/203"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning and testing in isolated feature worktree after PR #299 merged.",
+      "updatedAt": "2026-12-15T07:20:09+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
