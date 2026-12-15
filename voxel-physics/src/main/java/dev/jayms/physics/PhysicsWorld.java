@@ -49,9 +49,9 @@ public final class PhysicsWorld {
                 if (hit == null) continue;
                 Vector3f normal = hit.normal();
                 float depth = hit.depth();
+                ContactImpulse.resolve(a, b, normal);
                 float correction=Math.max(0,depth-.0001f)/sum*.8f;
                 a.position.fma(correction*weight(a),normal);b.position.fma(-correction*weight(b),normal);
-                resolveVelocity(a,b,normal);
             }
             for(var joint:joints)if(!(joint instanceof Constraints.Spring))joint.solve(h);
         }
@@ -70,11 +70,15 @@ public final class PhysicsWorld {
     private boolean moving(RigidBody b) {
         return !b.sleeping && (weight(b)>0 || b.kinematic);
     }
+    private final Map<RigidBody, Vector3f> drift = new IdentityHashMap<>();
     private Vector3f motionVelocity(RigidBody b) {
-        return moving(b)?new Vector3f(b.velocity):new Vector3f();
+        var velocity = moving(b) ? new Vector3f(b.velocity) : new Vector3f();
+        if (drift.containsKey(b)) velocity.add(drift.get(b));
+        return velocity;
     }
     /** Advance every body on the same clock so impulses affect only time after contact. */
     private void sweepMotion(float h) {
+        drift.clear();
         float remaining=h;
         Map<RigidBody,Integer> ids=new IdentityHashMap<>();
         for(int i=0;i<bodies.size();i++)ids.put(bodies.get(i),i);
@@ -95,15 +99,23 @@ public final class PhysicsWorld {
             }
             float elapsed=remaining*fraction;
             recordSweptTriggers(elapsed);
-            for(RigidBody b:bodies)if(moving(b))b.position.fma(elapsed,b.velocity);
+            for(RigidBody b:bodies)if(moving(b))b.position.fma(elapsed,motionVelocity(b));
             remaining-=elapsed;
             if(first==null)break;
+            ContactImpulse.resolve(first, second, normal);
             // Normal-only clearance absorbs floating-point TOI roundoff without
             // shortening tangential travel or consuming rebound time.
             float sum=weight(first)+weight(second);
             first.position.fma(.000001f*weight(first)/sum,normal);
             second.position.fma(-.000001f*weight(second)/sum,normal);
-            resolveVelocity(first,second,normal);
+            // Spin can separate the contact points while centres still close.
+            // The sweep holds orientation fixed, so remove only that remaining
+            // normal travel without modifying the physical impulses.
+            float closing = motionVelocity(first).sub(motionVelocity(second)).dot(normal);
+            if (closing < 0) {
+                drift.computeIfAbsent(first, ignored -> new Vector3f()).fma(-closing * weight(first) / sum, normal);
+                drift.computeIfAbsent(second, ignored -> new Vector3f()).fma(closing * weight(second) / sum, normal);
+            }
         }
     }
     private void recordOverlaps(Set<Overlap> current) {
@@ -132,17 +144,6 @@ public final class PhysicsWorld {
         recordOverlaps(end);
     }
 
-    private void resolveVelocity(RigidBody a,RigidBody b,Vector3f normal) {
-        float wa=weight(a),wb=weight(b),sum=wa+wb;if(sum==0)return;
-        Vector3f relative=new Vector3f(a.velocity).sub(b.velocity);float vn=relative.dot(normal);if(vn>=0)return;
-        float restitution=Math.abs(vn)<.5f?0:Math.max(a.restitution,b.restitution);
-        float impulse=-(1+restitution)*vn/sum;
-        if(wa*impulse>1e-7f&&a.sleeping)a.wake();
-        if(wb*impulse>1e-7f&&b.sleeping)b.wake();
-        a.velocity.fma(wa*impulse,normal);b.velocity.fma(-wb*impulse,normal);
-        Vector3f tangent=relative.sub(new Vector3f(normal).mul(vn));float speed=tangent.length();
-        if(speed>1e-6f){tangent.div(speed);float friction=Math.min(speed/sum,impulse*(float)Math.sqrt(a.friction*b.friction));a.velocity.fma(-wa*friction,tangent);b.velocity.fma(wb*friction,tangent);}
-    }
     public record RayHit(RigidBody body,float distance,Vector3f normal) {}
     public RayHit raycast(Vector3f origin,Vector3f direction,float distance,int mask) {
         if(!origin.isFinite()||!direction.isFinite()||direction.lengthSquared()<1e-12f||!Float.isFinite(distance)||distance<0)throw new IllegalArgumentException("Invalid ray");

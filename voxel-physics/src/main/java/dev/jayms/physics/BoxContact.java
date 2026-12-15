@@ -11,7 +11,7 @@ final class BoxContact {
     /** Normal points from B toward A. Depth is zero at first impact. */
     record Hit(float time, Vector3f normal, float depth) {}
 
-    private static boolean aligned(RigidBody a, RigidBody b) {
+    static boolean aligned(RigidBody a, RigidBody b) {
         return a.rotation.x == 0 && a.rotation.y == 0 && a.rotation.z == 0
                 && b.rotation.x == 0 && b.rotation.y == 0 && b.rotation.z == 0;
     }
