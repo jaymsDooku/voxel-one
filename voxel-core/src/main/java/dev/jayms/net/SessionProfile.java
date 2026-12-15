@@ -9,7 +9,15 @@ public enum SessionProfile {
     DETAIL(33, 128),
     BRICKS(0x425201, 32),
     CHUNKS(0x425202, 32),
-    CITY(0x425203, 32);
+    CITY(0x425203, 32),
+    MIXED128(0x425204, 128),
+    MIXED256(0x425205, 256);
+
+    public boolean mixed() { return this == MIXED128 || this == MIXED256; }
+    public boolean detail() { return this == DETAIL || mixed(); }
+    public boolean cityStream() { return this == CITY || mixed(); }
+    public static boolean mixed(int v) { return v == MIXED128.version || v == MIXED256.version; }
+    private int capabilities() { return mixed() ? 15 : this == DETAIL ? 3 : EXTENDED_ROSTER; }
 
     // Stable refusals also understood by the gateway. Never forward arbitrary auth text.
     public static final String FULL = "Server full or stopping.";
@@ -36,21 +44,23 @@ public enum SessionProfile {
         return switch (capacity) {
             case "32" -> STANDARD;
             case "64" -> STAGING;
-            default -> throw new IllegalArgumentException("--session-limit must be 32 or 64");
+            case "mixed128" -> MIXED128;
+            case "mixed256" -> MIXED256;
+            default -> throw new IllegalArgumentException("--session-limit must be 32, 64, mixed128 or mixed256");
         };
     }
 
     public void writeCapabilities(DataOutput out) throws IOException {
-        if (this == STAGING || this == DETAIL) {
-            out.writeInt(this == DETAIL ? 3 : EXTENDED_ROSTER);
+        if (this == STAGING || detail()) {
+            out.writeInt(capabilities());
             out.writeInt(capacity);
         }
     }
 
     public static int readCapacity(DataInput in, int version) throws IOException {
         if (version <= Protocol.VERSION || version == BRICKS.version || version == CHUNKS.version || version == CITY.version) return STANDARD.capacity;
-        var profile = version == DETAIL.version ? DETAIL : STAGING;
-        if (version != profile.version || in.readInt() != (profile == DETAIL ? 3 : EXTENDED_ROSTER)
+        var profile = version == MIXED128.version ? MIXED128 : version == MIXED256.version ? MIXED256 : version == DETAIL.version ? DETAIL : STAGING;
+        if (version != profile.version || in.readInt() != profile.capabilities()
                 || in.readInt() != profile.capacity)
             throw new IOException("Invalid roster capabilities");
         return profile.capacity;

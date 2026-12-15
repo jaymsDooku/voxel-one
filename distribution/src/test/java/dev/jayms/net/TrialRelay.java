@@ -56,12 +56,15 @@ final class TrialRelay implements AutoCloseable {
         return end;
     }
 
+    // The mixed trial's last listener multiplexes several gateway TLS clients.
+    volatile boolean rotateLast;
+    private int source;
     void connect(SelectionKey key) throws IOException {
         int index = (Integer)key.attachment();
         var client = register(((ServerSocketChannel)key.channel()).accept());
         var socket = SocketChannel.open();
         if (index==63 && prepareFault) socket.setOption(StandardSocketOptions.SO_RCVBUF,8192);
-        socket.bind(new InetSocketAddress("127.0.0." + (2 + index % groups), 0));
+        socket.bind(new InetSocketAddress("127.0.0." + (rotateLast && index==ports.length-1 ? 80 + source++%32 : 2 + index % groups), 0));
         socket.connect(new InetSocketAddress("127.0.0.1", target));
         var server = register(socket);
         server.blocked = index == 63;

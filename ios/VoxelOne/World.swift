@@ -21,6 +21,8 @@ struct CityState: Codable {
 struct OtherPlayer: Codable { var id: Int; var name: String; var x: Float; var y: Float; var z: Float }
 struct GroundDrop: Codable { var id: Int; var type: Int; var x: Float; var y: Float; var z: Float }
 struct Snapshot: Codable {
+    var terrainRevision:String? = nil
+    var planningRadius:Float? = nil
     var schema: Int; var game: String; var seed: String; var bounds: [Int]; var pose: [Float]
     var cells: [[Int]]; var inventory: [[Int]]; var health: Int; var notice: String
     var resetPose: Bool?; var city: CityState?; var players: [OtherPlayer]?; var drops: [GroundDrop]?

@@ -7,6 +7,8 @@ final class Gateway {
     private let session:URLSession
     private var token=""
     private var sequence:Int64=0
+    private var baseline:Snapshot?
+    private var generation=0
     init(address:String) throws {
         guard let url=URL(string:address),let host=url.host,url.user==nil,url.password==nil,url.query==nil,url.fragment==nil,
               url.scheme=="https" || (url.scheme=="http" && ["127.0.0.1","localhost","::1"].contains(host)) else {throw GameError.invalidAddress}
@@ -41,9 +43,17 @@ final class Gateway {
         return data
     }
     func login(game:String,username:String,password:String,register:Bool) async throws -> Snapshot {
+        generation+=1
+        let current=generation
+        baseline=nil
+        token=""
         struct Login:Decodable {var token:String;var state:Snapshot}
-        let response=try JSONDecoder().decode(Login.self,from:await post("login",["game":game,"username":username,"password":password,"register":register]))
-        try response.state.validate();token=response.token;return response.state
+        let response=try JSONDecoder().decode(Login.self,from:await post("login",["terrainCache":true,"game":game,"username":username,"password":password,"register":register]))
+        guard current==generation else {throw GameError.invalidWorld}
+        try response.state.validate()
+        baseline=response.state
+        token=response.token
+        return response.state
     }
     private func pose(_ world:VoxelWorld)->[String:Any] {
         sequence+=1
@@ -55,11 +65,41 @@ final class Gateway {
     func state(_ world:VoxelWorld,focus:SCNFocus?) async throws -> Snapshot {
         var request=pose(world)
         if let focus=focus {request["focusX"]=focus.x;request["focusZ"]=focus.z}
-        let result=try JSONDecoder().decode(Snapshot.self,from:await post("state",request));try result.validate();return result
+        return try await snapshot("state",request)
     }
     func action(_ request:[String:Any]) async throws -> Snapshot {
-        let result=try JSONDecoder().decode(Snapshot.self,from:await post("action",request));try result.validate();return result
+        try await snapshot("action",request)
     }
-    func logout() async { _ = try? await post("logout",[:]);token="";session.invalidateAndCancel() }
+    private func snapshot(_ route:String,_ body:[String:Any]) async throws -> Snapshot {
+        generation+=1
+        let current=generation
+        var request=body
+        request["terrainCache"]=true
+        request["terrainRevision"]=baseline?.terrainRevision
+        var data=try await post(route,request)
+        guard current==generation else {throw GameError.invalidWorld}
+        let previous=baseline
+        baseline=nil // A failed reconstruction forces the next read to request all cells.
+        struct Header:Decodable {var terrainOmitted:Bool?}
+        let omitted=try JSONDecoder().decode(Header.self,from:data).terrainOmitted==true
+        if omitted {
+            guard var object=try JSONSerialization.jsonObject(with:data) as? [String:Any],
+                  object["cells"]==nil else {throw GameError.invalidWorld}
+            object["cells"]=[[Int]]()
+            data=try JSONSerialization.data(withJSONObject:object)
+        }
+        var result=try JSONDecoder().decode(Snapshot.self,from:data)
+        if omitted {
+            guard let prior=previous,let revision=prior.terrainRevision,
+                  revision==result.terrainRevision,prior.bounds==result.bounds,
+                  prior.game==result.game,prior.seed==result.seed,result.resetPose != true
+            else {throw GameError.invalidWorld}
+            result.cells=prior.cells
+        }
+        try result.validate()
+        baseline=result
+        return result
+    }
+    func logout() async { generation+=1;baseline=nil; _ = try? await post("logout",[:]);token="";session.invalidateAndCancel() }
 }
 struct SCNFocus {var x:Float;var z:Float}

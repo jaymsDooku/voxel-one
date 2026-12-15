@@ -148,7 +148,7 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
         alert.addAction(UIAlertAction(title:"Cancel",style:.cancel))
         alert.addAction(UIAlertAction(title:"Add",style:.default){[weak self] _ in
             guard let self=self,!self.paused,let x=Float(alert.textFields?[0].text ?? ""),let z=Float(alert.textFields?[1].text ?? ""),x.isFinite,z.isFinite,abs(x)<999_970,abs(z)<999_970,self.points.count<32 else{self?.notify("Enter valid X and Z coordinates.");return}
-            self.points.append([Float(floor(x)),Float(floor(z))]);self.renderer.focus.x=x;self.renderer.focus.z=z;self.lastPoll=0
+            self.points.append([Float(floor(x)),Float(floor(z))]);self.renderer.focus.x=x;self.renderer.focus.z=z;self.limitPlanningFocus();self.lastPoll=0
             if let world=self.world {self.renderer.mark(self.points,world:world)};self.notify("\(self.points.count) plan points.")
         });present(alert,animated:true)
     }
@@ -169,9 +169,14 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
         } else if points.count<32 {points.append([Float(floor(point.x)),Float(floor(point.z))]);renderer.mark(points,world:world);notify("\(points.count) plan points.")}
     }
     @objc private func pan(_ gesture:UIPanGestureRecognizer){guard !inMenu,!paused,!renderer.planning else{return};let d=gesture.translation(in:renderer.view);world?.look(dx:Float(d.x),dy:Float(d.y));gesture.setTranslation(.zero,in:renderer.view)}
+    private func limitPlanningFocus(){
+        guard let world=world,let radius=world.snapshot.planningRadius,radius==48 else{return}
+        renderer.focus.x=min(world.position.x+radius,max(world.position.x-radius,renderer.focus.x))
+        renderer.focus.z=min(world.position.z+radius,max(world.position.z-radius,renderer.focus.z))
+    }
     @objc private func panPlanning(_ gesture:UIPanGestureRecognizer){guard !inMenu,!paused,renderer.planning else{return};let d=gesture.translation(in:renderer.view)
         renderer.focus.x-=Float(d.x+d.y)*renderer.distance/500;renderer.focus.z+=Float(d.x-d.y)*renderer.distance/500
-        renderer.focus.x=min(999_970,max(-999_970,renderer.focus.x));renderer.focus.z=min(999_970,max(-999_970,renderer.focus.z));gesture.setTranslation(.zero,in:renderer.view)
+        renderer.focus.x=min(999_970,max(-999_970,renderer.focus.x));renderer.focus.z=min(999_970,max(-999_970,renderer.focus.z));limitPlanningFocus();gesture.setTranslation(.zero,in:renderer.view)
     }
     @objc private func pinch(_ gesture:UIPinchGestureRecognizer){if renderer.planning {renderer.distance=min(80,max(12,renderer.distance/Float(gesture.scale)));gesture.scale=1}}
     @objc private func breakBlock(){edit(place:false)}

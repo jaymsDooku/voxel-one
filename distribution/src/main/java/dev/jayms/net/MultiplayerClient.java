@@ -77,9 +77,14 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     /** Bounded initial login/snapshot reads; steady-state transport retains its existing policy. */
     public MultiplayerClient(String host, int port, String username, char[] password,
             boolean register, String fingerprint, int loginReadTimeoutMillis) throws IOException {
+        this(host,port,username,password,register,fingerprint,loginReadTimeoutMillis,null);
+    }
+
+    public MultiplayerClient(String host, int port, String username, char[] password, boolean register,
+            String fingerprint, int loginReadTimeoutMillis, SessionProfile gatewayProfile) throws IOException {
         if(loginReadTimeoutMillis<1 || loginReadTimeoutMillis>45000)
             throw new IllegalArgumentException("Invalid login read deadline");
-        Connection connection = authenticate(host, port, username, password, register, fingerprint, loginReadTimeoutMillis);
+        Connection connection = authenticate(host, port, username, password, register, fingerprint, loginReadTimeoutMillis,gatewayProfile);
         socket = connection.socket();
         in = connection.in();
         out = connection.out();
@@ -101,7 +106,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             models = ModelLibrary.read(in);
             inventory = Inventory.read(in,serverProtocol>=29);
             health = in.readUnsignedByte();
-            if (serverProtocol == SessionProfile.CHUNKS.version || serverProtocol == SessionProfile.CITY.version) {
+            if (serverProtocol == SessionProfile.CHUNKS.version || serverProtocol == SessionProfile.CITY.version || SessionProfile.mixed(serverProtocol)) {
                 chunks = new ChunkStream.Receiver(generatorVersion);
                 chunks.spawn(in,models,initialEdits);
             } else if (serverProtocol == SessionProfile.BRICKS.version) {
@@ -133,9 +138,9 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 ItemDrop drop = ItemDrop.read(in,serverProtocol>=29);
                 if (drop.count() > 0) drops.put(drop.id(), drop);
             }
-            if (serverProtocol == SessionProfile.CITY.version) {
+            if (serverProtocol == SessionProfile.CITY.version || SessionProfile.mixed(serverProtocol)) {
                 cityIdentity = new UUID(in.readLong(),in.readLong());
-                cityStream = new CityStream.Receiver();
+                cityStream = new CityStream.Receiver(SessionProfile.mixed(serverProtocol));
                 if (in.readUnsignedByte() != Protocol.CITY_BASELINE) throw new IOException("Missing city baseline");
                 cityStream.read(Protocol.CITY_BASELINE,in);
                 if (in.readUnsignedByte() != Protocol.CITY_LOCAL) throw new IOException("Missing city scene");
@@ -180,8 +185,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
 
     private static Connection authenticate(
             String host, int port, String username, char[] password, boolean register,
-            String fingerprint, int loginReadTimeoutMillis) throws IOException {
-        int requested = Protocol.VERSION;
+            String fingerprint, int loginReadTimeoutMillis, SessionProfile gatewayProfile) throws IOException {
+        int requested = gatewayProfile!=null && gatewayProfile.mixed() ? gatewayProfile.version : Protocol.VERSION;
         for (;;) {
             Socket socket = SecureTransport.connect(host, port, fingerprint);
             socket.setSoTimeout(loginReadTimeoutMillis);
@@ -202,10 +207,13 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 if (requested == Protocol.VERSION && version >= Protocol.CITY_BASE_VERSION
                         && (version <= Protocol.SPECIAL_BUILDINGS_VERSION || version == 22 || version == 29
                                 || version == SessionProfile.DETAIL.version || version == SessionProfile.STAGING.version || version == SessionProfile.BRICKS.version
-                                || version == SessionProfile.CHUNKS.version || version == SessionProfile.CITY.version)) {
+                                || version == SessionProfile.CHUNKS.version || version == SessionProfile.CITY.version || SessionProfile.mixed(version))) {
                     if (in.readBoolean()) throw new IOException("Unexpected protocol acceptance");
                     Protocol.readText(in, 256);
                     socket.close();
+                    if (gatewayProfile!=null && (SessionProfile.mixed(version) ||
+                            version==SessionProfile.CHUNKS.version || version==SessionProfile.CITY.version))
+                        throw new IOException("Gateway requires a matching mixed profile for chunk streams");
                     requested = version;
                     continue;
                 }
@@ -359,7 +367,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         players.put(p.id(), p);
         names.put(p.id(), name);
         remotePlayers
-                .computeIfAbsent(p.id(), ignored -> new RemotePlayer(name, serverProtocol == SessionProfile.DETAIL.version))
+                .computeIfAbsent(p.id(), ignored -> new RemotePlayer(name, serverProtocol == SessionProfile.DETAIL.version || SessionProfile.mixed(serverProtocol)))
                 .accept(p, System.nanoTime());
     }
 
@@ -445,9 +453,14 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     var state = CityFrame.read(in, serverProtocol < 16 ? 6 : serverProtocol < 19 ? 8 : serverProtocol < 20 ? 9 : serverProtocol < 21 ? 10 : serverProtocol < 22 ? 11 : serverProtocol < 24 ? 12 : serverProtocol < 25 ? 13 : serverProtocol < 26 ? 14 : serverProtocol < 27 ? 15 : serverProtocol < 28 ? 16 : 17);
                     long time = System.nanoTime();
                     event = () -> acceptCity(state, time);
+                } else if (type == Protocol.CHUNK_CENTER && SessionProfile.mixed(serverProtocol)) {
+                    var next = new dev.jayms.ChunkPos(in.readInt(),0,in.readInt());
+                    event = () -> center = next;
                 } else if (type == Protocol.CHUNK_PAGE && chunks != null) {
                     var update = chunks.receive(in,wireModels);
+                    boolean waiting = chunks.catchingUp();
                     event = () -> {
+                        catchingUp = waiting;
                         if (update.reset() != null) reset.accept(update.reset());
                         update.edits().forEach(apply);
                         if (!send(() -> {
@@ -512,6 +525,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     var state = Protocol.CellState.read(in);
                     event =
                             () -> {
+                                lastAccepted = accepted;
                                 pending.remove(request);
                                 if (chunks == null) pendingEdits.addAll(state.edits());
                                 if (!accepted)
@@ -588,7 +602,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 // Pause this reader instead of growing the queue or reordering events.
                 if (!events.offer(event)) {
                     try {
-                        if ((serverProtocol != SessionProfile.STAGING.version && serverProtocol != SessionProfile.DETAIL.version)
+                        if ((serverProtocol != SessionProfile.STAGING.version && serverProtocol != SessionProfile.DETAIL.version && !SessionProfile.mixed(serverProtocol))
                                 || !events.offer(event, 500, TimeUnit.MILLISECONDS))
                             throw new IOException("Incoming queue full");
                     } catch (InterruptedException e) {
@@ -700,8 +714,23 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         }
     }
 
-    public void move(Protocol.Pose p) {
-        send(
+    private boolean lastAccepted;
+    // For the gateway's single outstanding edit.
+    public boolean editPending() { return !pending.isEmpty(); }
+    public boolean lastEditAccepted() { return lastAccepted; }
+
+    private dev.jayms.ChunkPos center;
+    private boolean catchingUp;
+    public boolean covers(int x,int z) {
+        return chunks == null || !catchingUp && center != null
+                && Math.abs(center.chunkX() - (x >> 4)) <= ChunkStream.RADIUS
+                && Math.abs(center.chunkZ() - (z >> 4)) <= ChunkStream.RADIUS;
+    }
+
+    public void move(Protocol.Pose p) { offerMove(p); }
+
+    public boolean offerMove(Protocol.Pose p) {
+        return send(
                 () -> {
                     out.writeByte(Protocol.MOVE);
                     p.write(out);

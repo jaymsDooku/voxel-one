@@ -1,0 +1,77 @@
+package dev.jayms.net;
+
+import dev.jayms.net.city.*;
+import dev.jayms.net.mobile.*;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+import static dev.jayms.net.BaselineHost.*;
+
+class MixedGatewayTest {
+    @TempDir Path dir;
+
+    @Test void cachedStateAndLiveChangesOverPinnedTransport()throws Exception{
+        var tls=SecureTransport.server(dir.resolve("tls"));
+        var world=dir.resolve("world.dat");
+        seed(world,false,MixedTrial.fixture(128));
+        var profile=SessionProfile.MIXED128;
+        try(var server=new MultiplayerServer(HOST,0,world,new AccountStore(null),tls.context(),SEED,
+                GameConfig.sandbox(),ProductionCatalog.cityGame(),Terrain.CURRENT_VERSION,
+                new MultiplayerServer.Streams(){},profile,Subscriptions.Mode.FILTER)){
+            AdmissionStage.background(()->{
+                try{server.run();}catch(IOException e){throw new UncheckedIOException(e);}
+            });
+            var target=new MobileGateway.Target(HOST,server.port(),tls.fingerprint());
+            try(var gateway=new MobileGateway(0,target,target,profile)){
+                gateway.start();
+                String pw=UUID.randomUUID().toString();
+                Object old;
+                try(var p=new MixedPhone(gateway.port(),0)){
+                    p.login("sandbox",pw,true,128);
+                    p.move(MixedTrial.pose(0,0,1));
+                    p.state();
+                    long visits=gateway.metrics().get("visits");
+                    old=p.previous.get("terrainRevision");
+                    assertFalse(p.post("state",Map.of(),200).containsKey("cells"));
+                    assertEquals(visits,gateway.metrics().get("visits"));
+                    assertTrue(p.post("state",Map.of("terrainCache",false),200).containsKey("cells"));
+                    assertEquals(Blocks.STONE,p.cell());
+                    p.edit(0);
+                    assertNotEquals(old,p.previous.get("terrainRevision"));
+                    assertEquals(0,p.cell());
+                    var stale=new HashMap<>(p.previous);
+                    stale.put("terrainRevision",old);
+                    p.previous=stale;
+                    assertTrue(p.post("state",Map.of(),200).containsKey("cells"));
+                    p.state();
+                    assertFalse((boolean)p.post("action",Map.of("kind","edit","blockX",500,"blockY",HEIGHT,
+                            "blockZ",100,"type",0,"slot",0),200).get("editAccepted"));
+                    p.post("state",Map.of("focusX",9000,"focusZ",9000),409);
+                    p.state();
+                    assertEquals(1,p.count());
+                    p.logout(true);
+                }
+                assertEquals(0,gateway.metrics().get("sessions"));
+                try(var p=new MixedPhone(gateway.port(),0)){
+                    p.login("sandbox",pw,false,128);
+                    assertNotEquals(old,p.previous.get("terrainRevision"));
+                    p.move(MixedTrial.pose(0,0,1));
+                    p.state();
+                    assertEquals(0,p.cell());
+                    assertEquals(1,p.count());
+                    var field=MobileGateway.class.getDeclaredField("sessions");
+                    field.setAccessible(true);
+                    var session=((Map<?,?>)field.get(gateway)).values().iterator().next();
+                    var last=session.getClass().getDeclaredField("lastUsed");
+                    last.setAccessible(true);
+                    last.setLong(session,System.nanoTime()-901_000_000_000L);
+                    p.post("state",Map.of(),401);
+                    assertEquals(0,gateway.metrics().get("sessions"));
+                }
+            }
+        }
+    }
+}

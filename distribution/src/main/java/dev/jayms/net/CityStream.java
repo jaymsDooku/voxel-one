@@ -190,7 +190,38 @@ public final class CityStream {
         }
     }
 
+    // A gateway has many independent authenticated readers of the same overview.
+    // Cache only validated immutable registries. Never key by a remote revision,
+    // share a scene, skip per-socket decompression or reuse different wire bytes.
+    private record Decoded(byte[] image, CityFrame registry, boolean exchange, Map<Integer,Integer> waitingAt) {}
+    private static final Deque<Decoded> recent = new ArrayDeque<>();
+
+    private static synchronized Decoded shared(byte[] image) throws IOException {
+        for (var d : recent) if (Arrays.equals(d.image,image)) return d;
+        var d = decode(image);
+        if (recent.size() == 2) recent.removeLast();
+        recent.addFirst(d);
+        return d;
+    }
+
+    private static Decoded decode(byte[] image) throws IOException {
+        var data = new DataInputStream(new ByteArrayInputStream(image));
+        var registry = CityFrame.read(data,17);
+        boolean exchange = data.readBoolean();
+        var waitingAt = new HashMap<Integer,Integer>();
+        for (var b : registry.buildings()) if (b.type() == SpecialBuildings.RAIL_STATION) {
+            int count = data.readUnsignedByte();
+            if (count > registry.citizens().size()) throw new IOException("Invalid waiting count");
+            waitingAt.put(b.id(),count);
+        }
+        if (data.available() != 0) throw new IOException("Trailing city registry");
+        return new Decoded(image,registry,exchange,Map.copyOf(waitingAt));
+    }
+
     static final class Receiver {
+        private final boolean share;
+        Receiver() { this(false); }
+        Receiver(boolean share) { this.share = share; }
         private Cursor current;
         private byte[] pending;
         private long base, revision;
@@ -245,17 +276,12 @@ public final class CityStream {
                 return null;
             }
             try {
-                var data = new DataInputStream(new ByteArrayInputStream(pending));
-                var registry = CityFrame.read(data,17);
-                boolean exchange = data.readBoolean();
-                var waitingAt = new HashMap<Integer,Integer>();
-                for (var b : registry.buildings()) if (b.type() == SpecialBuildings.RAIL_STATION) {
-                    int count = data.readUnsignedByte();
-                    if (count > registry.citizens().size()) throw new IOException("Invalid waiting count");
-                    waitingAt.put(b.id(),count);
-                }
+                var decoded = share ? shared(pending) : decode(pending);
+                var registry = decoded.registry;
+                boolean exchange = decoded.exchange;
+                var waitingAt = decoded.waitingAt;
                 var f = project(registry,local,new CityFrame.Scene(local.keySet(),exchange,waitingAt));
-                if (data.available() != 0 || local.size() != f.visibleCitizens().size()
+                if (local.size() != f.visibleCitizens().size()
                         + f.visibleCows().size() + f.visibleHorses().size())
                     throw new IOException("Invalid city registry");
                 current = new Cursor(to,pending,local);
