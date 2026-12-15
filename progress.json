@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T02:46:28+00:00",
+  "updatedAt": "2026-12-15T02:57:40+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6094,11 +6094,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/224"
+        },
+        {
+          "kind": "link",
+          "label": "Admission trial and reproduction",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/446d509748811bc0fe3277d676c3639b8ff4bbaa/deploy/session-admission.md"
+        },
+        {
+          "kind": "link",
+          "label": "Pull request",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/279"
         }
       ],
       "status": "in_progress",
-      "note": "Planning compatible, configurable session, login and snapshot limits for a staged 64-player test. Retain 32 default sessions.",
-      "updatedAt": "2026-12-15T02:44:56+00:00"
+      "note": "PR #279 under independent review. 28 focused tests passed. Pinned loopback staging reached 63 desktop sessions and one mobile gateway session, with 63 peers visible to each. Endurance testing remains separate.",
+      "updatedAt": "2026-12-15T02:57:40+00:00"
     },
     {
       "id": "phy-006",
