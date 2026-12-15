@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T01:18:50+00:00",
+  "updatedAt": "2026-12-15T01:20:45+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -5804,6 +5804,21 @@
       "status": "complete",
       "note": "Published the interactive guide. DOM checks covered 48 steps, 22 packet IDs and links into 13 Java files. Site tests passed. Browser preview timed out. Generator sync awaits independent review.",
       "updatedAt": "2026-12-15T01:03:59+00:00"
+    },
+    {
+      "id": "phy-001",
+      "title": "PHY-001 \u00b7 Physics benchmarks and regression framework",
+      "description": "Planned deterministic stack, bridge and basin fixtures. Implementation underway in isolated worktree.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story 186",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/186"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planned deterministic stack, bridge and basin fixtures. Implementation underway in isolated worktree.",
+      "updatedAt": "2026-12-15T01:20:45+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
