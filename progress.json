@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T14:20:57+00:00",
+  "updatedAt": "2026-12-15T14:21:06+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7844,6 +7844,21 @@
       "status": "complete",
       "note": "Independent review and Linux, Windows and browser checks passed. PR #358 merged at b7ee1d5. Unchanged collider batch p95 256.718 us and median 24576 bytes.",
       "updatedAt": "2026-12-15T14:20:57+00:00"
+    },
+    {
+      "id": "perf-03",
+      "title": "PERF-03 \u00b7 Cut spatial-grid rebuild and lookup time",
+      "description": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Story #348",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/348"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning in an isolated worktree. Timings use three warmed JVM runs at 120 Hz.",
+      "updatedAt": "2026-12-15T14:21:06+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
