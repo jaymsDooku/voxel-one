@@ -1,5 +1,7 @@
 # Round two · sustained 120 Hz updates
 
+See the [final measurements](#perf-09-final-measurements) for the aggregate results, variability and archived checks.
+
 The first suite remains a short control. Each sustained sample covers the same work,
 but repeated fixtures let the JVM warm up without leaving water and bodies settled.
 
@@ -220,3 +222,88 @@ The separate [short controls](sparse-short.report) passed all seven original
 checks. Sparse p95 changed from 13.901 to 5.017 µs at 64 cells, from 100.382
 to 20.601 µs at 256, and from 350.409 to 107.282 µs at 1,024. Median bytes
 fell from 38,400/153,600/614,400 to 1,536/6,144/24,576 respectively.
+
+## PERF-09 final measurements
+
+All seven sustained workloads passed at `7b3a3e8e1b3d77fb02037a4d51ac2180ea91abb7`.
+Compare [baseline to final](final.report) or [PERF-08 to final](final-previous.report).
+The three independent [first](final-1.json), [second](final-2.json) and
+[third](final-3.json) runs include both windows and replay checks.
+Times below are in µs per tick or batch. All columns use medians of the
+warmed forks except the p95 range, which shows both extremes.
+
+| Task | Base p95 | PERF-08 p95 | Final p50 | Final p95 | Final p99 | Final p95 range | Final median B |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Water 1 | 6.380 | 3.385 | 3.285 | 3.355 | 5.267 | 3.335–3.405 | 88 |
+| Water 2 | 16.825 | 7.672 | 6.490 | 7.591 | 10.766 | 7.552–7.642 | 176 |
+| Water 4 | 36.355 | 13.160 | 12.959 | 13.120 | 31.798 | 13.069–13.590 | 352 |
+| Sparse 1024 | 407.296 | 109.926 | 75.034 | 92.109 | 117.697 | 89.936–126.030 | 24576 |
+| Retained grid 1024 | 616.301 | 540.336 | 326.623 | 427.917 | 592.546 | 380.395–494.397 | 706640 |
+| Mixed full 4 | 187.684 | 151.569 | 80.492 | 143.216 | 192.581 | 111.619–156.476 | 107432 |
+| Mixed scheduled 4 | 217.529 | 152.260 | 92.059 | 138.599 | 212.230 | 114.403–159.731 | 116600 |
+
+The full update has the smallest margin. One JVM exceeded 150 µs by 6.476 µs.
+The p95 ranges overlap the previous trial, so the exact gain is uncertain.
+Full-update median allocation fell from 113,832 B in PERF-08 to 107,432 B.
+Early mixed p95s were still 272.983 and 397.441 µs. Water and sparse changes
+between these last two revisions should be treated as control variation.
+
+### Profile and implementation
+
+A separate Flight Recorder profile at `44f5581` ran DistrictProfileBenchmark
+and PhysicsSustainedBenchmark with the same heap. For four districts,
+diagnostic totals over 120 samples were 8.59/5.74 ms in broadphase,
+6.18/4.15 ms in contacts and 0.83/0.58 ms in CCD (full/scheduled).
+Instrumentation overhead is included. Among sampled stacks classified by
+the first matching physics method, SpatialGrid.visit accounted for 194,
+RigidBody.bounds 91, SpatialGrid.refresh 41 and ContactCache.resolve 35.
+Of the 194 visits, 94 samples were in putVal and 46 in afterNodeInsertion.
+
+For each membership a bucket records whether the item also occupies the
+preceding cell on each axis. A query visits a rectangular intersection in
+X/Y/Z order. Only its first cell can have no shared predecessor on any axis.
+Three 64-bit masks per bucket filter the repeated insertions while retaining
+the original order. The caller's set still decides equality for separate
+memberships. Buckets over 64 entries use ordinary insertion. This trades
+24 bytes of mask fields per allocated bucket and some rebuild work for fewer
+set operations. The retained grid's median allocation stayed at 706,640 B.
+
+Identity rotations on single boxes bypass matrix construction. Pair filters
+run before overlap tests. A body's search bounds are reused only until contact
+correction, then recomputed before the next applicable pair. Counterpart bounds
+remain live. CCD, trigger tracking, solver iteration counts and work bands
+are unchanged. A single-pass regression moves a body into a later contact.
+An independent ordered-cell oracle checks duplicate and equal items, negative
+edges, reordering, shrinkage, and both mask and membership tracking limits.
+
+All forks verified self membership and 15,618 visits, the water ledger,
+960 collider visits and no exhaustion. Maximum route difference stayed below
+0.004322 m versus a 0.01 m limit. Peak water error stayed under 0.000004 m³.
+
+### Short controls and reproduction
+
+Three additional short JVMs passed all seven first-round checks. Compare
+[original 14966da](final-original.report) and [9c6e255](final-short.report)
+against the same final runs. Crossing replay hashes, island work and scaling
+checks matched. The fresh 1,024 grid control allocated 1,204,144 B versus
+1,187,560 B on 9c6e255, while p95 fell from 1,051.278 to 667.418 µs.
+
+| Short p95 µs | Original | 9c6e255 | Final |
+|---|---:|---:|---:|
+| Water 1 | 8.864 | 24.658 | 3.545 |
+| Water 2 | 12.339 | 46.661 | 6.861 |
+| Water 4 | 26.660 | 228.495 | 13.250 |
+| Sparse 1024 | 395.808 | 350.409 | 108.834 |
+| Retained grid 1024 | 884.217 | 676.523 | 397.731 |
+| Mixed full 4 | 297.880 | 325.352 | 104.148 |
+| Mixed scheduled 4 | 355.467 | 159.241 | 146.381 |
+
+Run from the repository root. Each command uses only the archived data.
+
+```sh
+d=docs/physics-perf/round2
+python3 tools/physics_sustained.py "$d/final" --gate
+python3 tools/physics_sustained.py "$d/final" --base "$d/sparse" --gate
+python3 tools/physics_perf.py "$d/final-short" --gate
+python3 tools/physics_perf.py "$d/final-short" --base "$d/short" --gate
+```

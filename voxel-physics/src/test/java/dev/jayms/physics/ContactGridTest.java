@@ -59,4 +59,19 @@ class ContactGridTest {
         }
         grid.finish();
     }
+
+    @Test void correctionExposesALaterCandidateInTheSameIteration() {
+        var world = new PhysicsWorld();
+        world.iterations = 1;
+        world.gravity.zero();
+        var cargo = box(.8f,1,1,1);
+        var left = box(.3f,1,1,0);
+        var right = box(1.8f,1,1,0);
+        world.bodies.addAll(List.of(cargo,left,right));
+        assertFalse(cargo.bounds().expanded(.002f).overlaps(right.bounds()));
+        var diagnostics = new PhysicsDiagnostics();
+        world.step(DT,diagnostics,0);
+        assertEquals(0, diagnostics.latest().ccdImpacts());
+        assertEquals(List.of(1,2),diagnostics.latest().samples().stream().map(p -> p.b()).toList());
+    }
 }

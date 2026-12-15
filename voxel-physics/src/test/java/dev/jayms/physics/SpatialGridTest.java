@@ -130,4 +130,42 @@ class SpatialGridTest {
         }
         assertTrue(grid.query(new Aabb(0,0,0,63,63,63)).isEmpty());
     }
+
+    @Test void firstSharedCellMatchesOrderedOracleAcrossMaskAndTrackingLimits() {
+        var grid = new SpatialGrid<String>(2);
+        var random = new Random(377);
+        var scratch = new LinkedHashSet<String>();
+        var shared = new String("duplicate");
+        for (int size : new int[]{63,64,65,4097,64,1,0,80}) {
+            var items = new ArrayList<String>();
+            var bounds = new ArrayList<Aabb>();
+            for (int i = 0; i < size; i++) {
+                // Repeated occurrences of the same object may occupy different cells.
+                items.add(i%17 == 0 ? shared : new String("value" + i%137));
+                int x = random.nextInt(3)-2, y = random.nextInt(3)-2, z = random.nextInt(3)-2;
+                bounds.add(new Aabb(x,y,z,2,2,2));
+            }
+            for (int round = 0; round < 2; round++) {
+                if (round == 1) Collections.reverse(items);
+                var oracle = new HashMap<Key,List<String>>();
+                for (int i = 0; i < size; i++) {
+                    for (var cell : keys(bounds.get(i)))
+                        oracle.computeIfAbsent(cell, key -> new ArrayList<>()).add(items.get(i));
+                }
+                var it = bounds.iterator();
+                grid.rebuild(items, unused -> it.next());
+                assertFalse(it.hasNext());
+                for (var query : List.of(new Aabb(-2,-2,-2,2,2,2), new Aabb(-2,0,-2,1,1,0),
+                        new Aabb(0,0,0,2,2,2), new Aabb(2,2,2,2,2,2))) {
+                    var expected = new LinkedHashSet<String>();
+                    for (var cell : keys(query)) expected.addAll(oracle.getOrDefault(cell,List.of()));
+                    scratch.add("stale");
+                    assertSame(scratch, grid.query(query,scratch));
+                    assertEquals(expected.size(),scratch.size());
+                    var actual = scratch.iterator();
+                    for (var item : expected) assertSame(item,actual.next());
+                }
+            }
+        }
+    }
 }

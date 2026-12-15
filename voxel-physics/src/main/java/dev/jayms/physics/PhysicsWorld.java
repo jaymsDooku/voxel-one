@@ -113,10 +113,16 @@ public final class PhysicsWorld {
                 if (d != null) d.phase(BROADPHASE);
                 var hits = contactGrid.query(index, bounds);
                 if (d != null) d.phase(CONTACTS);
+                if (a.trigger) continue;
+                int id = ids.get(a);
                 for (var b : hits) {
-                    if(ids.get(b)<=ids.get(a)||a.trigger||b.trigger||!a.interacts(b)||!a.bounds().expanded(.002f).overlaps(b.bounds()))continue;
+                    if (b == a || b.trigger || ids.get(b) <= id || !a.interacts(b)) continue;
                     float sum = weight(a) + weight(b);
-                    if (sum == 0 || schedule != null && !schedule.solve(a, b, iteration)) continue;
+                    if (sum == 0) continue;
+                    // Candidate order is fixed for this query, but earlier
+                    // corrections can change which later pairs overlap.
+                    if (bounds == null) bounds = a.bounds().expanded(.002f);
+                    if (!bounds.overlaps(b.bounds()) || schedule != null && !schedule.solve(a, b, iteration)) continue;
                     for (int i = 0; i < a.boxCount(); i++) for (int j = 0; j < b.boxCount(); j++) {
                         var pair = new ContactCache.Pair(a, i, b, j);
                         var hit = contacts.contact(pair);
@@ -127,6 +133,7 @@ public final class PhysicsWorld {
                         float correction = Math.max(0, hit.depth() - .0001f) / sum * .8f;
                         a.position.fma(correction * weight(a), hit.normal());
                         b.position.fma(-correction * weight(b), hit.normal());
+                        bounds = null;
                     }
                 }
             }

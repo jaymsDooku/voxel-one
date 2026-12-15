@@ -118,6 +118,10 @@ public final class RigidBody {
             return union;
         }
         if (shape != Shape.BOX) return ShapeGeometry.bounds(this);
+        if (rotation.x == 0 && rotation.y == 0 && rotation.z == 0 && Math.abs(rotation.w) == 1) {
+            return new Aabb(position.x-halfSize.x, position.y-halfSize.y, position.z-halfSize.z,
+                    position.x+halfSize.x, position.y+halfSize.y, position.z+halfSize.z);
+        }
         Matrix3f m=new Matrix3f().set(rotation);
         float x=Math.abs(m.m00())*halfSize.x+Math.abs(m.m10())*halfSize.y+Math.abs(m.m20())*halfSize.z;
         float y=Math.abs(m.m01())*halfSize.x+Math.abs(m.m11())*halfSize.y+Math.abs(m.m21())*halfSize.z;
