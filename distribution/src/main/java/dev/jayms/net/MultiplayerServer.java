@@ -2,6 +2,7 @@ package dev.jayms.net;
 
 import dev.jayms.GameIdentity;
 import dev.jayms.net.ServerMetrics.*;
+import dev.jayms.net.Outbox.Frame;
 
 import dev.jayms.net.city.*;
 import dev.jayms.net.model.*;
@@ -20,6 +21,7 @@ import javax.net.ssl.SSLSocket;
 /** Authenticated headless server; world mutations and queued broadcasts have one total order. */
 public final class MultiplayerServer implements AutoCloseable {
     private final ServerMetrics metrics = new ServerMetrics();
+    int writerCount() { return writers.size(); }
     public ServerMetrics.Snapshot metricsSnapshot() { return metrics.snapshot(); }
 
     // Package-private stream boundary for deterministic backpressure and filesystem tests.
@@ -35,6 +37,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private final Set<Socket> admissions = ConcurrentHashMap.newKeySet();
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1);
     private final AccountStore accounts;
+    private final Set<Peer> writers = ConcurrentHashMap.newKeySet();
     private final Map<Integer, Peer> peers = new HashMap<>();
     private final Set<String> sessions = new HashSet<>();
     // City paving emits many edits. Index by cell so replacement never scans the whole world.
@@ -240,6 +243,10 @@ public final class MultiplayerServer implements AutoCloseable {
         deadlines.setRemoveOnCancelPolicy(true);
         listener = new ServerSocket();
         listener.bind(new InetSocketAddress(bind, port));
+        deadlines.scheduleWithFixedDelay(() -> {
+            long now = System.nanoTime();
+            for (var peer : writers) peer.checkAge(now);
+        }, 100, 100, TimeUnit.MILLISECONDS);
         // Leave a command-processing window after slow city ticks. Fixed-rate catch-up can
         // monopolize this server monitor; simulation time already uses actual elapsed time.
         saves.scheduleWithFixedDelay(this::tickItems, 100, 100, TimeUnit.MILLISECONDS);
@@ -415,7 +422,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 reserved = true;
                 metrics.reserved.incrementAndGet();
                 pendingLogins.release();
-                peer = new Peer(socket, out, output, username, safeSpawn(ids.incrementAndGet()));
+                peer = new Peer(transport, output, username, safeSpawn(ids.incrementAndGet()));
                 metrics.outboxes.add(peer.box);
                 inventories.computeIfAbsent(username, k -> new Inventory());
                 health.putIfAbsent(username, 20);
@@ -494,15 +501,18 @@ public final class MultiplayerServer implements AutoCloseable {
                                                 drop.y(),
                                                 drop.z()),
                                         0));
+                var join = encode(new Event(Protocol.JOIN, peer.pose, null, peer.name, 0, true), false);
+                peer.enqueue(join);
+                peer.enqueue(cityState());
                 // Only the deadline or the handoff can claim this transport.
-                if (!running || !admissions.remove(transport))
+                if (!running || peer.box.stopped() || !admissions.remove(transport))
                     throw new SocketException("Admission expired");
                 deadline.cancel(false);
+                broadcast(join);
                 peers.put(peer.pose.id(), peer);
-                broadcast(new Event(Protocol.JOIN, peer.pose, null, peer.name, 0, true));
-                peer.enqueue(cityState());
                 peer.box.ready = true;
                 handedOff = true;
+                writers.add(peer);
                 peer.startWriter();
             }
             long second = System.nanoTime();
@@ -597,7 +607,7 @@ public final class MultiplayerServer implements AutoCloseable {
                             checkPose(peer, pose);
                             updateHealth(peer, pose);
                             city.riderMoved(peer.pose.id(), peer.pose);
-                            broadcast(new Event(type, peer.pose, null, null, 0, true));
+                            broadcast(encode(new Event(type, peer.pose, null, null, 0, true), true));
                         } else if (type == Protocol.BLOCK) {
                             // The edit carries the exact pose when clicked, ordered ahead of this
                             // mutation.
@@ -796,6 +806,7 @@ public final class MultiplayerServer implements AutoCloseable {
             if (snapshotHeld) snapshots.release();
             if (input != null) input.fail();
             if (!handedOff && output != null) output.fail();
+            if (peer != null) peer.box.stop();
             synchronized (this) {
                 if (reserved) {
                     sessions.remove(username);
@@ -993,7 +1004,59 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private void broadcast(Event event) {
-        for (var p : peers.values()) p.enqueue(event);
+        broadcast(encode(event, false));
+    }
+
+    private void broadcast(Frame frame) {
+        for (var p : peers.values()) p.enqueue(frame);
+    }
+
+    private static Frame encode(Event e, boolean replaceable) {
+        var bytes = new ByteArrayOutputStream();
+        var out = new DataOutputStream(bytes);
+        try {
+            out.writeByte(e.type);
+            switch (e.type) {
+                case Protocol.MOVE -> e.pose.write(out);
+                case Protocol.BLOCK -> e.edit.write(out);
+                case Protocol.JOIN -> {
+                    e.pose.write(out);
+                    out.writeUTF(e.name);
+                }
+                case Protocol.LEAVE -> out.writeInt(e.pose.id());
+                case Protocol.EDIT_RESULT -> {
+                    out.writeInt(e.request);
+                    out.writeBoolean(e.accepted);
+                    e.edit.write(out);
+                    e.state.write(out);
+                }
+                case Protocol.INVENTORY -> {
+                    e.inventory.write(out);
+                    out.writeByte(e.health);
+                }
+                case Protocol.DROP -> e.drop.write(out);
+                case Protocol.RESPAWN -> e.pose.write(out);
+                case Protocol.MODEL_DEFINE -> e.model.write(out);
+                case Protocol.MODEL_RESULT -> {
+                    out.writeInt(e.request);
+                    out.writeBoolean(e.accepted);
+                    out.writeUTF(e.name);
+                }
+                case Protocol.CRAFT_RESULT -> {
+                    out.writeInt(e.request);
+                    out.writeBoolean(e.accepted);
+                    out.writeUTF(e.name);
+                }
+                case Protocol.CITY_STATE, Protocol.CITY_WORLD, Protocol.HISTORY_REPLY ->
+                        out.write(e.payload);
+                case Protocol.CITY_RESULT -> out.writeUTF(e.name);
+                case Protocol.READY -> {}
+                default -> throw new IOException("Unknown queued event");
+            }
+            return new Frame(Family.of(e.type), e.pose == null ? 0 : e.pose.id(), replaceable, bytes.toByteArray());
+        } catch (IOException e1) {
+            throw new UncheckedIOException(e1);
+        }
     }
 
     private record Event(
@@ -1065,100 +1128,87 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private final class Peer {
-        final Socket socket;
-        final DataOutputStream out;
+        final Socket transport;
         final String name;
         volatile Protocol.Pose pose;
         float fallTop;
         long lastModel, lastCity, lastHistory;
         final java.util.concurrent.atomic.AtomicBoolean historyPending=new java.util.concurrent.atomic.AtomicBoolean();
         int lastCraftRequest;
-        final Outbox<Event> box = new Outbox<>();
+        final Outbox box = new Outbox(metrics);
         final ServerMetrics.Output output;
 
-        Peer(Socket socket, DataOutputStream out, ServerMetrics.Output output, String name, Protocol.Pose pose) {
+        Peer(Socket transport, ServerMetrics.Output output, String name, Protocol.Pose pose) {
             this.output = output;
-            this.socket = socket;
-            this.out = out;
+            this.transport = transport;
             this.name = name;
             this.pose = pose;
             fallTop = pose.y();
         }
 
         void enqueue(Event e) {
-            if (!box.queue.offer(new Pending<>(e, System.nanoTime())) && box.overflow.compareAndSet(false, true)) {
-                metrics.reject(Rejection.OUTPUT_QUEUE);
-                recordTransportFailure(TransportFailure.OUTPUT_QUEUE);
-                disconnect();
+            if (!box.stopped()) enqueue(encode(e, false));
+        }
+
+        void enqueue(Frame frame) {
+            if (!box.offer(frame, System.nanoTime())) {
+                rejectOutput();
+                // Broadcast callers usually hold the world lock.
+                try {
+                    deadlines.execute(this::disconnect);
+                } catch (RejectedExecutionException ignored) {
+                    // Shutdown closes both admissions and active transports.
+                }
             }
         }
 
+        void rejectOutput() {
+            metrics.reject(Rejection.OUTPUT_QUEUE);
+            recordTransportFailure(TransportFailure.OUTPUT_QUEUE);
+        }
+
+        void checkAge(long now) {
+            synchronized (box) {
+                if (box.stopped() || !box.expired(now)) return;
+                box.stop();
+            }
+            rejectOutput();
+            disconnect();
+        }
+
         void startWriter() {
-            workers.submit(
-                    () -> {
-                        try {
-                            while (!socket.isClosed()) {
-                                var pending = box.queue.poll(1, TimeUnit.SECONDS);
-                                if (pending == null) continue;
-                                box.writing = new Write(pending.queuedAt(), System.nanoTime());
-                                Event e = pending.event();
-                                output.family = Family.of(e.type);
-                                out.writeByte(e.type);
-                                switch (e.type) {
-                                    case Protocol.MOVE -> e.pose.write(out);
-                                    case Protocol.BLOCK -> e.edit.write(out);
-                                    case Protocol.JOIN -> {
-                                        e.pose.write(out);
-                                        out.writeUTF(e.name);
-                                    }
-                                    case Protocol.LEAVE -> out.writeInt(e.pose.id());
-                                    case Protocol.EDIT_RESULT -> {
-                                        out.writeInt(e.request);
-                                        out.writeBoolean(e.accepted);
-                                        e.edit.write(out);
-                                        e.state.write(out);
-                                    }
-                                    case Protocol.INVENTORY -> {
-                                        e.inventory.write(out);
-                                        out.writeByte(e.health);
-                                    }
-                                    case Protocol.DROP -> e.drop.write(out);
-                                    case Protocol.RESPAWN -> e.pose.write(out);
-                                    case Protocol.MODEL_DEFINE -> e.model.write(out);
-                                    case Protocol.MODEL_RESULT -> {
-                                        out.writeInt(e.request);
-                                        out.writeBoolean(e.accepted);
-                                        out.writeUTF(e.name);
-                                    }
-                                    case Protocol.CRAFT_RESULT -> {
-                                        out.writeInt(e.request);
-                                        out.writeBoolean(e.accepted);
-                                        out.writeUTF(e.name);
-                                    }
-                                    case Protocol.CITY_STATE, Protocol.CITY_WORLD, Protocol.HISTORY_REPLY ->
-                                            out.write(e.payload);
-                                    case Protocol.CITY_RESULT -> out.writeUTF(e.name);
-                                    case Protocol.READY -> {}
-                                    default -> throw new IOException("Unknown queued event");
-                                }
-                                out.flush();
-                                streams.delivered(pose.id(), pending.queuedAt(), box.writing.started(), System.nanoTime(), true);
-                                box.writing = null;
-                                if(e.type==Protocol.HISTORY_REPLY)historyPending.set(false);
-                            }
-                        } catch (IOException | InterruptedException e) {
-                            if (running && !socket.isClosed() && e instanceof IOException) recordTransportFailure(TransportFailure.WRITE_IO);
-                            disconnect();
-                        } finally {
-                            output.fail();
-                            box.writing = null;
+            workers.submit(() -> {
+                try {
+                    while (true) {
+                        var batch = box.take();
+                        if (batch.isEmpty()) break;
+                        long started = box.writing.started();
+                        output.batch(batch);
+                        long flushed = System.nanoTime();
+                        box.complete();
+                        for (var pending : batch) {
+                            if (pending.frame().family() == Family.HISTORY_REPLY) historyPending.set(false);
+                            streams.delivered(pose.id(), pending.queuedAt(), started, flushed,
+                                    pending == batch.get(batch.size() - 1));
                         }
-                    });
+                    }
+                } catch (IOException e) {
+                    if (running && !transport.isClosed()) recordTransportFailure(TransportFailure.WRITE_IO);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    disconnect();
+                    box.complete();
+                    writers.remove(this);
+                }
+            });
         }
 
         void disconnect() {
+            box.stop();
             try {
-                socket.close();
+                // Closing the TLS wrapper can wait behind the stalled write.
+                transport.close();
             } catch (IOException ignored) {
             }
         }

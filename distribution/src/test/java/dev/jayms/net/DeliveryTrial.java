@@ -38,7 +38,7 @@ class DeliveryTrial extends ServerMetricsTest {
         }
     }
 
-    class Reader implements AutoCloseable {
+    static class Reader implements AutoCloseable {
         final Socket socket;
         final DataInputStream in;
         final DataOutputStream out;
@@ -46,8 +46,9 @@ class DeliveryTrial extends ServerMetricsTest {
         final BlockingQueue<Long> requests = new LinkedBlockingQueue<>();
         final FutureTask<Void> reader;
 
-        Reader(int index, int count, Probe probe) throws Exception {
-            socket = SecureTransport.connect("127.0.0.1", server.port(), tls.fingerprint());
+        Reader(ServerMetricsTest fixture, int index, int count, Probe probe) throws Exception {
+            socket = SecureTransport.connect("127.0.0.1", fixture.server.port(), fixture.tls.fingerprint());
+            if (count == 0) socket.setReceiveBufferSize(2048);
             socket.setSoTimeout(10000);
             in = AdmissionTest.request(socket, Protocol.VERSION, "tester" + index);
             out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
@@ -131,7 +132,7 @@ class DeliveryTrial extends ServerMetricsTest {
         start(probe);
         List<Reader> peers = new ArrayList<>();
         try {
-            for (int i = 0; i < 8; i++) peers.add(new Reader(i, 20, probe));
+            for (int i = 0; i < 8; i++) peers.add(new Reader(this, i, 20, probe));
             Thread.sleep(150);
             synchronized (probe) { probe.start = System.nanoTime(); }
             for (int round = 0; round < 100; round++) {
@@ -144,6 +145,7 @@ class DeliveryTrial extends ServerMetricsTest {
             assertEquals(160, m.received().get(ServerMetrics.Family.BLOCK).messages());
             assertEquals(159, m.rejected().get(ServerMetrics.Rejection.EDIT_DENIED));
             assertEquals(160, m.sent().get(ServerMetrics.Family.EDIT_RESULT).messages());
+            System.out.println(m.backlog());
             synchronized (probe) {
                 System.out.printf("Trial ms=%d events=%d flushes=%d queue99us=%d pending99us=%d edit99us=%d%n",
                         (System.nanoTime() - probe.start) / 1000000, probe.queue.n, probe.flushes,
