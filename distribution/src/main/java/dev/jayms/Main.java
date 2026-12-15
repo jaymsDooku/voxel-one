@@ -132,6 +132,8 @@ public class Main {
     private boolean cheatMode;
     private int cheatVehicle;
     private int cheatSpawnCount;
+    private Mesh bridgeCube;
+    private boolean bridgeBlocked;
     private final List<Jeep> cheatParked = new ArrayList<>();
     private final List<Aviation.Plane> cheatPlanes = new ArrayList<>();
 
@@ -231,6 +233,7 @@ public class Main {
         } else if (cheatVehicle == roads) {
             cheatPlanes.add(new Aviation.Plane(-100000 - cheatPlanes.size(), at.x, at.y, at.z, player.yaw(), 0, false));
         } else {
+            if (local.span().pending()) { notice = "Wait for the bridge to settle"; return; }
             var batch = Shipping.carrier(x, y, z);
             if (!local.edits.canRememberAll(batch)) { notice = "World edit limit exceeded"; return; }
             for (var edit : batch) {
@@ -895,9 +898,63 @@ public class Main {
         if(network==null) { notice=local.craft(id,quantity,player.pose(0)); inventoryHud.feedback(notice); }
         else { network.craft(id,quantity,player.pose(network.id)); inventoryHud.pending(network.craftPending()); }
     }
+    private java.util.function.Predicate<Protocol.Edit> bridgeOccupancy() {
+        var frame = city();
+        return e -> player.overlaps(e.x(), e.y(), e.z()) || CityOccupancy.overlaps(frame, e) || vehicleOccupied(e);
+    }
+
+    private boolean vehicleOccupied(Protocol.Edit e) {
+        if (jeep != null && nearVehicle(e, jeep)) return true;
+        for (var parked : cheatParked) if (nearVehicle(e, parked)) return true;
+        for (var plane : cheatPlanes)
+            if (Math.abs(plane.x() - e.x()) < 24 && Math.abs(plane.z() - e.z()) < 24
+                    && Math.abs(plane.y() - e.y()) < 10) return true;
+        return false;
+    }
+
+    private static boolean nearVehicle(Protocol.Edit e, Jeep vehicle) {
+        float radius = vehicle.type().halfLength + 2;
+        return Math.abs(vehicle.position().x - e.x()) < radius && Math.abs(vehicle.position().z - e.z()) < radius
+                && Math.abs(vehicle.position().y - e.y()) < 5;
+    }
+
+    private void renderBridge() {
+        if (local == null || !local.span().pending() || bridgeBlocked) return;
+        if (bridgeCube == null) {
+            var chunk = new Chunk();
+            chunk.setBlock(0, 0, 0, Blocks.STONE);
+            chunk.generateMesh();
+            bridgeCube = chunk.getMesh();
+        }
+        shader.setInt("uVertexColor", 0);
+        shader.setInt("uInstanced", 0);
+        shader.setInt("uLightingEnabled", 0);
+        for (var e : local.span().sources()) {
+            var color = Blocks.color(e.type());
+            shader.setVector3("uColor", color[0], color[1], color[2]);
+            shader.setMatrix4("uModel", new Matrix4f().translation(e.x(), e.y() + local.bridgeDisplacement(), e.z()));
+            bridgeCube.render();
+        }
+    }
+
     private void input(int code) {
         if(inventoryHud.open) {
             if(code==GLFW_KEY_ESCAPE||controls.matches(INVENTORY,code)) { inventoryHud.close(); setCaptured(!isometric); }
+            return;
+        }
+        if (controls.matches(BRIDGE_LOAD, code)) {
+            if (network != null || local == null || city().config().city() || !captured || isometric
+                    || player.mounted() || jeep != null && jeep.driving() || renderOnlyReplay) {
+                notice = "Load bridges on foot in offline Sandbox";
+                return;
+            }
+            try {
+                local.loadBridge(world, local.span().lastId() + 1, player.eyePosition(), player.facingDirection(),
+                        bridgeOccupancy());
+                notice = "Timber bridge overloaded";
+            } catch (java.io.IOException denied) {
+                notice = denied.getMessage();
+            }
             return;
         }
         if (controls.matches(RENDER_DEBUG, code)) {
@@ -1206,6 +1263,13 @@ public class Main {
                     player = new Player(new Vector3f(8.5f, y, 24.5f), -90, -20, camera);
                     notice = "You respawned. Your inventory was kept.";
                 }
+                if (local.span().pending() && !renderOnlyReplay && !menu.open && !engineEditor.open) {
+                    var state = local.tickBridge(world, dt, bridgeOccupancy());
+                    if (state == LocalGame.BridgeState.SETTLED) notice = "Bridge debris settled";
+                    if (state == LocalGame.BridgeState.BLOCKED && !bridgeBlocked)
+                        notice = "Bridge waiting for clear, loaded landing";
+                    bridgeBlocked = state == LocalGame.BridgeState.BLOCKED;
+                }
                 if (now >= nextSave) {
                     local.save();
                     if (jeep != null) jeep.save(jeepSave());
@@ -1461,6 +1525,7 @@ public class Main {
                     else playerModel.render(p, shader, modelRenderer);
                 }
             }
+        renderBridge();
         missiles.render(shader, (isometric ? overview.camera() : camera).position());
         if (jeep != null) jeepModel.glass(jeep, shader);
         for (var parked : cheatParked) jeepModel.glass(parked, shader);
@@ -1928,6 +1993,7 @@ public class Main {
         cleanup.run(() -> { performance.close(); });
         cleanup.run(() -> { if(graphics!=null)graphics.close(); });
         cleanup.run(() -> { recorder.close(); });
+        if (bridgeCube != null) cleanup.run(bridgeCube::close);
         cleanup.run(() -> { missiles.close(); });
         cleanup.run(() -> { if (local != null) local.save(); });
         cleanup.run(() -> { if (jeep != null) jeep.save(jeepSave()); });
