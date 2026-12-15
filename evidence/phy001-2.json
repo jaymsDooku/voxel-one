@@ -1,0 +1,11 @@
+{
+  "revision": "03e0f6cd7dbddd75f2be9ea5d4148983653fcbdb",
+  "os": "Linux 6.18.64 amd64", "cpu": "AMD EPYC 9V74 80-Core Processor", "processors": 4, "memoryBytes": 17179869184,
+  "jvm": "Debian OpenJDK 64-Bit Server VM 21.0.13+9-1-deb13u2-Debian", "maxHeapBytes": 4294967296,
+  "seed": 186, "tickHz": 120, "warmupTicks": 360, "sampleTicks": 360,
+  "scenes": [
+    {"name":"stack", "p50Ns":350820, "p95Ns":2542433, "allocationTracked":true, "p50Bytes":1037200, "p95Bytes":2461144},
+    {"name":"bridge", "p50Ns":76496, "p95Ns":114103, "allocationTracked":true, "p50Bytes":124464, "p95Bytes":126384},
+    {"name":"basin", "p50Ns":98118, "p95Ns":199121, "allocationTracked":true, "p50Bytes":123584, "p95Bytes":123584}
+  ]
+}
