@@ -95,7 +95,8 @@ class AdmissionTest {
                 assertTrue(in.readBoolean());
                 in.readUTF();
                 assertEquals(i + 1, in.readInt()); // First snapshot field remains the player ID.
-                Protocol.Pose.read(in);
+                var pending = Protocol.Pose.read(in);
+                assertFalse(server.playerOccupied(atFeet(pending)));
                 in.readUTF();
                 in.readLong();
                 in.readInt();
@@ -123,13 +124,29 @@ class AdmissionTest {
             assertEquals(-1, sockets.get(3).getInputStream().read());
             sockets.get(3).close();
             AdmissionStage.await(server, 0);
+            Protocol.Edit spawn;
             try (var client = new MultiplayerClient("127.0.0.1", server.port(), "user3",
                     "test-password".toCharArray(), false, identity.fingerprint())) {
                 assertEquals(32, client.sessionLimit);
                 AdmissionStage.await(server, 1);
+                spawn = atFeet(client.spawn);
+                ServerMetricsTest.until(() -> server.playerOccupied(spawn));
+                var high = new Protocol.Pose(client.id, -64, 90, -64, 0, 0, 0, 0, true);
+                client.move(high);
+                ServerMetricsTest.until(() -> server.playerOccupied(atFeet(high)));
+                assertFalse(server.playerOccupied(spawn));
+                client.move(new Protocol.Pose(client.id, -64, Terrain.MIN_Y + 1, -64, 0, 0));
+                ServerMetricsTest.until(() -> server.playerOccupied(spawn));
+                assertFalse(server.playerOccupied(atFeet(high)));
             }
+            ServerMetricsTest.until(() -> !server.playerOccupied(spawn));
         } finally {
             for (var socket : sockets) socket.close();
         }
+    }
+
+    private static Protocol.Edit atFeet(Protocol.Pose p) {
+        return new Protocol.Edit((int) Math.floor(p.x()), (int) Math.floor(p.y()),
+                (int) Math.floor(p.z()), Blocks.WOOD);
     }
 }

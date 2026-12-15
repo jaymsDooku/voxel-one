@@ -49,6 +49,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private final Map<String, Inventory> inventories = new HashMap<>();
     private final Map<String, Integer> health = new HashMap<>();
     private final Map<Integer, ItemDrop> drops = new LinkedHashMap<>();
+    private final SpatialIndex spatial = new SpatialIndex(id -> peers.get(id).pose);
     private Terrain terrain;
     private WorldVoxels voxels;
     private ModelLibrary models = new ModelLibrary();
@@ -207,7 +208,7 @@ public final class MultiplayerServer implements AutoCloseable {
                     for (int i = 0; i < items; i++) {
                         ItemDrop d = ItemDrop.read(in,itemFormat);
                         if (!models.has(d.type())) throw new IOException("Missing dropped model");
-                        drops.put(d.id(), d);
+                        addDrop(d);
                         nextDrop = Math.max(nextDrop, d.id());
                     }
                 }
@@ -229,15 +230,7 @@ public final class MultiplayerServer implements AutoCloseable {
 
                             public boolean playerOccupied(
                                     int x, int y, int z, int width, int depth) {
-                                return peers.values().stream()
-                                        .anyMatch(
-                                                p ->
-                                                        p.pose.x() + .3 > x
-                                                                && p.pose.x() - .3 < x + width
-                                                                && p.pose.z() + .3 > z
-                                                                && p.pose.z() - .3 < z + depth
-                                                                && p.pose.y() + 1.8 > y
-                                                                && p.pose.y() < y + 7);
+                                return spatial.occupied(x, y, z, width, depth);
                             }
 
                             public boolean occupied(int x, int y, int z, int width, int depth) {
@@ -263,7 +256,7 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             public int getBlock(int x,int y,int z) { return block(x,y,z); }
             public SparseVoxelOctree cell(int x,int y,int z) { return voxels.cell(x,y,z); }
-        }, edits, e -> peers.values().stream().anyMatch(p -> overlaps(p.pose,e)), this::commitBridge);
+        }, edits, this::playerOccupied, this::commitBridge);
         if (journal!=null) {
             if (city.config().city()) throw new IOException("Bridge checkpoint requires Sandbox");
             bridges.restore(journal);
@@ -557,6 +550,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 deadline.cancel(false);
                 broadcast(join);
                 peers.put(peer.pose.id(), peer);
+                spatial.track(peer.pose);
                 peer.box.ready = true;
                 handedOff = true;
                 writers.add(peer);
@@ -674,7 +668,7 @@ public final class MultiplayerServer implements AutoCloseable {
                             // The edit carries the exact pose when clicked, ordered ahead of this
                             // mutation.
                             checkPose(peer, request.pose());
-                            peer.pose = request.pose();
+                            move(peer, request.pose());
                             var e = request.edit();
                             var p = peer.pose;
                             int current = e.validFor(terrain.version) ? voxels.region(e) : 0;
@@ -703,9 +697,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                                                             .count(request.slot())
                                                                     > 0)
                                             && (e.type() == 0
-                                                    || peers.values().stream()
-                                                            .noneMatch(
-                                                                    other -> overlaps(other.pose, e)))
+                                                    || !playerOccupied(e))
                                             && (e.type() == 0
                                                     || !CityOccupancy.overlaps(city.frame(), e));
                             if (accepted) {
@@ -720,7 +712,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                                     e.minX() + e.size() / 2,
                                                     e.minY() + .35f,
                                                     e.minZ() + e.size() / 2);
-                                    drops.put(drop.id(), drop);
+                                    addDrop(drop);
                                     broadcast(
                                             new Event(
                                                     Protocol.DROP,
@@ -769,7 +761,7 @@ public final class MultiplayerServer implements AutoCloseable {
                             sendInventory(peer);
                         } else if (type == Protocol.CRAFT || type == Protocol.DROP_ITEM) {
                             checkPose(peer, craftPose);
-                            peer.pose = craftPose;
+                            move(peer, craftPose);
                             boolean accepted=false;
                             String message;
                             if(craftRequest<=peer.lastCraftRequest) message="Repeated inventory request.";
@@ -782,7 +774,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                     else {
                                         int item=current.type(dropSlot);
                                         var drop=new ItemDrop(++nextDrop,item,1,Items.dropX(peer.pose.x()),peer.pose.y()+.35f,peer.pose.z());
-                                        current.take(dropSlot,item); drops.put(drop.id(),drop);
+                                        current.take(dropSlot,item); addDrop(drop);
                                         broadcast(new Event(Protocol.DROP,null,null,null,0,true,null,drop,0));
                                         accepted=true; message="Dropped "+Items.name(item)+".";
                                     }
@@ -801,7 +793,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                         }
                                         inventories.put(peer.name,result.inventory());
                                         for(var drop:prepared) {
-                                            drops.put(drop.id(),drop);
+                                            addDrop(drop);
                                             broadcast(new Event(Protocol.DROP,null,null,null,0,true,null,drop,0));
                                         }
                                         nextDrop+=needed; accepted=true;
@@ -881,6 +873,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 joining.remove(peer);
                 if (peer != null) metrics.outboxes.remove(peer.box);
                 if (peer != null && peers.remove(peer.pose.id()) != null) {
+                    spatial.leave(peer.pose.id());
                     city.release(peer.pose.id());
                     broadcast(new Event(Protocol.LEAVE, peer.pose, null, null, 0, true));
                 }
@@ -902,8 +895,22 @@ public final class MultiplayerServer implements AutoCloseable {
                         health.get(peer.name)));
     }
 
-    private void updateHealth(Peer peer, Protocol.Pose pose) throws IOException {
+    synchronized boolean playerOccupied(Protocol.Edit edit) {
+        return spatial.occupied(edit, models);
+    }
+
+    private void addDrop(ItemDrop drop) {
+        drops.put(drop.id(), drop);
+        spatial.track(drop);
+    }
+
+    private void move(Peer peer, Protocol.Pose pose) {
         peer.pose = pose;
+        spatial.track(pose);
+    }
+
+    private void updateHealth(Peer peer, Protocol.Pose pose) throws IOException {
+        move(peer, pose);
         if (pose.flying()) {
             peer.fallTop = pose.y();
             return;
@@ -924,7 +931,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 int hp = Math.max(0, health.get(peer.name) - damage);
                 health.put(peer.name, hp);
                 if (hp == 0) {
-                    peer.pose = safeSpawn(pose.id());
+                    move(peer, safeSpawn(pose.id()));
                     peer.fallTop = peer.pose.y();
                     health.put(peer.name, 20);
                     peer.enqueue(new Event(Protocol.RESPAWN, peer.pose, null, null, 0, true));
@@ -977,11 +984,14 @@ public final class MultiplayerServer implements AutoCloseable {
         city.advance((now - lastTick) / 1e9);
         lastTick = now;
         if (++cityTicks % 2 == 0) broadcast(cityState());
+        if (drops.isEmpty()) return;
+        var pickups = spatial.new Pickups();
         var iterator = drops.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
             ItemDrop d = entry.getValue();
-            float y = d.y();
+            float originalY = d.y();
+            float y = originalY;
             if (y > Terrain.MIN_Y + .3
                     && !solid(
                             d.x() - .05f,
@@ -995,24 +1005,19 @@ public final class MultiplayerServer implements AutoCloseable {
                 entry.setValue(d);
                 broadcast(new Event(Protocol.DROP, null, null, null, 0, true, null, d, 0));
             }
-            for (Peer peer : peers.values()) {
-                var p = peer.pose;
-                double distance =
-                        Math.pow(d.x() - p.x(), 2)
-                                + Math.pow(d.y() - p.y() - .7, 2)
-                                + Math.pow(d.z() - p.z(), 2);
-                if (distance > 4) continue;
-                int remaining = inventories.get(peer.name).add(d.type(), d.count());
-                if (remaining == d.count()) continue;
-                sendInventory(peer);
-                d = new ItemDrop(d.id(), d.type(), remaining, d.x(), d.y(), d.z());
+            var pickup = pickups.transfer(d, id -> inventories.get(peers.get(id).name));
+            if (pickup != null) {
+                sendInventory(peers.get(pickup.player()));
+                d = new ItemDrop(d.id(), d.type(), pickup.remaining(), d.x(), d.y(), d.z());
                 broadcast(new Event(Protocol.DROP, null, null, null, 0, true, null, d, 0));
-                if (remaining == 0) {
+                if (d.count() == 0) {
                     iterator.remove();
-                    break;
+                    spatial.collected(d.id());
+                    continue;
                 }
                 entry.setValue(d);
             }
+            if (d.y() != originalY) spatial.track(d);
         }
     }
 
@@ -1063,33 +1068,6 @@ public final class MultiplayerServer implements AutoCloseable {
                         return true;
                 }
         return false;
-    }
-
-    private boolean overlaps(Protocol.Pose p, Protocol.Edit e) {
-        if (e.depth() > 0)
-            return p.x() + .3 > e.minX()
-                    && p.x() - .3 < e.minX() + e.size()
-                    && p.y() + 1.8 > e.minY()
-                    && p.y() < e.minY() + e.size()
-                    && p.z() + .3 > e.minZ()
-                    && p.z() - .3 < e.minZ() + e.size();
-        var model = models.get(e.type());
-        if (model != null)
-            return model.definition()
-                    .voxels()
-                    .intersects(
-                            p.x() - .3f - e.x(),
-                            p.y() - e.y(),
-                            p.z() - .3f - e.z(),
-                            p.x() + .3f - e.x(),
-                            p.y() + 1.8f - e.y(),
-                            p.z() + .3f - e.z());
-        return p.x() + .3 > e.x()
-                && p.x() - .3 < e.x() + 1
-                && p.y() + 1.8 > e.y()
-                && p.y() < e.y() + 1
-                && p.z() + .3 > e.z()
-                && p.z() - .3 < e.z() + 1;
     }
 
     private Event modelEvent(ModelLibrary.Entry model) {
