@@ -97,6 +97,8 @@ The starting state is historical. See the [generation plan](alpine-evolution-gen
 
 ## Create a V5 world
 
+For the same simulation with finer snow, cliff surfaces and adjustable scenery density, see the [V6 comparison guide](terrain-v6.md).
+
 Use a build with V5 support and a fresh save path. These commands visit the same landscape at different stages. Stand near X = 48, Z = −480 to compare the ridge from Lesson 08.
 
 ```sh

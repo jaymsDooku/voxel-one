@@ -11,8 +11,8 @@ import static org.lwjgl.opengl.GL33.*;
 
 /** Deterministic render-only replay; optional production streaming is a separate workload. */
 public class RenderingBenchmark {
-    private static final int[][] SITES = {{56,214,-480},{-72,136,-584},{-216,136,-744},
-            {88,120,-744},{152,40,-152},{8,27,24}};
+    private static final int[][] SITES = {{56,214,-480},{-24,106,-392},{-216,37,-72},
+            {-216,31,72},{-24,14,184},{8,27,24}};
     static Main game=new Main();static int frame;static PerformanceRecorder performance;static PerformanceRecorder.Route route;static Path output;static int warmup,frames;static boolean streaming;
     static Object get(String name)throws Exception{var f=Main.class.getDeclaredField(name);f.setAccessible(true);return f.get(game);}
     static void set(String name,Object value)throws Exception{var f=Main.class.getDeclaredField(name);f.setAccessible(true);f.set(game,value);}

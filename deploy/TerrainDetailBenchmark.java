@@ -8,8 +8,8 @@ public class TerrainDetailBenchmark {
     private static final long SEED = 748291;
     private static final int RUNS = 3;
     private static final int[][] SITES = {
-        {48, 208, -480}, {-80, 128, -592}, {-224, 128, -752},
-        {64, 128, -752}, {80, 112, -752}, {144, 32, -160},
+        {48, 208, -480}, {-32, 96, -400}, {-224, 32, -80},
+        {-224, 16, 64}, {-32, 0, 176}, {144, 32, -160},
         {-144, 0, 192}, {0, 16, 16}
     };
 
