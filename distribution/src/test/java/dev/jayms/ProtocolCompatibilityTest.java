@@ -215,7 +215,7 @@ class ProtocolCompatibilityTest {
                             out.writeInt(0);
                             out.writeInt(0);
                             var city = CityFrame.empty(GameConfig.cityGame());
-                            if (profile == SessionProfile.CITY)
+                            if (profile.cityStream())
                                 CityStream.writeLogin(out,new java.util.UUID(0,1),city,new Protocol.Pose(1,8,20,24,0,0));
                             else city.write(out,17);
                             out.flush();

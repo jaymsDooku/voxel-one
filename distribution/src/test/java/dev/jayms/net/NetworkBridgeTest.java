@@ -35,7 +35,7 @@ class NetworkBridgeTest {
     private MultiplayerServer start(SessionProfile profile, Path save, MultiplayerServer.Streams streams) throws Exception {
         var server = new MultiplayerServer("127.0.0.1",0,save,accounts,tls.context(),
                 Terrain.DEFAULT_SEED,GameConfig.sandbox(),ProductionCatalog.cityGame(),3,streams,profile,
-                profile == SessionProfile.DETAIL ? Subscriptions.Mode.FILTER : Subscriptions.Mode.OFF);
+                profile.detail() ? Subscriptions.Mode.FILTER : Subscriptions.Mode.OFF);
         var listener = new FutureTask<Void>(() -> { server.run(); return null; });
         new Thread(listener).start();
         return server;
