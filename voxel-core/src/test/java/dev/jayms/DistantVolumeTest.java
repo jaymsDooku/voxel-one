@@ -45,11 +45,15 @@ class DistantVolumeTest {
     // Axis-aligned ray through the actual indexed quads, in tile coordinates.
     // Include skirts and all non-caster faces. Report signed normal separately.
     private static List<Float> hits(Prepared mesh, Face normal, double u,double v) {
+        return hits(mesh,normal,u,v,mesh.ranges().all());
+    }
+
+    private static List<Float> hits(Prepared mesh, Face normal, double u,double v,int count) {
         var hits = new ArrayList<Float>();
         float[] p = mesh.data().vertices();
         int[] indices = mesh.data().indices();
         int axis = normal.dx()!=0 ? 0 : normal.dy()!=0 ? 1 : 2;
-        for (int i=0;i<indices.length;i+=6) {
+        for (int i=0;i<count;i+=6) {
             int a=indices[i]*9, b=indices[i+2]*9;
             if (p[a+3]!=normal.dx() || p[a+4]!=normal.dy() || p[a+5]!=normal.dz()) continue;
             int j=(axis+1)%3, k=(axis+2)%3;
@@ -122,6 +126,50 @@ class DistantVolumeTest {
             assertFalse(hits(mesh,Face.RIGHT,20.5,.5).contains(4f));
             assertTrue(hits(mesh,Face.RIGHT,21.5,.5).contains(4f));
         }
+    }
+
+    @Test void selectedLegacyTilesContributeToF3WithoutCasterChanges() {
+        var source = new DistantTerrainMesher(flat(3),List.of(new Edit(2,20,3,WOOD)));
+        try (var renderer = new DistantTerrainRenderer(748291,3)) {
+            for (int size : new int[]{16,32,64}) {
+                var tile = new Tile(0,0,size);
+                var mesh = source.prepare(tile);
+                renderer.recordRanges(tile,mesh.ranges());
+                var stats = renderer.stats(List.of(tile));
+                assertEquals(1,stats.bricks());
+                assertEquals(List.of(1,0,0,0),stats.voxelNodes());
+                assertTrue(stats.descended()>0);
+                assertEquals(0,renderer.casterRevision());
+                assertEquals(mesh.data().indices().length,mesh.ranges().base());
+            }
+            assertEquals(0,renderer.stats(List.of()).bricks());
+        }
+    }
+
+    @Test void intactNeighbourClosesBuriedTunnelOnlyUntilExcavationCrossesSeam() {
+        for (int size : new int[]{16,32,64,128}) for (boolean open : new boolean[]{false,true}) {
+            var edits = new ArrayList<Edit>();
+            for (int y=10;y<=12;y++) edits.add(new Edit(2,y,3,AIR));
+            edits.add(new Edit(1,10,3,AIR));
+            edits.add(new Edit(0,10,3,AIR));
+            if (open) edits.add(new Edit(-1,10,3,AIR));
+            var source = new DistantTerrainMesher(flat(6),edits);
+            var west = source.prepare(new Tile(-size,0,size));
+            var east = source.prepare(new Tile(0,0,size));
+            var walls = hits(west,Face.RIGHT,10.5,3.5,west.ranges().base());
+            assertEquals(!open,walls.contains((float)size));
+            if (open) assertTrue(walls.contains(size-1f));
+            assertFalse(hits(east,Face.LEFT,10.5,3.5,east.ranges().base()).contains(0f));
+        }
+    }
+
+    @Test void refilledBuriedCutDoesNotExposeAdjacentGround() {
+        var terrain = flat(6);
+        var tile = new Tile(-32,0,32);
+        var cut = new Edit(0,10,3,AIR);
+        var source = new DistantTerrainMesher(terrain,List.of(cut,cut.withType(STONE)));
+        var west = source.prepare(tile);
+        assertFalse(hits(west,Face.RIGHT,10.5,3.5,west.ranges().base()).contains(32f));
     }
 
     @Test void negativeSeamHasOneOwnerAndInvalidatesBothNeighbours() {

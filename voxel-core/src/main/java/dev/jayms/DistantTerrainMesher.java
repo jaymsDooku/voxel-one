@@ -18,6 +18,7 @@ public final class DistantTerrainMesher {
     private final DistantStructures structures = new DistantStructures();
     private final Map<Position, Protocol.Edit> edits = new HashMap<>();
     private final Map<Position,List<Protocol.Edit>> pieces = new HashMap<>();
+    private final Map<Column,Integer> lowestAir = new HashMap<>();
     private final Map<Column, List<Protocol.Edit>> columns = new HashMap<>();
 
     public DistantTerrainMesher(Terrain terrain, Collection<Protocol.Edit> snapshot) {
@@ -38,6 +39,11 @@ public final class DistantTerrainMesher {
             columns.computeIfAbsent(new Column(edit.x(), edit.z()), k -> new ArrayList<>())
                     .add(edit);
         }
+        // Index only final overrides. Refilled tunnels must stop exposing the
+        // adjoining tile, regardless of earlier cuts at the same coordinate.
+        if (Terrain.detailedVersion(terrain.version)) for (var edit : edits.values())
+            if (edit.type()==Blocks.AIR && edit.y()>=Terrain.MIN_Y)
+                lowestAir.merge(new Column(edit.x(),edit.z()),edit.y(),Math::min);
     }
 
     Protocol.Edit edit(int x,int y,int z) { return edits.get(new Position(x,y,z)); }
@@ -115,6 +121,7 @@ public final class DistantTerrainMesher {
         var volume = new DistantVolume(this,terrain,tile);
         volume.prepare(structures,heights);
         List<DistantStructures.Box> buildings = fine ? List.of() : structures.build(terrain,tile,heights,volume);
+        if (step<=8 && !lowestAir.isEmpty()) excavationHalo(tile,heights);
         for (int a = 0; a < 16; a++)
             for (int b = 0; b < 16; b++) {
                 int x = tile.x() + a * step, z = tile.z() + b * step;
@@ -216,6 +223,26 @@ public final class DistantTerrainMesher {
         // Preserve the step proxy where a single tile straddles the water line.
         if (wet && dry) error = Math.max(error, step);
         return new Prepared(mesh.finish(),new Ranges(base,border,mesh.i,mesh.casters,volumeStats),error);
+    }
+
+    // V6 draws a shared wall only on the high side. An underground air cut
+    // below an intact roof leaves the neighbour's sampled grade unchanged.
+    // Extend its base wall down to that air cut even when skirts are disabled.
+    // If both sides have tunnels, their replacement floors lie below the cuts.
+    private void excavationHalo(DistantTerrainPlan.Tile tile,float[][] heights) {
+        int n = tile.size();
+        for (int i=0;i<n;i++) {
+            int k = i/tile.step()+1;
+            heights[0][k] = exposure(tile.x()-1,tile.z()+i,heights[0][k]);
+            heights[17][k] = exposure(tile.x()+n,tile.z()+i,heights[17][k]);
+            heights[k][0] = exposure(tile.x()+i,tile.z()-1,heights[k][0]);
+            heights[k][17] = exposure(tile.x()+i,tile.z()+n,heights[k][17]);
+        }
+    }
+
+    private float exposure(int x,int z,float grade) {
+        var floor = lowestAir.get(new Column(x,z));
+        return floor==null ? grade : Math.min(grade,floor);
     }
 
     // The four columns sharing a world corner include the one-cell halo at tile edges.

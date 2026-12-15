@@ -31,9 +31,13 @@ public final class DistantTerrainRenderer implements AutoCloseable {
 
     /** Snapshot on the render thread. Submitted and step counts exclude transition parents. */
     public Stats stats() {
+        return stats(selectedCache);
+    }
+
+    Stats stats(List<DistantTerrainPlan.Tile> selection) {
         int bricks=0, descended=0, fallback=0;
         int[] nodes = new int[4];
-        for (var tile : selectedCache) {
+        for (var tile : selection) {
             var range = ranges.get(tile);
             if (range == null) continue;
             var volume = range.volume();
@@ -47,7 +51,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         }
         return new Stats(cache.wanted(), meshes.size(), meshBytes, pending.size(), cache.deferred(),
                 cache.maxTiles(), cache.maxBytes(), cache.deferred() > 0,
-                selectedCache.size(), rendered - parentDraws, parentDraws,
+                selection.size(), rendered - parentDraws, parentDraws,
                 Arrays.stream(lodDraws).boxed().toList(),
                 plan == null ? 0 : plan.coarsened(), plan == null ? 0 : plan.refined(),
                 lastBuildNanos, uploadNanos, uploadBytes, bricks, Arrays.stream(nodes).boxed().toList(),
@@ -80,6 +84,12 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private long casterRevision;
 
     public long casterRevision() { return casterRevision; }
+
+    void recordRanges(DistantTerrainPlan.Tile tile,DistantTerrainMesher.Ranges uploaded) {
+        if (tile.step() >= 8) casterRevision++;
+        // F3 counts selected volume nodes even when drawing a whole legacy mesh.
+        ranges.put(tile,uploaded);
+    }
 
     public int renderSunCasters(ShaderProgram shader) {
         int count = 0;
@@ -207,9 +217,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                 if (previous != null) dispose(tile, previous);
                 meshes.put(tile, new Mesh(data));
                 uploadNanos += System.nanoTime() - start;
-                if (tile.step() >= 8) casterRevision++;
-                if (tile.step() >= 8 || Terrain.detailedVersion(terrain.version))
-                    ranges.put(tile, ready.ranges());
+                recordRanges(tile,ready.ranges());
                 meshBytes += bytes;
                 meshGeneration++;
                 uploadedBytes += bytes;
