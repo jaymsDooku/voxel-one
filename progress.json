@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T12:05:43+00:00",
+  "updatedAt": "2026-12-15T12:05:47+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -7313,6 +7313,21 @@
       "status": "in_progress",
       "note": "Continue after #324. Recheck the clouds-off path at unchanged density, measure complete frame and edit latencies, verify exact rendering and keep unsupported paths gated.",
       "updatedAt": "2026-12-15T11:54:28+00:00"
+    },
+    {
+      "id": "net-07",
+      "title": "NET-07 \u00b7 Index players and drops by spatial cell",
+      "description": "Planning nearby pickup and placement queries. Compare against exhaustive checks across negative coordinates, edges and corners and verify single ownership.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/227"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning nearby pickup and placement queries. Compare against exhaustive checks across negative coordinates, edges and corners and verify single ownership.",
+      "updatedAt": "2026-12-15T12:05:47+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
