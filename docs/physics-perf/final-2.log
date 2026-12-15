@@ -1,0 +1,15 @@
+islands full n=2405 p50_ns=68693 p95_ns=137288 p99_ns=213282 B_per_tick=111531 island_passes=0 contact_visits=38480
+islands near n=2405 p50_ns=46891 p95_ns=98188 p99_ns=184719 B_per_tick=69491 island_passes=9620 contact_visits=0
+islands middle n=2405 p50_ns=41743 p95_ns=73130 p99_ns=133191 B_per_tick=57425 island_passes=6740 contact_visits=0
+islands far n=2405 p50_ns=34702 p95_ns=90157 p99_ns=181204 B_per_tick=44649 island_passes=3860 contact_visits=0
+islands route n=2405 p50_ns=45198 p95_ns=101013 p99_ns=158189 B_per_tick=58401 island_passes=6500 contact_visits=0
+islands active-full n=2405 p50_ns=10275 p95_ns=16184 p99_ns=42594 B_per_tick=16364 island_passes=0 contact_visits=0
+islands active-near n=2405 p50_ns=12549 p95_ns=17687 p99_ns=33170 B_per_tick=19043 island_passes=9620 contact_visits=0
+EMPTY tick=840 truckX=26.6916 kN=11.7720 peakUtil=0.940577 failure=-1 obstruction=-1 detached=0 blockedM2=0.0000 peakUpM=1.01860 finalUpM=0.90910 throughM3=26.41778 outM3=6.50675 lowM3=0.00000 highM3=0.00000 rainM3=65.00000 storedM3=13.00000 riverM3=74.29326 peakErrorM3=6.61611557e-06 sha256=017d58aef0a07f063a758fd1acbf2d6f50dba9ccf8997b67a26c6582c1cb7a1c
+OVERLOADED tick=840 truckX=14.7296 kN=19.6205 peakUtil=1.035207 failure=265 obstruction=335 detached=18 blockedM2=5.9400 peakUpM=1.37176 finalUpM=1.30825 throughM3=8.49548 outM3=3.17583 lowM3=1.15822 highM3=0.00000 rainM3=65.00000 storedM3=13.00000 riverM3=76.46595 peakErrorM3=7.21454853e-06 sha256=0823199bd262519a30fe959e5b816b3bb0088fd42e97188000b723e29085e4f2
+REINFORCED tick=840 truckX=16.7458 kN=19.6205 peakUtil=0.633873 failure=-1 obstruction=-1 detached=0 blockedM2=0.0000 peakUpM=1.01860 finalUpM=0.90910 throughM3=26.41778 outM3=6.50675 lowM3=0.00000 highM3=0.00000 rainM3=65.00000 storedM3=13.00000 riverM3=74.29326 peakErrorM3=6.61611557e-06 sha256=e90d0cba5269be35fdaec3da9fc90c0cfa12e766b210450bb214eb1355e1110d
+OVERLOADED tick=840 truckX=14.7296 kN=19.6205 peakUtil=1.035207 failure=265 obstruction=-1 detached=18 blockedM2=0.0000 peakUpM=1.01860 finalUpM=0.90910 throughM3=26.41778 outM3=6.50675 lowM3=0.00000 highM3=0.00000 rainM3=65.00000 storedM3=13.00000 riverM3=74.29326 peakErrorM3=6.61611557e-06 sha256=0c4384971edf07cdef63a549412a1767ceffd43d93b6b15d9dd55adf792cef17
+crossing=empty n=4200 p50_ns=54743 p95_ns=121434 p99_ns=180323
+crossing=overloaded n=4200 p50_ns=58899 p95_ns=198681 p99_ns=262026
+crossing=reinforced n=4200 p50_ns=58428 p95_ns=141414 p99_ns=192831
+crossing=bypass n=4200 p50_ns=59700 p95_ns=197299 p99_ns=266813
