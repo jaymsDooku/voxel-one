@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T04:46:52+00:00",
+  "updatedAt": "2026-12-15T04:59:35+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6439,11 +6439,16 @@
           "kind": "image",
           "label": "phy011 diagnostics.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy011-diagnostics.png"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/289"
         }
       ],
-      "status": "in_progress",
-      "note": "481 tests passed. Native diagnostics overlay and 38 F10 frames verified. Headless overload reported 115 deferred ticks.",
-      "updatedAt": "2026-12-15T04:46:52+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #289 merged at 4354c9d. 481 tests and native diagnostics, JSONL and replay comparisons passed.",
+      "updatedAt": "2026-12-15T04:59:35+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
