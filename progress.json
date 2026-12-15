@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T04:37:30+00:00",
+  "updatedAt": "2026-12-15T04:38:53+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -6389,11 +6389,16 @@
           "kind": "image",
           "label": "phy010 reviewed.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/phy010-reviewed.png"
+        },
+        {
+          "kind": "link",
+          "label": "Review and checks",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/287"
         }
       ],
-      "status": "in_progress",
-      "note": "Validated high edit count settlement, 68 focused tests passed. Isolated sandbox playtest on reviewed revision 1af954e.",
-      "updatedAt": "2026-12-15T04:25:51+00:00"
+      "status": "complete",
+      "note": "Independent review and Linux, Windows and browser checks passed. PR #287 merged at 031fab4. 68 focused tests, 8 bridge tests, dense edit history and native offline sandbox verified.",
+      "updatedAt": "2026-12-15T04:38:53+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
