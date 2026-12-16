@@ -169,6 +169,13 @@ public final class MixedHost {
                     case "stop" -> {return;}
                     case "save" -> {server.persist();out.println("{}");}
                     case "begin" -> {delivery.metrics.begin();out.println("{}");}
+                    case "backlog" -> {
+                        var snapshot=server.metricsSnapshot();
+                        var backlog=snapshot.backlog();
+                        out.println(Json.write(Map.of("queued",backlog.queued(),"writing",backlog.writing(),
+                                "pendingMs",backlog.oldestPendingNanos()/1e6,"bytes",backlog.outstandingBytes(),
+                                "active",snapshot.activeSessions(),"receivedBlocks",SustainedHost.count(snapshot,ServerMetrics.Family.BLOCK))));
+                    }
                     case "work" -> out.println(Json.write(delivery.metrics.end()));
                     case "final" -> out.println(Json.write(Plaza.verifyWorld(server,Integer.parseInt(args[2].substring(5)))));
                     case "verify" -> checkWorld(server);

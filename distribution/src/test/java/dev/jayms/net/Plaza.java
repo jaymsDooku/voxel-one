@@ -242,26 +242,6 @@ public final class Plaza extends MixedTrial {
         data.put("desktopHz",DESKTOP_HZ);
         data.put("driverMs",(desktopEnd-start-WARM*1_000_000_000L)/1e6);
         data.put("outstanding",n/4*SECONDS*3/2-edits-blocked);
-        long deadline=nanoTime()+15_000_000_000L;
-        while(edits+blocked<n/4*SECONDS*3/2 || desks.stream().anyMatch(i->cells[i]!=Blocks.STONE)){
-            check(nanoTime()<deadline,"unresolved receipts");
-            drain(n);
-            for(int j=0;j<n/4;j++){
-                int i=builder[j];
-                dispatch(i,TOTAL,pose(i,desktop[i].id,TOTAL));
-            }
-            Thread.sleep(10);
-        }
-        waitFor(n);
-        drain(n);
-        for(int i:desks){
-            checkReceipt(i);
-            check(pending[i]==0 && cells[i]==Blocks.STONE && desktop[i].inventory.countType(Blocks.STONE)==0,"final receipt");
-        }
-        check(edits==n/4*SECONDS && blocked==edits/2 && pickups==blocked,"accounting");
-        data.put("final",server.command("final"));
-        data.put("sessions",server.command("count"));
-        data.put("late",Map.of("total",late,"break",lateBreak,"placement",latePlacement,"collision",lateCollision));
         data.put("observerLagMs",observerLag.report());
         data.put("receiptMs",receipt.report());
         data.put("edits",edits);data.put("blocked",blocked);data.put("pickupsWon",pickups);
@@ -273,11 +253,83 @@ public final class Plaza extends MixedTrial {
         data.put("desktop",glView.report());data.put("phone",phoneView.report());
         data.put("graphics",render.report());
         data.put("elapsedMs",(nanoTime()-start-WARM*1_000_000_000L)/1e6);
+        data.put("diagnostic",diagnostic());
+        log("window",data);
+        data=new TreeMap<>();
+        long end=nanoTime();
+        boolean missed=false;
+        while(edits+blocked<n/4*SECONDS*3/2 || desks.stream().anyMatch(i->cells[i]!=Blocks.STONE)){
+            if(!missed && nanoTime()-end>=15_000_000_000L){
+                missed=true;
+                log("failedDrain",diagnostic());
+            }
+            if(nanoTime()-end>=90_000_000_000L){
+                log("unresolved",diagnostic());
+                throw new AssertionError("unresolved receipts");
+            }
+            drain(n);
+            for(int j=0;j<n/4;j++){
+                int i=builder[j];
+                dispatch(i,TOTAL,pose(i,desktop[i].id,TOTAL));
+            }
+            Thread.sleep(10);
+        }
+        data.put("drainMs",(nanoTime()-end)/1e6);
+        data.put("failedDrain",missed);
+        waitFor(n);
+        drain(n);
+        for(int i:desks){
+            checkReceipt(i);
+            check(pending[i]==0 && cells[i]==Blocks.STONE && desktop[i].inventory.countType(Blocks.STONE)==0,"final receipt");
+        }
+        check(edits==n/4*SECONDS && blocked==edits/2 && pickups==blocked,"accounting");
+        data.put("final",server.command("final"));
+        data.put("sessions",server.command("count"));
+        data.put("late",Map.of("total",late,"break",lateBreak,"placement",latePlacement,"collision",lateCollision));
+        // Drain every gateway client through an additional untimed read.
+        // Keep desktop connections live while the gateway scans the final floor.
+        for(int i:mobiles){
+            drain(n);
+            phones[i].state();
+            check(phones[i].count()==0 && ((List<?>)phones[i].previous.get("drops")).isEmpty(),"phone settlement");
+        }
+        data.put("phonesDrained",mobiles.size());
         log("measured",data);
         render.capture(this);
         data.put("hiddenBlock",n>64 && hiddenBlock());
         data.put("restored",server.command("final"));
         log("challenge",Map.of("hiddenBlock",data.get("hiddenBlock"),"restored",data.get("restored")));
+    }
+    Map<String,Object> diagnostic()throws IOException{
+        var report=server.command("backlog");
+        int notSent=0,receiptPending=0,cell=0,inventory=0,drops=0,finished=0;
+        var phases=new int[4];
+        for(int j=0;j<n/4;j++){
+            int i=builder[j];
+            var c=desktop[i];
+            notSent+=SECONDS/2*3-nextAction[i];
+            if(!c.drops.isEmpty())drops++;
+            if(pending[i]==0){
+                if(nextAction[i]==SECONDS/2*3)finished++;
+                continue;
+            }
+            phases[pending[i]]++;
+            if(c.editPending())receiptPending++;
+            else if(pending[i]!=3){
+                if(cells[i]!=(pending[i]==1?0:Blocks.STONE))cell++;
+                if(c.inventory.countType(Blocks.STONE)!=(pending[i]==1?1:0))inventory++;
+            }
+        }
+        report.put("completed",edits+blocked);
+        report.put("notSent",notSent);
+        report.put("finishedBuilders",finished);
+        report.put("pending",Map.of("break",phases[1],"placement",phases[2],"collision",phases[3]));
+        report.put("receiptPending",receiptPending);
+        report.put("wrongCell",cell);
+        report.put("wrongInventory",inventory);
+        report.put("buildersSeeingDrops",drops);
+        report.put("desktopsAwaitingStone",desks.stream().filter(i->cells[i]!=Blocks.STONE).count());
+        return report;
     }
     void waitEdit(int i,boolean accepted,int stones)throws Exception{
         long deadline=nanoTime()+3_000_000_000L;

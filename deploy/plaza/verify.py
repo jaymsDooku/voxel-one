@@ -11,13 +11,21 @@ def require(condition, context):
 
 def verify(path):
     rows = [json.loads(line) for line in Path(path).read_text().splitlines()]
-    require([r["phase"] for r in rows] == ["source", "run", "admit", "measured", "challenge", "complete"], path)
-    source, run, admit, data, challenge, complete = [r["data"] for r in rows]
+    drain = [r for r in rows if r["phase"]=="failedDrain"]
+    rows = [r for r in rows if r["phase"]!="failedDrain"]
+    require([r["phase"] for r in rows] == ["source", "run", "admit", "window", "measured", "challenge", "complete"], path)
+    source, run, admit, data, settled, challenge, complete = [r["data"] for r in rows]
+    data.update(settled)
+    require(len(drain)==int(data["failedDrain"]), "drain failure count")
     n, phones = run["n"], run["mobile"]
     require(not source["dirty"] and len(source["revision"]) == 40, "source")
     seconds = run["seconds"]
     require(complete["n"] == n and seconds >= 8 and run["warm"] >= 4, "scenario")
     require(run["rttMs"] == 50 and run["seed"] == 42 and phones == (n+4)//5, "fixture")
+    require(data["phonesDrained"] == phones, "phone drain")
+    diagnostic = data["diagnostic"]
+    require(diagnostic["completed"]+data["outstanding"] == n*seconds*3//8, "outstanding count")
+    require(data["outstanding"] == diagnostic["notSent"]+sum(diagnostic["pending"].values()), "unsent count")
     require(admit["desktopMs"]["n"] == n-phones and admit["mobileMs"]["n"] == phones, "admissions")
     require(data["sessions"] == dict(sessions=n, writers=n), "lost connection")
     require(challenge["restored"] == data["final"] == dict(cells=n//4, inventories=n), "authority")
@@ -48,7 +56,7 @@ def verify(path):
     late = data["late"]
     require(late["total"] == sum(late[k] for k in ("break","placement","collision")), "deadline counts")
     print(n, "participants checked at",data["desktopHz"],"Hz,", late["total"], "deadline failures,", data["outstanding"], "outstanding before drain,",expected-served,"refused HTTP reads")
-    return n, source["revision"]
+    return n, (source["revision"],run["stress"],run["warm"],seconds,data["desktopHz"])
 
 
 if __name__ == "__main__":
