@@ -28,7 +28,7 @@ jobs:
       contains(github.event.head_commit.message, '[scale-step]') ||
       contains(github.event.head_commit.message, '[scale-trial]'))
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       roles: ${{ steps.plan.outputs.roles }}
       mode: ${{ steps.plan.outputs.mode }}
@@ -38,6 +38,14 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Gate the trial before choosing its start time
+        run: |
+          python3 -m unittest discover -s deploy/scale
+          python3 deploy/scale/build.py plan
       - id: plan
         env:
           MODE: ${{ inputs.mode || (contains(github.event.head_commit.message, '[scale-trial]') && 'trial' || contains(github.event.head_commit.message, '[scale-step]') && 'step' || 'pilot') }}
@@ -86,14 +94,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Build and check
+      - name: Compile worker and resolve test classpath
         timeout-minutes: 8
-        run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 -m unittest discover -s deploy/scale
-          mvn -B -ntp -pl distribution -am -Dtest=WorldDirectoryTest,MixedReceiptTest,TrialRelayTest \
-            -Dsurefire.failIfNoSpecifiedTests=false test >"$RUNNER_TEMP/build.log" 2>&1
-          test -z "$(git status --porcelain)"
+        run: python3 deploy/scale/build.py worker
       - name: Run packed worlds or preflight reserve
         run: |
           ulimit -n 16384
@@ -139,7 +142,7 @@ jobs:
   worker:
     needs: [plan, capacity]
     if: &ready >-
-      always() && needs.plan.result == 'success' &&
+      !cancelled() && needs.plan.result == 'success' &&
       (needs.capacity.result == 'success' || needs.capacity.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 55

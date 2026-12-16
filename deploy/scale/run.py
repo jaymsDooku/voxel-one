@@ -76,7 +76,7 @@ def resources(child, log, stop):
 
 
 def worker(folder, worlds, phase, times, log, emit):
-    report = Path('target/surefire-reports/TEST-dev.jayms.net.WorldDirectoryTest.xml')
+    report = Path('target/surefire-reports/TEST-dev.jayms.net.MixedReceiptTest.xml')
     cp = ET.parse(report).find("properties/property[@name='java.class.path']").get('value')
     folder.mkdir(exist_ok=True)
     args = ['java', '-Xmx8g', '-Xss512k', '-cp', cp, 'dev.jayms.net.ScaleTrial',
