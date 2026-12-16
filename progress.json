@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T15:06:25+00:00",
+  "updatedAt": "2026-12-16T15:07:59+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9349,11 +9349,26 @@
           "kind": "report",
           "label": "ft16 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-results.md"
+        },
+        {
+          "kind": "link",
+          "label": "FT-017 \u00b7 Share ordered visible detail work between depth and colour",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/437"
+        },
+        {
+          "kind": "report",
+          "label": "ft17 smoke.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft17-smoke.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft17 traces.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft17-traces.zip"
         }
       ],
       "status": "in_progress",
-      "note": "FT-016 removes a full-scene copy and saves an estimated 23.7 MiB at 1080p without optical water. Median warm p95 rose 3.2% on llvmpipe. Keep the direct path opt-in for hardware trials.",
-      "updatedAt": "2026-12-16T14:39:52+00:00"
+      "note": "#433 merged after Windows passed on retry. #437 removed 102,330 repeated chunk visits and 42,369 column checks in one 1080p diagnostic. Both modes submitted 12,026 pages per pass. Measuring uninstrumented wall times.",
+      "updatedAt": "2026-12-16T15:07:59+00:00"
     },
     {
       "id": "net-17",
