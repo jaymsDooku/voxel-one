@@ -65,6 +65,65 @@ class AlpineRidgeTest {
         return view;
     }
 
+    @Test void indexedReliefAgainstSingleBlockReference() {
+        var terrain = Terrain.detailed(748291,8,AlpineSettings.Season.WINTER);
+        var mesher = new DistantTerrainMesher(terrain,List.of());
+        var reference = render(mesher,1);
+        // Same indexed views at cf0c5d24. The smaller crop isolates the steep ridge.
+        double[] ridge = {1.16497,2.33563,4.03508};
+        double[] plateau = {.50917,.75677,.87426};
+        double[] before = {.659221,1.269423,2.175378,3.714737,5.973233,11.676572};
+        long bytes=0;
+        int row=0;
+        for (int step : new int[]{2,4,8,16,32,64}) {
+            var view = render(mesher,step);
+            double crop=0;
+            int equal=0;
+            for (int x=0;x<128;x++) for (int z=0;z<128;z++) {
+                int i=z*SIZE+x;
+                crop+=Math.abs(reference.heights[i]-view.heights[i]);
+                if (x<127 && view.heights[i]==view.heights[i+1]) equal++;
+                if (z<127 && view.heights[i]==view.heights[i+SIZE]) equal++;
+            }
+            double flat=equal/(2.*127*128);
+            crop/=128*128;
+            if (step<=8) {
+                assertTrue(crop<ridge[row]*(step==8 ? .90 : .85));
+                assertTrue(flat<plateau[row]-.01);
+            }
+            System.out.printf(Locale.ROOT,"crop %.5f flat %.5f ",crop,flat);
+            double error=0;
+            for (int i=0;i<SIZE*SIZE;i++) error+=Math.abs(reference.heights[i]-view.heights[i]);
+            assertTrue(error/(SIZE*SIZE)<before[row++]*.96);
+            bytes+=view.bytes;
+            System.out.printf(Locale.ROOT,"relief %d mae %.6f triangles %d bytes %d%n",
+                    step,error/(SIZE*SIZE),view.triangles,view.bytes);
+        }
+        long original=11743704L+3518208+960964+353632+181804+186276;
+        assertTrue(bytes<original*1.15);
+    }
+
+    @Test void fractionalQuadrantsAndNegativeEdges() {
+        var terrain = Terrain.detailed(748291,8,AlpineSettings.Season.WINTER);
+        var mesher = new DistantTerrainMesher(terrain,List.of());
+        int checked=0;
+        for (int x=-32;x<0;x+=2) for (int z=-512;z< -480;z+=2) {
+            var cell=TerrainPalette.coverage(terrain,x,z,2);
+            if (cell.quadrants()==null) {
+                assertTrue(cell.probes()==null || Arrays.stream(cell.probes()).anyMatch(t->!TerrainPalette.ground(t)));
+                continue;
+            }
+            checked++;
+            for (int dx=0;dx<2;dx++) for (int dz=0;dz<2;dz++)
+                assertEquals(TerrainPalette.coverage(terrain,x+dx,z+dz,1).top(),cell.quadrants()[2*dx+dz]);
+        }
+        assertTrue(checked>128);
+        for (int size:new int[]{32,64,128}) {
+            checkBorder(mesher.prepare(new Tile(-size,-512,size)),size,size);
+            checkBorder(mesher.prepare(new Tile(0,-512,size)),0,size);
+        }
+    }
+
     @Test void ridgeProfiles() {
         var terrain = Terrain.detailed(748291,8,AlpineSettings.Season.WINTER);
         assertEquals(632,terrain.version);
@@ -113,7 +172,7 @@ class AlpineRidgeTest {
             public int grade() { return 180; }
             public int surface(int x,int z) { return Blocks.SNOW; }
         });
-        for (int size=128;size<=1024;size*=2) {
+        for (int size=32;size<=1024;size*=2) {
             var flat = mesher.prepare(new Tile(-size,0,size));
             assertEquals(256*6,flat.ranges().base());
             assertEquals(0,flat.error());
@@ -131,6 +190,56 @@ class AlpineRidgeTest {
             Arrays.fill(covered,(int)Math.min(v[a+2],v[b+2]),(int)Math.max(v[a+2],v[b+2]),true);
         }
         for (boolean sealed : covered) assertTrue(sealed);
+    }
+
+    @Test void lowShouldersSplitInBothDirectionsButEditedAndWetCellsStayIntact() {
+        var terrain=new Terrain(748291,6);
+        var tile=new Tile(-32,-32,32);
+        var volume=new DistantVolume(new DistantTerrainMesher(terrain,List.of()),terrain,tile);
+        var structures=new DistantStructures();
+        var cells=new TerrainPalette.Coverage[16][16];
+        float[][] heights=new float[18][18];
+        for (var row:heights) Arrays.fill(row,48);
+        for (var row:cells) Arrays.fill(row,new TerrainPalette.Coverage(48,Blocks.GRASS,1,1,1,0,null,null));
+        cells[7][8]=new TerrainPalette.Coverage(48,Blocks.GRASS,1,1,1,2,new float[]{46,46,50,50},null);
+        cells[8][8]=new TerrainPalette.Coverage(48,Blocks.GRASS,1,1,1,2,new float[]{46,50,46,50},null);
+        cells[9][8]=new TerrainPalette.Coverage(48,Blocks.GRASS,1,1,1,2,new float[]{46,50,50,46},null);
+        var relief=RidgeCells.select(tile,cells,heights,structures,volume);
+        assertEquals(1,relief.width(7,8));
+        assertEquals(2,relief.depth(7,8));
+        assertEquals(2,relief.width(8,8));
+        assertEquals(1,relief.depth(8,8));
+        assertEquals(8,relief.topVertices(8,8));
+        assertEquals(16,relief.topVertices(9,8));
+        assertEquals(46,relief.height(19,17));
+        assertEquals(50,relief.height(19,16));
+        for (boolean skirts:new boolean[]{false,true}) {
+            var builder=new DistantTerrainMesher.Builder(false);
+            for (int a=7;a<=8;a++) relief.walls(builder,a,8,Blocks.GRASS,skirts);
+            var data=builder.finish();
+            var v=data.vertices();
+            int spans=0;
+            for (int i=0;i<data.indices().length;i+=6) {
+                int a=9*data.indices()[i], b=9*data.indices()[i+2];
+                if (v[a]!=16 || v[b]!=16) continue;
+                assertEquals(1,Math.abs(v[a+2]-v[b+2]));
+                if (!skirts) {
+                    assertEquals(1,v[a+3]);
+                    assertEquals(46,Math.min(v[a+1],v[b+1]));
+                    assertEquals(50,Math.max(v[a+1],v[b+1]));
+                }
+                spans++;
+            }
+            assertEquals(skirts ? 4 : 1,spans);
+        }
+        structures.index(new Protocol.Edit(-15,52,-16,Blocks.BRICKS));
+        assertNull(RidgeCells.select(tile,cells,heights,structures,volume));
+        terrain.stressGrid(new Terrain.SurfaceOverlay() {
+            public boolean contains(int x,int z) { return true; }
+            public int grade() { return 48; }
+            public int surface(int x,int z) { return x== -15 ? Blocks.WATER : Blocks.GRASS; }
+        });
+        for (int step:new int[]{2,4}) assertNull(TerrainPalette.coverage(terrain,-16,-16,step).quadrants());
     }
 
     @Test void mixedCellWallOwnershipSwitchesMidEdgeAndSkirtsStopAtLowerGrade() {
