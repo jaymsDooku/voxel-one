@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T19:00:47+00:00",
+  "updatedAt": "2026-12-16T19:17:16+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9569,11 +9569,21 @@
           "kind": "link",
           "label": "Pilot",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49878789189"
+        },
+        {
+          "kind": "link",
+          "label": "500-client result",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49879267773"
+        },
+        {
+          "kind": "link",
+          "label": "12 worlds",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49882367310"
         }
       ],
       "status": "in_progress",
-      "note": "Two colocated 250-session worlds passed at 8 Hz over 30 seconds. Testing hosted replacement and saved state before increasing the number of worlds. Independent harness review started.",
-      "updatedAt": "2026-12-16T19:00:47+00:00"
+      "note": "Verified the two-world 500-client 8 Hz pilot after host loss. Both saves matched. Recovery took 99.843 seconds. Started the 3,000-client test across twelve worlds.",
+      "updatedAt": "2026-12-16T19:17:16+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
