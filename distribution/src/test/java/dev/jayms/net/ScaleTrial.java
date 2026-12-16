@@ -7,6 +7,7 @@ import java.net.ServerSocket;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicIntegerArray;
 
 import static dev.jayms.GameIdentity.SANDBOX;
 import static dev.jayms.net.AdmissionStage.check;
@@ -212,9 +213,71 @@ public final class ScaleTrial {
         }
     }
 
+    final AtomicIntegerArray wire=new AtomicIntegerArray(N);
+
+    static int neighbor(int i) { return i/GROUP*GROUP+(i%GROUP+1)%GROUP; }
+
+    long flushedMoves() {
+        return server.metricsSnapshot().sent().get(ServerMetrics.Family.MOVE).messages();
+    }
+
+    // Prime each direction at its measured cadence up to the common boundary.
+    // Negative sequence numbers distinguish warmup from measured movement.
+    Map<String,Long> prime(long start) {
+        long flushed=flushedMoves();
+        for (int i=0;i<N;i++) {
+            int index=i, source=clients[neighbor(i)].id;
+            wire.set(i,Integer.MIN_VALUE);
+            clients[i].probe=(type,p) -> {
+                if (type==Protocol.MOVE && p.id()==source) wire.set(index,(int)p.yaw());
+            };
+        }
+        int ticks=Math.toIntExact((start-nanoTime())*HZ/SECOND);
+        check(ticks>=3*HZ,"short pre-roll");
+        for (int tick=-ticks;tick<0;tick++) {
+            for (int stripe=0;stripe<25;stripe++) {
+                until(start+tick*SECOND/HZ+stripe*SECOND/(25*HZ));
+                for (int i=stripe;i<N;i+=25) {
+                    poll(i);
+                    var c=clients[i];
+                    check(c.offerMove(pose(i,c.id,tick)),"prime");
+                }
+            }
+        }
+        until(start);
+        active();
+        int oldest=0;
+        for (int i=0;i<N;i++) {
+            int value=wire.get(i);
+            if (value>=0 || value< -3*HZ) stale(i,0,value,0);
+            oldest=Math.min(oldest,value);
+        }
+        return Map.of("ticks",(long)ticks,"flushedMoves",flushedMoves()-flushed,
+                "oldestWireTick",(long)oldest);
+    }
+
+    void stale(int i,int tick,float yaw,long lag) {
+        int source=clients[neighbor(i)].id;
+        var latest=clients[i].players.get(source);
+        int received=wire.get(i);
+        var owner=server.inspect(() -> {
+            var players=(Map<?,?>)MixedHost.field(server,"peers");
+            var peer=players.get(source);
+            return peer==null ? Integer.MIN_VALUE : (int)((Protocol.Pose)MixedHost.field(peer,"pose")).yaw();
+        });
+        record("stale",Map.of("client",i,"tick",tick,"sampled",yaw,"wire",received,
+                "polled",latest==null?Integer.MIN_VALUE:(int)latest.yaw(),"owner",owner,"flushedMoves",flushedMoves(),
+                "relayLagNs",relay.maxLag,"dispatchLagNs",lag,"traffic",meter.read()));
+        throw new AssertionError("stale "+i+" "+tick+" "+yaw+" "+relay.maxLag+" "+lag);
+    }
+
     void play() {
         long utc=currentTimeMillis(), now=nanoTime();
         boolean preflight=phase.equals("preflight");
+        // Preflight covers the worst alignment delay in addition to four seconds of priming.
+        long lead=preflight ? 14000 : 4000;
+        utc+=lead;
+        now+=lead*MS;
         long end=preflight ? utc+30000 : phase.equals("victim") ? steady+10000 : finish;
         int windows=Math.toIntExact((end-utc)/10000);
         long begin=end-windows*10000L;
@@ -225,9 +288,9 @@ public final class ScaleTrial {
         int total=restore ? 0 : windows*10-3;
         var edits=new MixedReceipt[8];
         for (int g=0;g<8;g++) edits[g]=new MixedReceipt(start+500_000_000L+g*25_000_000L,total);
-        until(start);
+        var primed=prime(start);
         meter.read();
-        record("start",Map.of("windows",windows,"begin",begin,"hz",HZ));
+        record("start",Map.of("windows",windows,"begin",begin,"hz",HZ,"prime",primed));
         float[] last=new float[N];
         for (int w=0;w<windows;w++) {
             long lag=0;
@@ -245,12 +308,12 @@ public final class ScaleTrial {
                         check(c.offerMove(pose(i,c.id,tick+1)),"move");
                         moved[i]++;
                         if (i%GROUP==0 && i<8*GROUP) edit(i,edits[i/GROUP],tick+1);
-                        int peer=i/GROUP*GROUP+(i%GROUP+1)%GROUP;
+                        int peer=neighbor(i);
                         var remote=c.remotePlayers.get(clients[peer].id);
                         if (tick>=2*HZ) {
                             check(remote!=null,"peer "+i);
                             float yaw=remote.sample(nanoTime()).yaw();
-                            if (!(yaw<=tick+2 && yaw>=tick-3*HZ)) throw new AssertionError("stale "+i+" "+tick+" "+yaw+" "+relay.maxLag+" "+lag);
+                            if (!(yaw<=tick+2 && yaw>=tick-3*HZ)) stale(i,tick,yaw,lag);
                             if (yaw>last[i]) progress[i]++;
                             last[i]=yaw;
                         }
@@ -273,7 +336,23 @@ public final class ScaleTrial {
                 "dispatch",dispatch,"edits",latency));
     }
 
-    void run(CyclicBarrier barrier) throws Exception {
+    // MIXED readers can pause after eight unconsumed city updates. Do not
+    // suspend polling on the first world while the other finishes login.
+    void awaitAdmissions(CountDownLatch ready) throws InterruptedException {
+        ready.countDown();
+        long next=nanoTime();
+        while (!ready.await(25,TimeUnit.MILLISECONDS)) {
+            boolean send=nanoTime()>=next;
+            if (send) next=nanoTime()+SECOND;
+            for (int i=0;i<N;i++) {
+                poll(i);
+                var c=clients[i];
+                if (send) check(c.offerMove(pose(i,c.id,0)),"waiting");
+            }
+        }
+    }
+
+    void run(CyclicBarrier barrier,CountDownLatch ready) throws Exception {
         long launched=nanoTime();
         var tls=SecureTransport.server(root.resolve("tls-"+id));
         pin=tls.fingerprint();
@@ -295,14 +374,7 @@ public final class ScaleTrial {
             });
             barrier.await();
             admit();
-            barrier.await();
-            for (int round=0;round<8;round++) {
-                for (int i=0;i<N;i++) {
-                    poll(i);
-                    clients[i].move(pose(i,clients[i].id,0));
-                }
-                Thread.sleep(500);
-            }
+            awaitAdmissions(ready);
             play();
             long before=nanoTime();
             host.persist();
@@ -360,9 +432,10 @@ public final class ScaleTrial {
         finally { pool.shutdownNow(); }
         worlds.get(0).record("provision",Map.of("us",(nanoTime()-start)/1000,"phase",phase));
         var barrier=new CyclicBarrier(worlds.size(),() -> routes(worlds));
+        var ready=new CountDownLatch(worlds.size());
         var threads=new ArrayList<Thread>();
         for (var w:worlds) threads.add(new Thread(() -> {
-            try { w.run(barrier); }
+            try { w.run(barrier,ready); }
             catch (Throwable t) { t.printStackTrace(); exit(1); }
         }));
         for (var t:threads) t.start();

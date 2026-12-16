@@ -94,6 +94,51 @@ the eight elapsed seconds from 110 to 118, with 2,038 threads.
 We chose this two-world layout at 8 Hz for all hosted stages. The trial
 does not establish 20 Hz capacity.
 
+## Alignment regression
+
+[Run 49883294263](https://github.com/jaymsDooku/voxel-one/actions/runs/49883294263)
+failed before steady play. Worker 3 finished admission 9.249 seconds
+before its first movement window. The original driver sent eight bursts
+of identical poses 500 ms apart, then stopped polling until the next
+aligned boundary. At tick 25, client 0 still sampled yaw zero, behind the
+three-second limit. A local two-world reproduction with the same world
+IDs saw the server process movement 16 while the receiving client's
+network reader, polled pose and interpolated sample still reported zero.
+This local delay preceded interpolation. The hosted trace cannot isolate
+which stage stalled.
+
+The driver now polls while waiting for the other world to finish login.
+Both worlds move at the test cadence during the four-second lead and
+the entire alignment wait. Preflight exercises a 14-second lead, covering
+the worst ten-second wait. Negative movement sequences distinguish this
+interval from window traffic. Each start event records the number of
+ticks sent, the server's successfully flushed movement count, and the
+oldest sequence decoded by a designated peer's network reader across
+all 250 clients. The step and trial require a recent negative sequence
+before play. The original pilot has no such field and remains replayable.
+Every measured window retains the same freshness, movement, edit and
+latency gates.
+
+A local run using continuous movement for 11.66 seconds before the
+aligned start completed seven ten-second windows on both worlds and
+verified 536 edits per world. A separate local run with the full 14-second
+preflight lead completed 111 ticks before alignment. Worlds 6 and 7
+flushed 110,580 and 110,572 movement messages respectively. The oldest
+decoded peer was two ticks behind on each. Both worlds passed 30 seconds
+with at least 63 advancing samples per client per ten seconds.
+
+After that checkpoint, a scratch-only comparison restored the old four
+seconds of identical poses and withheld polls for ten seconds. All 500
+clients had exhausted their eight city install permits by the time polling
+resumed. After 36 further ticks (4.5 seconds), the servers had flushed
+35,597 and 35,523 more movement messages, but the client 0 probes on
+both worlds still saw yaw zero from their selected peers. At that point
+only two and three clients respectively still had all permits in use.
+This confirms local read-side pressure during the pause. The aggregate
+flush counts cannot locate the remaining per-connection delay or prove
+that the same mechanism caused the hosted failure. The comparison does
+not run during qualification.
+
 ## Loss and recovery
 
 The pilot and step each prove two disposable worlds on an allocated

@@ -95,7 +95,7 @@ def clock(rows):
         last = r['mono']
 
 
-def world(rows, i, phase, epoch, steady, finish):
+def world(rows, i, phase, epoch, steady, finish, require_prime=True):
     restoring = phase == 'restore'
     counted = phase in ('victim', 'survivor')
     clock(rows)
@@ -108,6 +108,13 @@ def world(rows, i, phase, epoch, steady, finish):
     result = admission(joined['data'], i, restoring)
     require(joined['mono']-launched['mono'] >= joined['data']['elapsedMs']-5, 'admission before launch')
     config = start['data']
+    # The recorded pilot predates continuous alignment and has no prime field.
+    if require_prime or 'prime' in config:
+        prime = config.get('prime', {})
+        require(integer(prime.get('ticks'), (13 if phase == 'preflight' else 3)*HZ)
+                and prime['ticks'] <= 14*HZ and integer(prime.get('flushedMoves'), N)
+                and type(prime.get('oldestWireTick')) is int
+                and -3*HZ <= prime['oldestWireTick'] < 0, 'alignment freshness')
     begin = config['begin']
     require(integer(begin) and config['hz'] == HZ and abs(start['utc']-begin) <= 500
             and config['windows'] == len(samples) and samples, 'windows')
@@ -238,7 +245,7 @@ def verify(traces, mode, epoch, run, attempt, head):
                 clock([provision]+stream)
                 require(stream[-1]['utc'] <= last['utc']+100 and
                         (label != 'victim' or last['utc']-stream[-1]['utc'] <= 2000), 'barrier')
-                result = world(stream, i, label, epoch, steady, finish)
+                result = world(stream, i, label, epoch, steady, finish, mode != 'pilot')
                 if label == 'restore':
                     restored[i] = result
                 elif label != 'preflight':

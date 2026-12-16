@@ -30,7 +30,8 @@ def packed(phase, begin, windows, delay=70000, assigned=None, seconds=60):
             row('interactive', begin-5000, players=250, seed=42+i, elapsedMs=50000,
                 names=[f'scale{i}p{j}' for j in range(250)], lookupUs=[5]*250, network=NETWORK,
                 attempts=[j*200 for j in range(250)], ready=[j*200+150 for j in range(250)]),
-            row('start', begin, begin=begin, windows=windows, hz=HZ),
+            row('start', begin, begin=begin, windows=windows, hz=HZ,
+                prime=dict(ticks=14*HZ, flushedMoves=30000, oldestWireTick=-2)),
         ]
         for n in range(1, windows+1):
             stream.append(row('sample', begin+n*10000, players=250, errors=0, minMovePoll=10*HZ,
@@ -150,6 +151,7 @@ class Gate(unittest.TestCase):
             return next(r for r in t['0'] if r['event'] == name)
 
         cases = {
+            'stale before play': lambda t: event(t, 'start')['data']['prime'].update(oldestWireTick=-25),
             'missing role': lambda t: t.pop('0'),
             'duplicate host': lambda t: t['0'][0]['data'].update(host='b'*64),
             'mixed attempts': lambda t: t['0'][0]['data'].update(attempt='2'),

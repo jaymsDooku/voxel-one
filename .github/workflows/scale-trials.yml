@@ -1,4 +1,5 @@
 # The 500-client pilot passed in run 49879267773 before the 12-world step.
+# Keep movement and polling active through alignment after run 49883294263.
 name: Sandbox scale trials
 on:
   workflow_dispatch:
