@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T00:17:12+00:00",
+  "updatedAt": "2026-12-16T00:53:47+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8957,8 +8957,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "Independent review passed for seasonal Alpine detail. Matched winter and summer views use Linux Mesa software rendering, seed 748291, year 8. Winter snow-terrace banding fell from 12.25% to 0.32% high-contrast vertical differences in the measured crop. Awaiting CI.",
-      "updatedAt": "2026-12-16T00:17:12+00:00"
+      "note": "Five of six changes merged, including Alpine ridge geometry and seasonal lighting. PR #414 now includes the concurrent draw-loop refactor. Independent review and CI are running again on 08dbbfa6 alongside the winter approach and retreat replay.",
+      "updatedAt": "2026-12-16T00:53:47+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
