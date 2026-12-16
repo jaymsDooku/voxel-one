@@ -114,116 +114,162 @@ public final class WorldLighting implements AutoCloseable {
         Object completionKey=pending==null?key:SkyVisibilityScheduler.ceilingKey(prepared,world,submittedX,submittedZ);
         return updateInternal(world,px,pz,actualX,actualZ,skyStrength,dynamicSky,prepared==null?null:prepared.data,key,completionKey,deadline,allowPrepare,true,collect);
     }
-    private LightVolume updateInternal(World world,float px,float pz,float actualX,float actualZ,float skyStrength,boolean dynamicSky,WorldSkyVisibility globalSky,Object globalSkyKey,Object completionKey,long deadline,boolean allowPrepare,boolean relevant,boolean collect){
-        int trace=dev.jayms.OwnerTrace.begin("gi.update");try{
-        if(world.isClosed()||System.nanoTime()>=deadline)return null;
-        int cx = Math.floorDiv((int) Math.floor(px), 16) * 16,
-                cz = Math.floorDiv((int) Math.floor(pz), 16) * 16;
-        LightVolume result = null;
-        if (collect && pending != null && pending.isDone()) {
-            try {
-                var baked = pending.get();
-                boolean focusMatches=relevant?Math.abs(actualX-submittedX)<=80&&Math.abs(actualZ-submittedZ)<=80:submittedX==cx&&submittedZ==cz;
-                if (submittedCapture.valid(world,submittedX,submittedZ)&&submittedModels==world.models().revision()&&submittedWorld==world&&submittedRevision == Capture.stamp(world,submittedX,submittedZ)
-                        && focusMatches
-                        && submittedAmbient == skyStrength && submittedSeparateSky==dynamicSky && Objects.equals(submittedSkyKey,completionKey)) {
-                    completed++;result = baked;
-                    revision = submittedRevision;acceptedModels=submittedModels;acceptedCapture=submittedCapture;
-                    ambient = submittedAmbient;
-                    separateSky=submittedSeparateSky;skyKey=submittedSkyKey;acceptedWorld=world;
-                    centerX = submittedX;
-                    centerZ = submittedZ;
-                }else rejected++;
-            } catch (Exception e) {
-                throw new IllegalStateException("Voxel lighting failed", e);
-            } finally {
-                pending = null;submittedCapture.releasePayload();submittedCapture=null;
+    private LightVolume updateInternal(World world, float px, float pz, float actualX, float actualZ,
+                                       float skyStrength, boolean dynamicSky, WorldSkyVisibility globalSky,
+                                       Object globalSkyKey, Object completionKey, long deadline,
+                                       boolean allowPrepare, boolean predicted, boolean collect) {
+        int trace = OwnerTrace.begin("gi.update");
+        try {
+            if (world.isClosed() || System.nanoTime() >= deadline) return null;
+            int cx = Math.floorDiv((int) Math.floor(px), 16) * 16;
+            int cz = Math.floorDiv((int) Math.floor(pz), 16) * 16;
+            if (collect && bakeDone()) {
+                boolean inFocus = predicted
+                        ? Math.abs(actualX - submittedX) <= 80 && Math.abs(actualZ - submittedZ) <= 80
+                        : submittedX == cx && submittedZ == cz;
+                LightVolume result = collectBake(world, inFocus, skyStrength, dynamicSky, completionKey);
+                // Let the caller occupy the GPU slot before considering another capture.
+                if (result != null) return result;
             }
+            if (allowPrepare && pending == null && needsBake(world, cx, cz, skyStrength, dynamicSky, globalSkyKey)) {
+                Capture prepared = prepareCapture(world, cx, cz, deadline);
+                if (prepared != null) submitBake(prepared, skyStrength, dynamicSky, globalSky, globalSkyKey);
+            }
+            return null;
+        } finally {
+            OwnerTrace.end(trace, 0);
         }
-        // Let the caller occupy the GPU slot before considering another capture.
-        if (result == null && allowPrepare && pending == null
-                && (acceptedCapture==null||!acceptedCapture.valid(world,cx,cz)||acceptedModels!=world.models().revision()||acceptedWorld!=world||cx != centerX
-                        || cz != centerZ
-                        || revision != Capture.stamp(world,cx,cz)
-                        || ambient != skyStrength || separateSky!=dynamicSky || !Objects.equals(skyKey,globalSkyKey))) {
-            if(capture==null||!capture.valid(world,cx,cz)){if(capture!=null)captureRestarts++;capture=new Capture(world,cx,cz);}
-            if(!capture.pump(deadline))return result;
-            if(!capture.valid(world,cx,cz)){capture=null;return result;}
-            var prepared=capture;capture=null;submittedCapture=prepared;submitted++;
-            submittedSkyKey=globalSkyKey;submittedWorld=world;
-            submittedAmbient = skyStrength;
-            submittedSeparateSky=dynamicSky;
-            submittedX = cx;
-            submittedZ = cz;
-            submittedRevision = prepared.stamp;submittedModels=prepared.modelsRevision;
-            int baseY=prepared.y;
-            var chunks=prepared.chunks;
-            var overrides=prepared.overrides;var ceilings=prepared.ceilings;
-            var timing=finishedWorkerTiming;long workerTicket=submitted;
-            long seed = world.terrain().seed;
-            int generatorVersion = world.terrain().version;
-            var stressGrid = world.terrain().stressGrid();
-            ModelLibrary models = prepared.models;
-            var task =
-                    new dev.jayms.PublishedFuture<LightVolume>(
-                            () -> {
-                                long started=System.nanoTime();var bean=java.lang.management.ManagementFactory.getThreadMXBean();long cpu=bean.isCurrentThreadCpuTimeSupported()?bean.getCurrentThreadCpuTime():-1;
-                                var terrain = new Terrain(seed, generatorVersion);
-                                terrain.stressGrid(stressGrid);
-                                WorldVoxels fallback = new WorldVoxels(terrain);
+    }
 
-                                var bakedField=LightVolume.bake(
-                                        cx - 48,
-                                        baseY,
-                                        cz - 48,
-                                        96,
-                                        128,
-                                        96,
-                                        skyStrength,
-                                        new LightVolume.Sampler() {
-                                            public float skyVisibility(float x,float y,float z){return WorldLighting.skyVisibility(globalSky,ceilings,cx,cz,x,y,z);}
-                                            private final Map<Integer, SparseVoxelOctree> geometry =
-                                                    new HashMap<>();
-
-                                            private SparseVoxelOctree cell(int x, int y, int z) {
-                                                int slot=(x-cx+48)/16+6*((y-baseY)/16+8*((z-cz+48)/16));
-                                                var octree=chunks[slot];var cells=overrides[slot];
-                                                var override=cells==null?null:cells[Math.floorMod(x,16)+16*(Math.floorMod(y,16)+16*Math.floorMod(z,16))];
-                                                return octree == null
-                                                        ? override==null?fallback.cell(x,y,z):override
-                                                        : octree.region(
-                                                                Math.floorMod(x, 16) * 16,
-                                                                Math.floorMod(y, 16) * 16,
-                                                                Math.floorMod(z, 16) * 16,
-                                                                16);
-                                            }
-
-                                            public int value(int x, int y, int z) {
-                                                int slot=(x-cx+48)/16+6*((y-baseY)/16+8*((z-cz+48)/16));
-                                                var root=chunks[slot];var cells=overrides[slot];var override=cells==null?null:cells[Math.floorMod(x,16)+16*(Math.floorMod(y,16)+16*Math.floorMod(z,16))];
-                                                int value=root!=null?root.uniform(Math.floorMod(x,16)*16,Math.floorMod(y,16)*16,Math.floorMod(z,16)*16,16):override!=null?override.uniform(0,0,0,16):WorldVoxels.encode(terrain.block(x,y,z));
-                                                return WorldVoxels.decode(value) == Blocks.PARTIAL || Blocks.isModel(WorldVoxels.decode(value))
-                                                        ? -1
-                                                        : value;
-                                            }
-
-                                            public SparseVoxelOctree detail(int x, int y, int z) {
-                                                var tree = cell(x, y, z);
-                                                int type =
-                                                        WorldVoxels.decode(
-                                                                tree.uniform(0, 0, 0, 16));
-                                                if (!Blocks.isModel(type)) return tree;
-                                                return geometry.computeIfAbsent(
-                                                        type, id -> modelGeometry(models.get(id)));
-                                            }
-                                        },dynamicSky);
-                                long endCpu=bean.isCurrentThreadCpuTimeSupported()?bean.getCurrentThreadCpuTime():-1;timing.set(new WorkerTiming(workerTicket,System.nanoTime()-started,cpu<0||endCpu<0?-1:endCpu-cpu));return bakedField;
-                            });
-            pending=task;worker.execute(task);
+    private LightVolume collectBake(World world, boolean inFocus, float skyStrength,
+                                    boolean dynamicSky, Object completionKey) {
+        try {
+            LightVolume baked = pending.get();
+            if (!submittedCapture.valid(world, submittedX, submittedZ)
+                    || submittedModels != world.models().revision() || submittedWorld != world
+                    || submittedRevision != Capture.stamp(world, submittedX, submittedZ)
+                    || !inFocus || submittedAmbient != skyStrength || submittedSeparateSky != dynamicSky
+                    || !Objects.equals(submittedSkyKey, completionKey)) {
+                rejected++;
+                return null;
+            }
+            completed++;
+            revision = submittedRevision;
+            acceptedModels = submittedModels;
+            acceptedCapture = submittedCapture;
+            ambient = submittedAmbient;
+            separateSky = submittedSeparateSky;
+            skyKey = submittedSkyKey;
+            acceptedWorld = world;
+            centerX = submittedX;
+            centerZ = submittedZ;
+            return baked;
+        } catch (Exception e) {
+            throw new IllegalStateException("Voxel lighting failed", e);
+        } finally {
+            pending = null;
+            submittedCapture.releasePayload();
+            submittedCapture = null;
         }
-        return result;
+    }
 
-        }finally{dev.jayms.OwnerTrace.end(trace,0);}
+    private boolean needsBake(World world, int cx, int cz, float skyStrength, boolean dynamicSky, Object key) {
+        return acceptedCapture == null || !acceptedCapture.valid(world, cx, cz)
+                || acceptedModels != world.models().revision() || acceptedWorld != world
+                || cx != centerX || cz != centerZ || revision != Capture.stamp(world, cx, cz)
+                || ambient != skyStrength || separateSky != dynamicSky || !Objects.equals(skyKey, key);
+    }
+
+    private Capture prepareCapture(World world, int cx, int cz, long deadline) {
+        if (capture == null || !capture.valid(world, cx, cz)) {
+            if (capture != null) captureRestarts++;
+            capture = new Capture(world, cx, cz);
+        }
+        if (!capture.pump(deadline)) return null;
+        Capture prepared = capture;
+        capture = null;
+        return prepared.valid(world, cx, cz) ? prepared : null;
+    }
+
+    private void submitBake(Capture prepared, float skyStrength, boolean dynamicSky,
+                            WorldSkyVisibility globalSky, Object globalSkyKey) {
+        World world = prepared.world;
+        int cx = prepared.x, cz = prepared.z;
+        submittedCapture = prepared;
+        submitted++;
+        submittedSkyKey = globalSkyKey;
+        submittedWorld = world;
+        submittedAmbient = skyStrength;
+        submittedSeparateSky = dynamicSky;
+        submittedX = cx;
+        submittedZ = cz;
+        submittedRevision = prepared.stamp;
+        submittedModels = prepared.modelsRevision;
+        int baseY=prepared.y;
+        var chunks=prepared.chunks;
+        var overrides=prepared.overrides;var ceilings=prepared.ceilings;
+        var timing=finishedWorkerTiming;long workerTicket=submitted;
+        long seed = world.terrain().seed;
+        int generatorVersion = world.terrain().version;
+        var stressGrid = world.terrain().stressGrid();
+        ModelLibrary models = prepared.models;
+        var task =
+                new dev.jayms.PublishedFuture<LightVolume>(
+                        () -> {
+                            long started=System.nanoTime();var bean=java.lang.management.ManagementFactory.getThreadMXBean();long cpu=bean.isCurrentThreadCpuTimeSupported()?bean.getCurrentThreadCpuTime():-1;
+                            var terrain = new Terrain(seed, generatorVersion);
+                            terrain.stressGrid(stressGrid);
+                            WorldVoxels fallback = new WorldVoxels(terrain);
+
+                            var bakedField=LightVolume.bake(
+                                    cx - 48,
+                                    baseY,
+                                    cz - 48,
+                                    96,
+                                    128,
+                                    96,
+                                    skyStrength,
+                                    new LightVolume.Sampler() {
+                                        public float skyVisibility(float x,float y,float z){return WorldLighting.skyVisibility(globalSky,ceilings,cx,cz,x,y,z);}
+                                        private final Map<Integer, SparseVoxelOctree> geometry =
+                                                new HashMap<>();
+
+                                        private SparseVoxelOctree cell(int x, int y, int z) {
+                                            int slot=(x-cx+48)/16+6*((y-baseY)/16+8*((z-cz+48)/16));
+                                            var octree=chunks[slot];var cells=overrides[slot];
+                                            var override=cells==null?null:cells[Math.floorMod(x,16)+16*(Math.floorMod(y,16)+16*Math.floorMod(z,16))];
+                                            return octree == null
+                                                    ? override==null?fallback.cell(x,y,z):override
+                                                    : octree.region(
+                                                            Math.floorMod(x, 16) * 16,
+                                                            Math.floorMod(y, 16) * 16,
+                                                            Math.floorMod(z, 16) * 16,
+                                                            16);
+                                        }
+
+                                        public int value(int x, int y, int z) {
+                                            int slot=(x-cx+48)/16+6*((y-baseY)/16+8*((z-cz+48)/16));
+                                            var root=chunks[slot];var cells=overrides[slot];var override=cells==null?null:cells[Math.floorMod(x,16)+16*(Math.floorMod(y,16)+16*Math.floorMod(z,16))];
+                                            int value=root!=null?root.uniform(Math.floorMod(x,16)*16,Math.floorMod(y,16)*16,Math.floorMod(z,16)*16,16):override!=null?override.uniform(0,0,0,16):WorldVoxels.encode(terrain.block(x,y,z));
+                                            return WorldVoxels.decode(value) == Blocks.PARTIAL || Blocks.isModel(WorldVoxels.decode(value))
+                                                    ? -1
+                                                    : value;
+                                        }
+
+                                        public SparseVoxelOctree detail(int x, int y, int z) {
+                                            var tree = cell(x, y, z);
+                                            int type =
+                                                    WorldVoxels.decode(
+                                                            tree.uniform(0, 0, 0, 16));
+                                            if (!Blocks.isModel(type)) return tree;
+                                            return geometry.computeIfAbsent(
+                                                    type, id -> modelGeometry(models.get(id)));
+                                        }
+                                    },dynamicSky);
+                            long endCpu=bean.isCurrentThreadCpuTimeSupported()?bean.getCurrentThreadCpuTime():-1;timing.set(new WorkerTiming(workerTicket,System.nanoTime()-started,cpu<0||endCpu<0?-1:endCpu-cpu));return bakedField;
+                        });
+        pending = task;
+        worker.execute(task);
     }
 
     /**
