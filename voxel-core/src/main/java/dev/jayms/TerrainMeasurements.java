@@ -37,7 +37,10 @@ final class TerrainMeasurements {
             changed |= plan.changesSplit(tile, error);
     }
 
-    boolean due(long now, boolean drained) {
-        return changed && drained && passes < 6 && now - lastPlan >= 250_000_000L;
+    boolean due(long now, boolean settled, boolean pressure) {
+        // Learn from the initial resident cut even when it fills the cache.
+        // Re-ranking deferred siblings repeatedly would evict camera detail.
+        int limit = pressure ? 1 : 6;
+        return changed && settled && passes < limit && now - lastPlan >= 250_000_000L;
     }
 }

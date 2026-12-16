@@ -245,9 +245,10 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private void updatePlan(int px, int pz) {
         long now = System.nanoTime();
         boolean moved = plan == null || planDirty || px != centerX || pz != centerZ;
-        // Re-ranking deferred siblings on every drain would repeatedly evict camera detail.
-        boolean drained = cache.deferred() == 0 && pending.isEmpty() && meshes.size() == cache.limit();
-        if (!moved && !measurements.due(now, drained)) return;
+        // Deferred families cannot arrive until the plan changes. Wait only for admitted work.
+        boolean settled = pending.isEmpty() && meshes.size() == cache.limit()
+                && cache.firstMissing(meshes.keySet()) == cache.limit();
+        if (!moved && !measurements.due(now, settled, cache.deferred() > 0)) return;
 
         planDirty = false;
         boolean jump = plan == null || Math.max(Math.abs(px - centerX), Math.abs(pz - centerZ)) >= 512;
