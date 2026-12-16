@@ -116,17 +116,66 @@ public final class GraphicsProfile {
         if(preset!=Preset.CUSTOM&&!values.equals(preset(preset).values))preset=Preset.CUSTOM;
         return new GraphicsProfile(preset,values);
     }
+    private record LegacySetting(String property, Key key) {}
+
+    private static final List<LegacySetting> LEGACY_SETTINGS = List.of(
+            new LegacySetting("renderScale", Key.SCALE),
+            new LegacySetting("dynamicResolution", Key.DYNAMIC),
+            new LegacySetting("targetFrameMillis", Key.TARGET),
+            new LegacySetting("atmosphereQuality", Key.ATMOSPHERE),
+            new LegacySetting("shadows", Key.SHADOWS),
+            new LegacySetting("taa", Key.AA),
+            new LegacySetting("ao", Key.AO),
+            new LegacySetting("contactShadows", Key.CONTACT),
+            new LegacySetting("reflections", Key.REFLECTIONS),
+            new LegacySetting("screenGi", Key.GI),
+            new LegacySetting("bloom", Key.BLOOM),
+            new LegacySetting("clouds", Key.CLOUDS),
+            new LegacySetting("autoExposure", Key.AUTO_EXPOSURE),
+            new LegacySetting("exposure", Key.EXPOSURE),
+            new LegacySetting("overviewHaze", Key.HAZE));
+
     /** Import valid old shared rows. Graphics-owned values win after migration. */
-    public static GraphicsProfile fromLegacy(GraphicsProfile base,Properties legacy) {
-        GraphicsProfile p=base;
-        String[][] rows={{"renderScale","SCALE"},{"dynamicResolution","DYNAMIC"},{"targetFrameMillis","TARGET"},{"atmosphereQuality","ATMOSPHERE"},{"shadows","SHADOWS"},{"taa","AA"},{"ao","AO"},{"contactShadows","CONTACT"},{"reflections","REFLECTIONS"},{"screenGi","GI"},{"bloom","BLOOM"},{"clouds","CLOUDS"},{"autoExposure","AUTO_EXPOSURE"},{"exposure","EXPOSURE"},{"overviewHaze","HAZE"}};
-        for(String[] row:rows){String value=legacy.getProperty(row[0]);if(value==null)continue;Key key=Key.valueOf(row[1]);
-            try{if(List.of(Key.DYNAMIC,Key.SHADOWS,Key.AA,Key.AO,Key.CONTACT,Key.REFLECTIONS,Key.GI,Key.BLOOM,Key.CLOUDS,Key.AUTO_EXPOSURE).contains(key)){
-                if(!value.equals("true")&&!value.equals("false"))continue;boolean on=Boolean.parseBoolean(value);
-                value=key==Key.AA?(on?"TAA":p.get(key).startsWith("MSAA")?p.get(key):"OFF"):key==Key.SHADOWS?(on?(p.get(key).equals("OFF")?"HIGH":p.get(key)):"OFF"):on?"ON":"OFF";
-            }p=p.with(key,value);}catch(IllegalArgumentException ignored){}
-        }return p;
+    public static GraphicsProfile fromLegacy(GraphicsProfile base, Properties legacy) {
+        GraphicsProfile profile = base;
+        for (LegacySetting setting : LEGACY_SETTINGS) {
+            String value = legacy.getProperty(setting.property());
+            if (value == null) continue;
+            try {
+                Key key = setting.key();
+                profile = profile.with(key, profile.legacyValue(key, value));
+            } catch (IllegalArgumentException ignored) {
+                // A malformed row must not prevent importing other preferences.
+            }
+        }
+        return profile;
     }
+
+    private String legacyValue(Key key, String value) {
+        return switch (key) {
+            case DYNAMIC, AO, CONTACT, REFLECTIONS, GI, BLOOM, CLOUDS, AUTO_EXPOSURE ->
+                    legacyEnabled(value) ? "ON" : "OFF";
+            case AA -> {
+                if (legacyEnabled(value)) yield "TAA";
+                // Disabling temporal AA leaves an existing multisample mode intact.
+                yield get(key).startsWith("MSAA") ? get(key) : "OFF";
+            }
+            case SHADOWS -> {
+                if (!legacyEnabled(value)) yield "OFF";
+                yield get(key).equals("OFF") ? "HIGH" : get(key);
+            }
+            default -> value;
+        };
+    }
+
+    private static boolean legacyEnabled(String value) {
+        return switch (value) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException("Invalid legacy boolean");
+        };
+    }
+
     public static Loaded load(Path file){GraphicsProfile p=preset(Preset.BALANCED);String warning="";if(!Files.exists(file)){Path legacy=file.resolveSibling("rendering.properties");try{if(Files.isRegularFile(legacy)&&Files.size(legacy)<=65536){var props=new Properties();try(var reader=Files.newBufferedReader(legacy)){props.load(reader);}p=fromLegacy(p,props);warning="Imported saved Rendering preferences.";}}catch(IOException|IllegalArgumentException e){warning="Invalid legacy rendering preferences ignored.";}}
         try {if(Files.exists(file)){if(Files.size(file)>65536)throw new IOException("Profile too large");var props=new Properties();try(var reader=Files.newBufferedReader(file)){props.load(reader);}p=parse(props);}}
         catch(IOException|IllegalArgumentException e){warning="Invalid graphics profile; defaults restored.";}
