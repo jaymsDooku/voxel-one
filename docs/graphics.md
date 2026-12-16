@@ -2,6 +2,28 @@
 
 Desktop Sandbox and Voxel City One use the same local Graphics screen. Open Escape, then Graphics (G). Controls and city Saves remain in the menu. Tab changes pages; arrows select/edit rows; F1 opens full help. The mouse selects rows, tabs and buttons; the wheel scrolls. Small windows keep the same keyboard controls. Graphics uses GLFW content scale for layout, text and hit targets; HUD targets remain at native framebuffer resolution. A 200% layout can be exercised in the desktop fixture; actual Windows scaling still needs its packaged-client check. Apply creates renderer resources once. Editing a row changes only the draft; Cancel discards it. Reset changes the draft to Balanced and touches graphics only.
 
+## Tune terrain while you play
+
+Press **F2** in either desktop game, in first person, third person or the F6 overview. The panel releases the pointer and hides the other HUD elements while the world keeps running. The F3 statistics header shows the current shortcut. Rebind **Terrain LOD panel** under Controls.
+
+1. Face a ridge or a distant treeline and press **F** for Fine. This requests 3 px, near detail of 112 blocks, an 8-block maximum target step, 160 blocks of exact surface, 64 blocks of full geometry, refinement without simplification, dense scenery and a 256 MiB cache. Wait for loading to settle.
+2. Press **C** for terrain colours. Each coloured column shows a sampling step in blocks (1x through 64x) and the number of visible tiles drawn at that step. Counts exclude extra fading parents and full chunks. **Loading** counts pending work. **Deferred** counts desired tiles outside cache admission. A coarse parent can remain visible even when a finer step is requested. Check the cache and frame rate before increasing quality further.
+3. Click **-** or **+** to edit a row. Use the wheel or Up and Down to select a row and Left and Right to edit. Changed rows have a mint stripe. **Tab** switches between saved and preview values. Streaming continues during comparison, so give each view time to settle. **R** restores the World defaults in the preview.
+4. **Enter** saves the preview locally and closes the panel. While comparing against saved settings, Enter first returns to preview. **Esc**, **F2** or focus loss discards unsaved changes. A failed save leaves the draft open. The colour overlay is temporary. The video recorder shortcut (default F10) remains available.
+
+All 15 rows are also under Graphics / World. Changes affect rendering only. Simulation, terrain generation, collisions, saves and server settings stay unchanged. The panel edits the local graphics profile without rebuilding the renderer or applying unrelated launch overrides to the file.
+
+| Row | Effect |
+| --- | --- |
+| Screen error | Lower pixels request finer terrain. Default 12 px, range 2–24 px. Beyond 256 blocks, requests below 6 px stop adding baseline detail at step 4 unless the 6 px baseline already calls for finer steps. Adaptive refinement can still add detail. |
+| Near detail / Full geometry | Near detail limits detailed columns (16–112 blocks). On detailed worlds, Full geometry keeps nearby geometry before handing off to one-block surface tiles. Its default is 32 blocks, capped by Near detail. Edits and incomplete replacements keep their existing safety rules. |
+| Exact surface / Max target step | Exact surface requests step 1 within 96–256 blocks. Max target step caps the desired leaf step at 4, 8, 16, 32 or 64 blocks. Neither bypasses coverage checks, cache limits or upload budgets. |
+| Horizon / Terrain cache | Draw out to 512–2048 blocks. Increasing the 64–512 MiB terrain budget may reduce deferral. Reducing the horizon can free space for closer tiles. |
+| Adaptive relief / Split margin | Off ignores measured relief. Refine adds detail on rough terrain. Balanced also simplifies flat land. The 0–40% margin around the pixel target defaults to 20%. Raise it to make changes less frequent. |
+| Tile fade / Look ahead | Set a 100–1000 ms sibling handoff or zero for instant switches. The default is 400 ms. Look ahead prioritizes terrain along the direction of travel, up to 96 blocks per axis. Zero disables prediction. |
+| V6 scenery / Shadow reach | Adjust decorative vegetation and loose stones or the distance covered by enabled shadows. |
+| Slope lighting / Ground texture | Reduce distant Alpine slope shading or natural ground texture contrast from 100% to zero. Geometry stays unchanged. |
+
 ## Presets and capabilities
 
 The table is provisional. No preset promises 60 FPS, 16.7 ms, a Windows result or a physical iPhone budget. Detailed distance stays 112 blocks and distant horizon stays 2048 blocks at every desktop preset. Explicit distance edits change rendering only; loading radius, simulation, physics, edits and multiplayer are unchanged.

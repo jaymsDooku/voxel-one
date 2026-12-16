@@ -1,6 +1,8 @@
 package dev.jayms;
 
 import dev.jayms.net.*;
+import dev.jayms.render.GraphicsProfile;
+import static dev.jayms.render.GraphicsProfile.Key.*;
 import static dev.jayms.TerrainTransitions.parent;
 
 import org.joml.FrustumIntersection;
@@ -140,6 +142,20 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private final TerrainTransitions transitions=new TerrainTransitions();
     private final List<DistantTerrainPlan.Tile> transitionDraws=new ArrayList<>();
     private final Matrix4f modelScratch=new Matrix4f();
+    private DistantTerrainPlan.Tuning tuning = DistantTerrainPlan.Tuning.DEFAULT;
+    private int fullRadius = 32;
+
+    public void settings(GraphicsProfile profile) {
+        settings(profile.integer(HORIZON), profile.number(LOD), profile.integer(TERRAIN_CACHE));
+        var next = DistantTerrainPlan.Tuning.from(profile);
+        if (!tuning.equals(next)) {
+            tuning = next;
+            planDirty = true;
+        }
+        fullRadius = profile.integer(FULL_RADIUS);
+        transitions.durationMillis(profile.integer(TRANSITION));
+    }
+
     public void settings(int radius, float errorPixels) {
         settings(radius, errorPixels, cacheMiB);
     }
@@ -239,12 +255,12 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             cache.resetAge();
             transitions.reset();
         }
-        int dx = jump ? 0 : lead(px - centerX);
-        int dz = jump ? 0 : lead(pz - centerZ);
+        int dx = jump ? 0 : tuning.lead(px - centerX);
+        int dz = jump ? 0 : tuning.lead(pz - centerZ);
         centerX = px;
         centerZ = pz;
         plan = new DistantTerrainPlan(px, pz, screenProjection, screenHeight, orthographic,
-                Math.max(0, elevation - 24), radius, errorPixels, measurements::error);
+                Math.max(0, elevation - 24), radius, errorPixels, measurements::error, tuning);
         measurements.planned(plan, now, !moved);
         stamps.keySet().retainAll(new HashSet<>(plan.tiles()));
         cache.replan(plan, px, pz, cacheMiB, measurements, dx, dz, frame, meshes.keySet());
@@ -315,7 +331,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         return result;
     }
 
-    static int lead(int delta) { return Math.max(-96,Math.min(96,delta*4)); }
+    static int lead(int delta) { return DistantTerrainPlan.Tuning.DEFAULT.lead(delta); }
 
     private void coverRoots(World world) {
         for (var node:plan.roots()) {
@@ -501,7 +517,11 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     }
 
     static boolean fullDetail(boolean wasNear, float distance) {
-        return distance <= (wasNear ? 40 : 32);
+        return fullDetail(wasNear, distance, 32);
+    }
+
+    static boolean fullDetail(boolean wasNear, float distance, int radius) {
+        return distance <= radius + (wasNear ? 8 : 0);
     }
 
     /** Keep full geometry until a one-block surface tile can replace it.
@@ -521,7 +541,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
                     || selectedSet.contains(new DistantTerrainPlan.Tile(Math.floorDiv(bx,1024)*1024,
                     Math.floorDiv(bz,1024)*1024,1024))) continue;
             float distance = Math.max(Math.abs(p.chunkX()*16+8-x),Math.abs(p.chunkZ()*16+8-z));
-            if (fullDetail(near.contains(p),distance)) near.add(p);
+            if (fullDetail(near.contains(p),distance,Math.min(range,fullRadius))) near.add(p);
             else near.remove(p);
             if (near.contains(p) || world.skyEditRevision(p) != 0
                     || world.geometryRevision(p.chunkX(),p.chunkZ()) != 0

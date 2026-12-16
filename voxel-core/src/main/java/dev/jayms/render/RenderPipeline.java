@@ -831,6 +831,8 @@ public final class RenderPipeline implements AutoCloseable {
         far.setVector3("uLightDirection", -sun.x, -sun.y, -sun.z);
         far.setVector3("uCameraPosition", camera.x, camera.y, camera.z);
         far.setFloat("uDaylight", daylight);
+        far.setFloat("uSlopeReduction", settings.slopeReduction);
+        far.setFloat("uTextureReduction", settings.textureReduction);
         far.setFloat("uAmbient", ambient);
         far.setInt("uFog", 1);
         atmosphere.bind(far);

@@ -65,6 +65,27 @@ class TerrainHandoffTest {
         for (Tile child:children(PARENT)) assertEquals(1,fades.threshold(child));
     }
 
+    @Test void timingEditsRetireStaleFamiliesAndOffUsesOpaqueCut() {
+        ready.addAll(far.tiles());
+        fades.durationMillis(1000);
+        frame(cut(far),0);
+        frame(cut(near),10);
+        fades.durationMillis(1000);
+        frame(cut(near),510);
+        checkFade(.5f,true);
+        fades.durationMillis(0);
+        settled();
+        frame(cut(far),600);
+        frame(cut(near),700);
+        settled();
+        fades.durationMillis(100);
+        frame(cut(far),800);
+        frame(cut(near),900);
+        checkFade(0,true);
+        frame(cut(near),1000);
+        settled();
+    }
+
     @Test void delayedSiblingsHoldParentUntilFirstRenderedReplacementAndNeverRestart() {
         ready.removeAll(children(PARENT));
         long ms=0;

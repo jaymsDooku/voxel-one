@@ -8,6 +8,16 @@ import java.util.function.Predicate;
 final class TerrainTransitions {
     static final long DURATION = 400_000_000L;
 
+    private long duration = DURATION;
+
+    void durationMillis(int millis) {
+        long next = millis * 1_000_000L;
+        if (duration != next) {
+            reset();
+            duration = next;
+        }
+    }
+
     private static final class Family {
         final List<Tile> children;
         long start;
@@ -25,16 +35,16 @@ final class TerrainTransitions {
             return true;
         }
 
-        boolean advance(boolean split,long now) {
-            long elapsed=Math.min(DURATION,Math.max(0,now-start));
+        boolean advance(boolean split,long now,long duration) {
+            long elapsed=Math.min(duration,Math.max(0,now-start));
             if (split!=refining) {
                 // Preserve the current threshold and travel back at the same rate.
-                elapsed=DURATION-elapsed;
+                elapsed=duration-elapsed;
                 start=now-elapsed;
                 refining=split;
             }
-            fraction=(refining ? elapsed : DURATION-elapsed)/(float)DURATION;
-            return elapsed<DURATION;
+            fraction=(refining ? elapsed : duration-elapsed)/(float)duration;
+            return elapsed<duration;
         }
     }
 
@@ -44,18 +54,19 @@ final class TerrainTransitions {
     // Only a previously submitted, opaque parent can initiate a split. Children
     // behind another fade must not start a second, overlapping generation.
     void submitted(Tile tile) {
-        if (tile.step()>1 && !active.containsKey(tile) && !active.containsKey(parent(tile)))
+        if (duration>0 && tile.step()>1 && !active.containsKey(tile) && !active.containsKey(parent(tile)))
             drawn.add(tile);
     }
 
     void begin(Set<Tile> selected,Predicate<Tile> current,Predicate<Tile> visible,long now) {
+        if (duration == 0) return;
         active.entrySet().removeIf(entry -> {
             Tile tile=entry.getKey();
             Family family=entry.getValue();
             boolean split=!selected.contains(tile);
             return (split && !selected.containsAll(family.children))
                     || !current.test(tile) || !family.available(current) || !visible.test(tile)
-                    || !family.advance(split,now);
+                    || !family.advance(split,now,duration);
         });
         for (Tile tile:drawn) {
             if (selected.contains(tile) || !DistantTerrainRenderer.siblingsSelected(selected,tile)
