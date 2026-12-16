@@ -108,6 +108,10 @@ final class DistantTerrainCache {
         return drop;
     }
 
+    boolean current(Tile tile) {
+        return admitted(tile) && !blocked.contains(tile) && !stale.containsKey(tile);
+    }
+
     boolean needsBuild(Tile tile, Set<Tile> resident) {
         return !blocked.contains(tile) && (!resident.contains(tile) || stale.containsKey(tile));
     }

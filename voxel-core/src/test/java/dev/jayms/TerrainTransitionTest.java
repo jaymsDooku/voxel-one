@@ -4,29 +4,36 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import dev.jayms.net.*;
 import dev.jayms.DistantTerrainPlan.Tile;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class TerrainTransitionTest {
     @Test
-    void lastChildControlsParentFadeUntilTheIntervalEnds() {
+    void renderedSiblingGroupFadesOnlyWithItsParent() {
         var parent = new Tile(-32, -32, 32);
         var first = new Tile(-32, -32, 16);
         var last = new Tile(-16, -16, 16);
         var children = Set.of(first, last, new Tile(-16, -32, 16), new Tile(-32, -16, 16));
-        var starts = Map.of(first, -.1f, last, 0f);
-        var fades = new HashMap<Tile, Float>();
+        var ready = new HashSet<>(children);
+        ready.add(parent);
+        var fades = new TerrainTransitions();
+        fades.submitted(parent);
+        fades.begin(children, ready::contains, t -> true, 0);
+        assertEquals(Set.of(parent), fades.parents());
+        for (var child : children) assertEquals(0, fades.threshold(child));
+        fades.begin(children, ready::contains, t -> true, 100_000_000L);
+        assertEquals(.25f, fades.threshold(parent));
+        for (var child : children) assertEquals(.25f, fades.threshold(child));
+        fades.begin(children, ready::contains, t -> true, 400_000_000L);
+        assertTrue(fades.parents().isEmpty());
 
-        DistantTerrainRenderer.collectFades(.1f, true, children, Set.of(parent), starts, fades);
-        assertEquals(Map.of(parent, .25f), fades);
-        DistantTerrainRenderer.collectFades(.4f, true, children, Set.of(parent), starts, fades);
-        assertTrue(fades.isEmpty());
-        DistantTerrainRenderer.collectFades(.1f, true, children, Set.of(), starts, fades);
-        assertTrue(fades.isEmpty());
+        var missing = new TerrainTransitions();
+        missing.submitted(parent);
+        missing.begin(children, children::contains, t -> true, 0);
+        assertTrue(missing.parents().isEmpty());
+        for (var child : children) assertEquals(1, missing.threshold(child));
     }
 
     @Test void nearFamilyMustIncludeFourDirectChildrenBeforeFading() {

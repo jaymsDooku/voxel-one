@@ -1,6 +1,7 @@
 package dev.jayms;
 
 import dev.jayms.net.*;
+import static dev.jayms.TerrainTransitions.parent;
 
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
@@ -136,7 +137,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     }
     private java.util.List<DistantTerrainPlan.Tile> selectedCache=java.util.List.of();private long selectedGeneration=-1;
     private Set<DistantTerrainPlan.Tile> selectedSet=Set.of();
-    private final Map<DistantTerrainPlan.Tile,Float> fadingParents=new HashMap<>();
+    private final TerrainTransitions transitions=new TerrainTransitions();
     private final List<DistantTerrainPlan.Tile> transitionDraws=new ArrayList<>();
     private final Matrix4f modelScratch=new Matrix4f();
     public void settings(int radius, float errorPixels) {
@@ -154,7 +155,6 @@ public final class DistantTerrainRenderer implements AutoCloseable {
 
     private int projectionPixels;
     private float screenProjection,elevation; private int screenHeight; private boolean orthographic;
-    private final Map<DistantTerrainPlan.Tile,Float> transitionStart=new HashMap<>();
     public void screen(Matrix4f projection,int height,boolean iso,float cameraY) {
         // Quantize viewport scale to avoid rebuilding on tiny zoom changes.
         int scale=Math.round(Math.abs(projection.m11())*height/32f)*32;
@@ -235,7 +235,10 @@ public final class DistantTerrainRenderer implements AutoCloseable {
 
         planDirty = false;
         boolean jump = plan == null || Math.max(Math.abs(px - centerX), Math.abs(pz - centerZ)) >= 512;
-        if (jump) cache.resetAge();
+        if (jump) {
+            cache.resetAge();
+            transitions.reset();
+        }
         int dx = jump ? 0 : lead(px - centerX);
         int dz = jump ? 0 : lead(pz - centerZ);
         centerX = px;
@@ -259,6 +262,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
             stamps.put(tile, world.editsVersion());
             cache.waiting(tile, frame);
         }
+        changed.forEach(transitions::invalidate);
         measurements.invalidate(changed);
         cancel(dirty);
         int blocked = cache.blocked();
@@ -396,7 +400,6 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         measurements.measure(plan,tile,ready.error());
         cache.installed(tile);
         meshGeneration++;
-        transitionStart.put(tile,(float)org.lwjgl.glfw.GLFW.glfwGetTime());
         pending.remove(tile).discard();
         return true;
     }
@@ -456,7 +459,7 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         cache.retired(tile);
         meshBytes -= mesh.byteSize();
         mesh.close();
-        transitionStart.remove(tile);
+        transitions.invalidate(tile);
         ranges.remove(tile);
         if (tile.step() >= 8) casterRevision++;
         meshGeneration++;
@@ -528,10 +531,22 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         return visibleDetail;
     }
 
-    private static DistantTerrainPlan.Tile parent(DistantTerrainPlan.Tile tile) {
-        int size = 2*tile.size();
-        return new DistantTerrainPlan.Tile(Math.floorDiv(tile.x(),size)*size,
-                Math.floorDiv(tile.z(),size)*size,size);
+    private boolean currentMesh(DistantTerrainPlan.Tile tile) {
+        return meshes.containsKey(tile) && !covers.contains(tile) && cache.current(tile);
+    }
+
+    // A wide parent cannot be cut at a 16-block mask edge. Smaller tiles have
+    // internal skirts and share the same fragment mask as their children.
+    static boolean canFade(DistantTerrainPlan.Tile tile,int[] rows,int ox,int oz) {
+        var mask=coverage(rows,Math.floorDiv(tile.x(),16)-ox,Math.floorDiv(tile.z(),16)-oz,tile.step());
+        return mask!=Coverage.FULL && (mask!=Coverage.PARTIAL || tile.step()<=16);
+    }
+
+    private boolean inView(FrustumIntersection frustum,DistantTerrainPlan.Tile tile) {
+        if (tile.x()>=bounds().maxX() || tile.z()>=bounds().maxZ()
+                || tile.x()+tile.size()<=bounds().minX() || tile.z()+tile.size()<=bounds().minZ()) return false;
+        return frustum.testAab(tile.x(),Terrain.MIN_Y,tile.z(),tile.x()+tile.size(),
+                terrain.maxY()+1,tile.z()+tile.size());
     }
 
     private enum Coverage { FULL, PARTIAL, HALO, NONE }
@@ -590,10 +605,8 @@ public final class DistantTerrainRenderer implements AutoCloseable {
     private static boolean exposedEdge(int x, int z, int size, Set<DistantTerrainPlan.Tile> selected,
                                        Set<DistantTerrainPlan.Tile> fading) {
         var neighbour = new DistantTerrainPlan.Tile(x, z, size);
-        return !selected.contains(neighbour) || fading.contains(parent(neighbour));
+        return !selected.contains(neighbour) || fading.contains(neighbour) || fading.contains(parent(neighbour));
     }
-
-    private static final float FADE_SECONDS = .4f;
 
     public void render(ShaderProgram shader, FrustumIntersection frustum, Set<ChunkPos> detailed) {
         int ox = Math.floorDiv(centerX, 16) - 7, oz = Math.floorDiv(centerZ, 16) - 7;
@@ -604,15 +617,18 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         selectTiles();
 
         boolean detailedTerrain = Terrain.detailedVersion(terrain.version);
-        collectFades((float) org.lwjgl.glfw.GLFW.glfwGetTime(), detailedTerrain,
-                selectedSet, meshes.keySet(), transitionStart, fadingParents);
+        long now = (long) (org.lwjgl.glfw.GLFW.glfwGetTime() * 1_000_000_000L);
+        transitions.begin(selectedSet, this::currentMesh,
+                tile -> inView(frustum, tile) && canFade(tile, rows, ox, oz), now);
         for (var tile : drawOrder()) {
-            if (!frustum.testAab(tile.x(), Terrain.MIN_Y, tile.z(),
-                    tile.x() + tile.size(), terrain.maxY() + 1, tile.z() + tile.size())) continue;
+            if (!inView(frustum, tile)) continue;
             int count = detailedTerrain
-                    ? visibleIndices(tile, ranges.get(tile), rows, ox, oz, selectedSet, fadingParents.keySet())
+                    ? visibleIndices(tile, ranges.get(tile), rows, ox, oz, selectedSet, transitions.parents())
                     : meshes.get(tile).indexCount();
-            if (count != 0) drawTile(shader, tile, count);
+            if (count == 0) continue;
+            drawTile(shader, tile, count);
+            if (tile.step() > 1 && currentMesh(tile) && canFade(tile, rows, ox, oz))
+                transitions.submitted(tile);
         }
 
         if (debug == RenderDebug.LOD) shader.setVector3("uDebugTint", 0, 0, 0);
@@ -640,45 +656,22 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         shader.setInt("uInstanced", 0);
     }
 
-    static void collectFades(float now, boolean detailedTerrain,
-                             Set<DistantTerrainPlan.Tile> selected, Set<DistantTerrainPlan.Tile> resident,
-                             Map<DistantTerrainPlan.Tile, Float> starts, Map<DistantTerrainPlan.Tile, Float> fades) {
-        fades.clear();
-        for (var tile : selected) {
-            if (tile.size() >= DistantTerrainPlan.ROOT_SIZE) continue;
-            float age = now - starts.getOrDefault(tile, now - 1);
-            if (!(age < FADE_SECONDS)) continue;
-
-            var parent = parent(tile);
-            if (!resident.contains(parent) || selected.contains(parent)) continue;
-            if (detailedTerrain && parent.step() > 16) continue;
-            if (!siblingsSelected(selected, parent)) continue;
-            // Keep the parent until the last of its four children has faded in.
-            fades.merge(parent, age / FADE_SECONDS, Math::min);
-        }
-    }
-
     private Iterable<DistantTerrainPlan.Tile> drawOrder() {
-        if (fadingParents.isEmpty()) return selectedCache;
         transitionDraws.clear();
+        if (transitions.parents().isEmpty()) return selectedCache;
         transitionDraws.addAll(selectedCache);
-        transitionDraws.addAll(fadingParents.keySet());
+        transitions.appendExtras(transitionDraws);
         return transitionDraws;
     }
 
     private void drawTile(ShaderProgram shader, DistantTerrainPlan.Tile tile, int count) {
         shader.setMatrix4("uModel", modelScratch.translation(tile.x(), 0, tile.z()));
-        Float parentFade = fadingParents.get(tile);
+        boolean parent = transitions.parents().contains(tile);
+        shader.setFloat("uLodFade", transitions.threshold(tile));
+        shader.setInt("uLodParent", parent ? 1 : 0);
         int level = Integer.numberOfTrailingZeros(tile.step());
-        if (parentFade == null) {
-            shader.setFloat("uLodFade", fadingParents.getOrDefault(parent(tile), 1f));
-            shader.setInt("uLodParent", 0);
-            lodDraws[level]++;
-        } else {
-            shader.setFloat("uLodFade", parentFade);
-            shader.setInt("uLodParent", 1);
-            parentDraws++;
-        }
+        if (parent) parentDraws++;
+        else lodDraws[level]++;
         if (debug == RenderDebug.LOD) {
             var colour = RenderDebug.PALETTE.get(level);
             shader.setVector3("uDebugTint", colour.r(), colour.g(), colour.b());
@@ -700,6 +693,9 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         plan=null;
         owner=null;
         selectedCache=List.of();
+        selectedSet=Set.of();
+        transitions.reset();
+        transitionDraws.clear();
         cache.invalidate(t -> true);
         ranges.clear();
         pending.clear();
