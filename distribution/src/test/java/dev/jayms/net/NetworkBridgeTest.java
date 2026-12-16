@@ -133,7 +133,7 @@ class NetworkBridgeTest {
                 until(() -> a.bridge()!=null && a.bridge().displacement()<0,a,b);
                 // Occupancy pauses settlement while the observer crosses interest boundaries.
                 a.move(spectator(a,15.5f,76,24.5f));
-                until(() -> b.players.get(a.id).y()==76,a,b);
+                until(() -> b.players.containsKey(a.id) && b.players.get(a.id).y()==76,a,b);
                 b.move(spectator(b,48.5f,81,27.5f));
                 until(() -> b.bridge()==null,a,b);
                 assertNotNull(a.bridge());
