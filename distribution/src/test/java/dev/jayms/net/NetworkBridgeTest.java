@@ -267,13 +267,140 @@ class NetworkBridgeTest {
         }
     }
 
-    private static final class Clock implements MultiplayerServer.Streams {
+    private static class Clock implements MultiplayerServer.Streams {
         volatile long nanos;
         volatile boolean fail;
         public long bridgeNanos() { return nanos; }
         public OutputStream checkpoint(Path file) throws IOException {
             if (fail) throw new IOException("Checkpoint unavailable");
             return Files.newOutputStream(file);
+        }
+    }
+
+    private static void seamIndex(MultiplayerServer server, int y) {
+        for (int x : List.of(127,128))
+            assertEquals(Set.of(1L),server.bridgeBodies(dev.jayms.ChunkPos.fromBlock(x,y,24)));
+    }
+
+    private static void assertMoving(Snapshot visible, BridgeJournal journal) {
+        assertEquals(1,journal.bodies().size());
+        var body=journal.bodies().get(0);
+        assertFalse(body.sleeping());
+        assertEquals(journal.tick(),visible.tick());
+        assertEquals(body.id(),visible.deck().lastId());
+        assertEquals(body.span().sources(),visible.deck().sources());
+        assertEquals(body.span().fall(),visible.deck().fall());
+        assertEquals(body.dy(),visible.displacement());
+        assertTrue(body.dy()<0);
+    }
+
+    @Test void regionalDeckTransfersOnceWhileSubscribedObserverReconnects() throws Exception {
+        var file=directory.resolve("seam.dat");
+        var leaseFile=directory.resolve("seam-transfer.dat");
+        var time=new Clock() {
+            public boolean regionTrial() { return true; }
+        };
+        var left=new Load(1,127,80,24);
+        var right=new Load(1,129,80,24);
+        trial=SessionProfile.TRIAL512;
+        BridgeJournal moving;
+        Result receipt;
+        boolean aliceWon;
+        try (var server=start(trial,file,time)) {
+            server.applyCityEdits(fixture().stream().map(e -> new Edit(e.x()+112,e.y(),e.z(),e.type())).toList());
+            try (var a=join(server,"alice"); var b=join(server,"bob")) {
+                try (var observer=join(server,"visitor")) {
+                    for (var client : List.of(a,b,observer)) assertTrue(client.subscribeBridges());
+                    a.move(aim(a,127));
+                    b.move(aim(b,129));
+                    observer.move(spectator(observer,127.5f,81,27.5f));
+                    until(() -> a.bridgeReady() && b.bridgeReady() && observer.bridgeReady()
+                            && a.players.containsKey(b.id) && a.players.get(b.id).x()==129.5f
+                            && observer.players.containsKey(a.id) && observer.players.get(a.id).x()==127.5f
+                            && List.of(a,b,observer).stream().allMatch(c -> c.covers(127,24) && c.covers(128,24)),a,b,observer);
+                    for (var c : List.of(a,b,observer)) observed.get(c.id).clear();
+                    assertTrue(a.requestBridge(left));
+                    assertTrue(b.requestBridge(right));
+                    until(() -> a.bridgeResult()!=null && b.bridgeResult()!=null
+                            && a.bridge()!=null && b.bridge()!=null && observer.bridge()!=null,a,b,observer);
+                    assertNotEquals(a.bridgeResult().accepted(),b.bridgeResult().accepted());
+                    aliceWon=a.bridgeResult().accepted();
+                    receipt=aliceWon?a.bridgeResult():b.bridgeResult();
+                    assertEquals(1,receipt.body());
+                    assertEquals(receipt,aliceWon?send(a,left):send(b,right));
+                    time.nanos+=250_000_000L;
+                    until(() -> a.bridge().tick()==30 && b.bridge().tick()==30 && observer.bridge().tick()==30,
+                            a,b,observer);
+                    assertEquals(a.bridge(),observer.bridge());
+                    assertMoving(observer.bridge(),server.bridgeJournal());
+                    for (var c : List.of(a,b,observer)) assertEquals(a.bridge().deck().removals(),observed.get(c.id));
+                }
+                AdmissionStage.await(server,2);
+                seamIndex(server,80);
+                var body=server.bridgeJournal().bodies().get(0);
+                var west=HandoffTrial.Region.at(body.span().sources().get(0).x(),24);
+                var east=HandoffTrial.Region.at(body.span().sources().get(4).x(),24);
+                var from=new HandoffTrial.Lease(west,1,30);
+                String key="body/"+body.id();
+                var handoff=HandoffTrial.create(leaseFile,time,new HandoffTrial.Snapshot(from,Map.of(key,body.toString())));
+                time.nanos+=250_000_000L;
+                until(() -> a.bridge().tick()==60 && b.bridge().tick()==60,a,b);
+                moving=server.bridgeJournal();
+                var next=moving.bodies().get(0);
+                var request=new HandoffTrial.Transfer(1,from,east,moving.tick(),Map.of(key,next.toString()));
+                var owner=handoff.transfer(request,stage -> {});
+                assertEquals(owner,handoff.transfer(request,stage -> fail()));
+                assertEquals(handoff.current(),handoff.neighbor(west));
+                var effects=new ArrayList<String>();
+                assertFalse(handoff.apply(from,60,key,effects::add));
+                assertTrue(handoff.apply(owner,60,key,effects::add));
+                assertEquals(List.of(next.toString()),effects);
+                try (var observer=join(server,"visitor")) {
+                    assertTrue(observer.subscribeBridges());
+                    observer.move(spectator(observer,129.5f,81,27.5f));
+                    until(() -> observer.bridge()!=null && observer.bridgeReady(),a,b,observer);
+                    assertEquals(a.bridge(),b.bridge());
+                    assertEquals(a.bridge(),observer.bridge());
+                    assertMoving(observer.bridge(),moving);
+                    assertEquals(moving,server.bridgeJournal());
+                    seamIndex(server,80);
+                    seamIndex(server,70);
+                    server.persist();
+                    assertEquals(moving,readCheckpoint(file).journal);
+                }
+            }
+        }
+        try (var server=start(trial,file,time); var a=join(server,"alice"); var b=join(server,"bob")) {
+            assertEquals(moving,server.bridgeJournal());
+            seamIndex(server,80);
+            seamIndex(server,70);
+            a.move(aim(a,127));
+            b.move(aim(b,129));
+            assertTrue(a.subscribeBridges());
+            assertTrue(b.subscribeBridges());
+            until(() -> a.bridge()!=null && b.bridge()!=null
+                    && List.of(a,b).stream().allMatch(c -> c.covers(127,24) && c.covers(128,24)),a,b);
+            for (var c : List.of(a,b)) observed.get(c.id).clear();
+            assertMoving(a.bridge(),moving);
+            assertEquals(a.bridge(),b.bridge());
+            assertEquals(receipt,aliceWon?send(a,left):send(b,right));
+            var recovered=HandoffTrial.reopen(leaseFile,time);
+            var east=new HandoffTrial.Lease(new HandoffTrial.Region(1,0),2,60);
+            var west=new HandoffTrial.Lease(new HandoffTrial.Region(0,0),1,30);
+            assertFalse(recovered.apply(west,60,"body/1",value -> fail()));
+            assertTrue(recovered.apply(east,60,"body/1",value -> {
+                assertEquals(moving.bodies().get(0).toString(),value);
+                time.nanos+=1_000_000_000L;
+            }));
+            until(() -> a.bridge()==null && b.bridge()==null,a,b);
+            var settled=readCheckpoint(file);
+            assertEquals(1,settled.journal.bodies().size());
+            assertTrue(settled.journal.bodies().get(0).sleeping());
+            assertEquals(moving.revision()+5,settled.journal.revision());
+            assertEquals(5,settled.edits.stream().filter(e -> SpanLedger.timber(e.type())).count());
+            for (var c : List.of(a,b))
+                assertEquals(moving.bodies().get(0).span().destinations(),observed.get(c.id));
+            seamIndex(server,70);
         }
     }
 

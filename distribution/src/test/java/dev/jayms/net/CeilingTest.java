@@ -1,6 +1,7 @@
 package dev.jayms.net;
 
 import dev.jayms.net.city.*;
+import dev.jayms.net.HandoffTrial.*;
 import java.io.*;
 import java.nio.file.Path;
 import java.util.*;
@@ -89,7 +90,24 @@ class CeilingTest {
                 && b.players.containsKey(a.id) && b.players.get(a.id).x()==left);
     }
 
-    @Test void crossingKeepsOnePickupAndRejectsOverlappingPlacement() throws Exception {
+    private Protocol.Pose confirmed(MultiplayerServer server, MultiplayerClient a, MultiplayerClient b) {
+        assertTrue(a.drops.isEmpty() && b.drops.isEmpty());
+        return server.inspect(() -> {
+            var peers=(Map<?,?>)MixedHost.field(server,"peers");
+            var spatial=(SpatialIndex)MixedHost.field(server,"spatial");
+            assertEquals(Set.of(a.id,b.id),peers.keySet());
+            assertEquals(peers.keySet(),spatial.trackedPlayers());
+            assertTrue(spatial.trackedDrops().isEmpty());
+            assertTrue(((Map<?,?>)MixedHost.field(server,"drops")).isEmpty());
+            var pose=(Protocol.Pose)MixedHost.field(peers.get(a.id),"pose");
+            assertEquals(b.players.get(a.id),pose);
+            assertEquals(a.players.get(b.id),MixedHost.field(peers.get(b.id),"pose"));
+            assertEquals(Set.of(a.id),spatial.players(pose.x(),pose.y(),pose.z(),0));
+            return pose;
+        });
+    }
+
+    @Test @Timeout(240) void crossingKeepsOnePickupAndRejectsOverlappingPlacement() throws Exception {
         tls=SecureTransport.server(dir);
         var block=new Protocol.Edit(128,HEIGHT,100,Blocks.STONE);
         try (var server=start(HOST,enabled,FILTER)) {
@@ -100,16 +118,39 @@ class CeilingTest {
             listen(server);
             try (var a=join(server,"alice",TRIAL512);var b=join(server,"bob",TRIAL512)) {
                 assertTrue(a.id<b.id);
-                for (int i=0;i<3;i++) {
-                    move(a,b,127.4f,129.6f);
-                    move(a,b,129.6f,127.4f);
-                }
                 move(a,b,127.4f,129.6f);
+                var first=confirmed(server,a,b);
+                var key="player/"+a.id;
+                var trial=new HandoffTrial(new Snapshot(new Lease(Region.at(first.x(),first.z()),0,0),
+                        Map.of(key,first.toString())));
+                int count=Boolean.getBoolean("net.handoff") ? 1000 : 6;
+                for (int i=1;i<=count;i++) {
+                    if (i%2==1) move(a,b,129.6f,127.4f);
+                    else move(a,b,127.4f,129.6f);
+                    var pose=confirmed(server,a,b);
+                    var from=trial.current().lease();
+                    var request=new Transfer(i,from,Region.at(pose.x(),pose.z()),i,Map.of(key,pose.toString()));
+                    var lease=trial.transfer(request, stage -> {});
+                    assertEquals(new Lease(new Region(i%2,0),i,i),lease);
+                    assertEquals(trial.current(),trial.neighbor(from.owner()));
+                    var effects=new ArrayList<String>();
+                    assertFalse(trial.apply(from,i,key,effects::add));
+                    assertTrue(trial.apply(lease,i,key,effects::add));
+                    assertEquals(List.of(pose.toString()),effects);
+                }
+                System.out.println("Confirmed TLS seam crossings: "+trial.current().lease().epoch());
                 assertTrue(a.edit(block.withType(Blocks.AIR),at(a,127.4f),0));
                 await(a,b,() -> !a.editPending() && cells[0]==Blocks.AIR && cells[1]==Blocks.AIR
                         && a.inventory.countType(Blocks.STONE)==1);
                 assertTrue(a.lastEditAccepted());
                 assertEquals(0,b.inventory.countType(Blocks.STONE));
+                server.inspect(() -> {
+                    var items=(Map<?,?>)MixedHost.field(server,"inventories");
+                    assertEquals(1,((Inventory)items.get(a.username)).countType(Blocks.STONE));
+                    assertEquals(0,((Inventory)items.get(b.username)).countType(Blocks.STONE));
+                    assertTrue(((Map<?,?>)MixedHost.field(server,"drops")).isEmpty());
+                    return null;
+                });
                 move(a,b,127.4f,127.9f);
                 assertTrue(a.edit(block,at(a,127.4f),0));
                 await(a,b,() -> !a.editPending());
