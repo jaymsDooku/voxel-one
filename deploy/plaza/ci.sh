@@ -15,6 +15,15 @@ if ! mvn -B -ntp -pl distribution -am \
     exit 1
 fi
 
+# Missing tests are tolerated in dependency modules. Require this regression here.
+python3 - <<'PY'
+from xml.etree import ElementTree
+report = ElementTree.parse("target/surefire-reports/TEST-dev.jayms.net.ChunkStreamTest.xml")
+case = report.find("testcase[@name='plazaKeepaliveObservesDelayedDecisionExactlyOnceWithoutDispatch']")
+if case is None or case.find("skipped") is not None:
+    raise SystemExit("::error::Delayed receipt regression test did not run")
+PY
+
 # Copy only complete JSON records emitted by the synthetic fixture.
 retain_trace() {
     python3 - "$1" "$2" <<'PY'
