@@ -1,5 +1,7 @@
 # NET-18 Sandbox fleet drill
 
+[Hosted NET-18 report, original traces and verification commands](NET-18.md)
+
 This opt-in workload uses eight independent headless Sandbox worlds and one standby.
 The production directory, world owner, save path, account hashing, pinned TLS and
 filtered mixed128 transport run on each worker with a directory limit of 125.
