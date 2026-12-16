@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T12:19:19+00:00",
+  "updatedAt": "2026-12-16T12:42:10+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9104,11 +9104,26 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/236"
+        },
+        {
+          "kind": "link",
+          "label": "Trial workflow",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49799003099"
+        },
+        {
+          "kind": "link",
+          "label": "Changes and review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/422"
+        },
+        {
+          "kind": "video",
+          "label": "net 16 avatar only 256 47858951.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/net-16-avatar-only-256-47858951.mp4"
         }
       ],
       "status": "in_progress",
-      "note": "64-player pilot completed 480 edits and 240 contested pickups. The 256-player trial admitted all participants and hit a 600 ms receipt deadline. Recording missed deadlines without ending data collection at the first late receipt.",
-      "updatedAt": "2026-12-16T12:19:19+00:00"
+      "note": "At 256 players the local 30-second pilot missed 2,878 of 2,880 interaction deadlines. Inventory and world state converged after the window. Clip shows only avatar rendering after timing. Isolated trials in progress.",
+      "updatedAt": "2026-12-16T12:42:10+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
