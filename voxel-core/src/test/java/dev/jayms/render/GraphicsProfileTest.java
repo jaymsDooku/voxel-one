@@ -44,4 +44,22 @@ class GraphicsProfileTest {
   assertEquals("TAA", imported.get(Key.AA));
   assertEquals("HIGH", fromLegacy(base.with(Key.SHADOWS, "OFF"), rows).get(Key.SHADOWS));
  }
+ @Test void displayModeRequiresValidDimensionsAndRefresh() {
+  var base = preset(Preset.BALANCED);
+  for (String mode : List.of("320x240@30", "8192x8192@360", "1920x1080@144")) {
+   assertEquals(mode, base.with(Key.RESOLUTION, mode).get(Key.RESOLUTION));
+  }
+  for (String mode : List.of("319x240@30", "320x239@30", "320x240@29", "8193x240@30",
+          "320x8193@30", "320x240@361", "320x240", "320X240@30", "320x240@0300")) {
+   assertThrows(IllegalArgumentException.class, () -> base.with(Key.RESOLUTION, mode), mode);
+  }
+ }
+
+ @Test void customNumbersAreLimitedToContinuousSettings() {
+  var base = preset(Preset.BALANCED);
+  assertEquals(13.5f, base.with(Key.TARGET, "13.5").number(Key.TARGET));
+  assertThrows(IllegalArgumentException.class, () -> base.with(Key.TARGET, "NaN"));
+  assertThrows(IllegalArgumentException.class, () -> base.with(Key.EXPOSURE, "4.01"));
+  assertThrows(IllegalArgumentException.class, () -> base.with(Key.ANISOTROPY, "3"));
+ }
 }
