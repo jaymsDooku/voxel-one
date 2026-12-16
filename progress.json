@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T15:27:49+00:00",
+  "updatedAt": "2026-12-16T17:48:50+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9524,11 +9524,16 @@
           "kind": "link",
           "label": "Full trial",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49832805981"
+        },
+        {
+          "kind": "link",
+          "label": "Fleet drill",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49832805981"
         }
       ],
       "status": "in_progress",
-      "note": "Hosted 125-player pilot passed with a matching save digest and 60.835 s recovery. Submitted the full eight-world two-hour trial with one standby.",
-      "updatedAt": "2026-12-16T15:27:49+00:00"
+      "note": "The scheduled two-hour interval has ended. The first worker verified all 125 inventories, drained and handed its save to the standby. Rolling restarts and full overlap verification remain in progress.",
+      "updatedAt": "2026-12-16T17:48:50+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
