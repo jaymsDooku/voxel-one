@@ -111,10 +111,57 @@ public final class DistantMaterialSmoke {
                 check(image[0]>0,"Missing water");
                 for (float g:image) check(g==image[0],"Textured water");
             }
+            ridge(shader);
         } finally {
             glDeleteRenderbuffers(color);
             glDeleteFramebuffers(fbo);
         }
+    }
+
+    // Face the winter ridge from +Z. Hold geometry and colours fixed and
+    // remove only the lighting hints from the comparison draw.
+    static void ridge(ShaderProgram shader) {
+        var mesher=new DistantTerrainMesher(new Terrain(748291,632),List.of());
+        shader.setVector3("uTerrainMaximum",1024,0,1024);
+        shader.setVector3("uLightDirection",.4f,-1,.2f);
+        shader.setMatrix4("uProjection",new Matrix4f().ortho(-64,64,-64,64,1,512));
+        shader.setMatrix4("uView",new Matrix4f().lookAt(64,155,-256,64,155,-512,0,1,0));
+        shader.setVector3("uCameraPosition",64,155,-256);
+        shader.setMatrix4("uModel",new Matrix4f().translation(0,0,-512));
+        var data=mesher.build(new DistantTerrainPlan.Tile(0,-512,128));
+        int depth=glGenRenderbuffers();
+        glBindRenderbuffer(GL_RENDERBUFFER,depth);
+        glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,N,N);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,depth);
+        glEnable(GL_DEPTH_TEST);
+        float[][] images=new float[2][N*N];
+        for (int pass=0;pass<2;pass++) {
+            if (pass==1) {
+                byte[] codes=data.coarseLayers();
+                for (int i=0;i<codes.length;i++)
+                    if (codes[i]<-1) codes[i]=(byte)(-2-(-2-codes[i])%5);
+            }
+            try (var mesh=new Mesh(data)) {
+                glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+                mesh.render();
+                glReadPixels(0,0,N,N,GL_GREEN,GL_FLOAT,images[pass]);
+            }
+        }
+        glDisable(GL_DEPTH_TEST);
+        glDeleteRenderbuffers(depth);
+        double sum=0, base=0;
+        int covered=0, changed=0;
+        for (int i=0;i<N*N;i++) {
+            float a=images[0][i], b=images[1][i];
+            check(Float.isFinite(a) && (a==0)==(b==0),"Ridge coverage");
+            if (a>0) covered++;
+            if (Math.abs(a-b)>.01) changed++;
+            sum+=a;
+            base+=b;
+        }
+        System.out.printf(Locale.ROOT,"Ridge %d/%d changed, wall mean %.5f -> %.5f%n",
+                changed,covered,base/covered,sum/covered);
+        check(changed>100 && sum>base,"Unlit mountain");
     }
 
     static Mesh staged(MeshData data) {

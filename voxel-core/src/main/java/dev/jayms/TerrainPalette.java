@@ -63,7 +63,33 @@ final class TerrainPalette {
     }
 
     /** Coarse coverage uses shared world coordinates, even in the outer tile halo. */
-    record Coverage(float top, int material, float r, float g, float b, float error, float[] quadrants) {
+    record Coverage(float top, int material, float r, float g, float b, float error, float[] quadrants,
+                    int[] probes) {
+        // Probe order follows Face.TOP. Move boundary vertices just inside
+        // their owner so the four corners of a split top use the same probe.
+        void tint(float[] vertices,int base,Face face,int step,float mean) {
+            float strength=step<=16 ? .65f : .35f;
+            for (int j=0;j<4;j++) {
+                int k=base+9*j;
+                int x=(int)vertices[k]-(face.dx()>0 || face.vertices()[3*j]>0 ? 1 : 0);
+                int z=(int)vertices[k+2]-(face.dz()>0 || face.vertices()[3*j+2]>0 ? 1 : 0);
+                int u=(x%step)/(step/2), v=(z%step)/(step/2);
+                float[] rgb=COLORS[probes[v==0 ? 3-u : u]];
+                for (int c=0;c<3;c++) {
+                    int offset=k+6+c;
+                    vertices[offset]+=strength*(mean*rgb[c]-vertices[offset]);
+                }
+            }
+        }
+
+        boolean mountain() {
+            if (probes==null || !ground(material)) return false;
+            for (int type:probes)
+                if (type==Blocks.SNOW || type==Blocks.FIRN || type==Blocks.ICE
+                        || type==Blocks.STONE || geology(type)) return true;
+            return false;
+        }
+
         void blend(float[] vertices, int base) {
             for (int j = 0; j < 4; j++) {
                 int i = base+j*9+6;
@@ -113,7 +139,7 @@ final class TerrainPalette {
         float top = Math.round((total*.75f + highest*.25f)*16)/16f;
         float error = Math.max(top - lowest, highest - top);
         if (wet && dry) error = Math.max(error, step);
-        return new Coverage(top,majority(materials),r,g,b,error,wet ? null : quadrants);
+        return new Coverage(top,majority(materials),r,g,b,error,wet ? null : quadrants,wet || step==1 ? null : materials);
     }
 
     private TerrainPalette() {}

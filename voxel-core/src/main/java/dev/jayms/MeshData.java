@@ -4,7 +4,8 @@ package dev.jayms;
  * Interleaved XYZ position, normal and RGB, plus optional emission, roughness and texture layer per
  * vertex. Coarse terrain quads instead use one signed byte per vertex on attribute
  * 4. Negative values distinguish them from nonnegative emission. -1 is plain
- * colour and -2 through -6 select ground layers 0 through 4.
+ * colour. Ground encodes -2 - layer - 5*slope with layers 0–4 and slope hints
+ * 0–24. Textured distant ground uses negative roughness for a nonzero hint.
  */
 public record MeshData(float[] vertices, int[] indices, float[] surface, byte[] coarseLayers) {
     public MeshData {

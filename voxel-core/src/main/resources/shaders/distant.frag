@@ -56,6 +56,17 @@ float groundShade(vec2 uv, vec2 dx, vec2 dy, float layer, float mean, float foot
     return mix(shade,mean,smoothstep(3.,10.,footprint));
 }
 
+// Directions match the mesher's quantized central differences. The geometric
+// normal still controls UV projection, face masks, debug and shadow bias.
+vec3 terrainLighting(vec3 normal,int hint){
+    if(hint<=0) return normal;
+    const vec2 directions[8]=vec2[8](vec2(1,0),vec2(.707,.707),vec2(0,1),vec2(-.707,.707),
+                                     vec2(-1,0),vec2(-.707,-.707),vec2(0,-1),vec2(.707,-.707));
+    vec2 d=directions[(hint-1)&7]*(hint<=8?.35:hint<=16?.85:1.7);
+    vec3 slope=normalize(vec3(d.x,1.,d.y));
+    return normalize(mix(normal,slope,.8));
+}
+
 void main(){
     // Axis-aligned faces use the same world planes as the near triplanar shader.
     // Compute derivatives for the full quad, before transition and detail discards.
@@ -76,7 +87,9 @@ void main(){
     // Attribute 4 is either emission/roughness/layer or a negative signed
     // byte on coarse quads. -1 means plain colour in the latter layout.
     bool coarse=vSurface.x<0.;
-    float layer=coarse ? -vSurface.x-2. : vSurface.z;
+    int code=int(-vSurface.x)-2;
+    float layer=coarse ? (code<0 ? -1. : float(code%5)) : vSurface.z;
+    int hint=coarse ? code/5 : int(max(0.,-vSurface.y));
     if(layer>=0. && (!coarse || layer<=4.)){
         float footprint=max(length(dx),length(dy));
         float mean=uMaterialMean[int(layer)];
@@ -94,8 +107,9 @@ void main(){
     }
     vec3 solar=uPlanetLighting==1?atmosphereDirect(vWorldPosition-uAtmosphereWorldCamera)/ATM_PI:vec3(1.5,1.38,1.15)*uDaylight;
     solar*=sunVisibility(N);
-    vec3 sky=uPlanetLighting==1?textureLod(uEnvironment,N,7.).rgb:vec3(.24,.32,.45)*uAmbient;
-    vec3 color=pow(max(albedo,vec3(0)),vec3(2.2))*(sky+solar*max(dot(N,normalize(-uLightDirection)),0.));
+    vec3 lighting=terrainLighting(N,hint);
+    vec3 sky=uPlanetLighting==1?textureLod(uEnvironment,lighting,7.).rgb:vec3(.24,.32,.45)*uAmbient;
+    vec3 color=pow(max(albedo,vec3(0)),vec3(2.2))*(sky+solar*max(dot(lighting,normalize(-uLightDirection)),0.));
     color+=textureLod(uEnvironment,reflect(-V,N),6.).rgb*.018;
     if(uFog==1){
         vec3 t,l;atmosphereAerial(vWorldPosition,8,t,l);color=color*t+l;
