@@ -22,6 +22,9 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private static final boolean RECORD=Boolean.getBoolean("record"), PLAY=Boolean.getBoolean("interactive");
     private static final int ACTIONS=Integer.getInteger("actions",SECONDS>=120 ? 5 : 3);
     private static final double MS=1e6;
+    private static final boolean PROFILE=Boolean.getBoolean("gpuProfile");
+    private PrintWriter intervals;
+    private java.lang.reflect.Method traceFrame;
     private final Properties metadata=new Properties();
     private final Schedule schedule;
     private View point;
@@ -100,13 +103,17 @@ public final class DenseCityReplay implements Main.FrameObserver {
     public static void main(String[] args) throws Exception {
         Locale.setDefault(Locale.ROOT);
         var schedule=Schedule.parse(System.getProperties());
+        if (PROFILE && (schedule==null || schedule.reference()))
+            throw new IllegalArgumentException("gpuProfile requires fixed frames without reference images");
         if (ACTIONS<3 || ACTIONS%2==0) throw new IllegalArgumentException("Expected an odd action count >=3");
         if (args.length!=1 || SECONDS<8) throw new IllegalArgumentException("Expected NEW_DIRECTORY and seconds >= 8");
         var dir=Files.createDirectory(Path.of(args[0]).toAbsolutePath());
         System.setProperty("user.home",Files.createDirectory(dir.resolve("home")).toString());
         try(var frames=new PrintWriter(Files.newBufferedWriter(dir.resolve("frames.csv")));
-            var edits=new PrintWriter(Files.newBufferedWriter(dir.resolve("edits.csv")))) {
+            var edits=new PrintWriter(Files.newBufferedWriter(dir.resolve("edits.csv")));
+            var intervals=PROFILE ? new PrintWriter(Files.newBufferedWriter(dir.resolve("gpu.csv"))) : null) {
             var r=new DenseCityReplay(dir,frames,edits,schedule);
+            r.intervals=intervals;
             try {
                 r.game.run(r);
             } finally {
@@ -115,7 +122,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 }
             }
             if (PLAY) return;
-            if (!r.done || frames.checkError() || edits.checkError()) throw new AssertionError("Incomplete replay");
+            if ((PROFILE && intervals.checkError()) || !r.done || frames.checkError() || edits.checkError()) throw new AssertionError("Incomplete replay");
             r.report();
         }
     }
@@ -145,7 +152,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
         metadata.setProperty("seed",""+SEED);
         metadata.setProperty("generator",""+VERSION);
         metadata.setProperty("revision",System.getProperty("revision","unspecified"));
-        metadata.setProperty("mode",schedule==null?"seconds":reference()?"reference":"frames");
+        metadata.setProperty("mode",PROFILE?"gpu":schedule==null?"seconds":reference()?"reference":"frames");
         metadata.setProperty("timing_valid",""+timingValid());
         metadata.setProperty(schedule==null?"seconds":"frames",""+(schedule==null?SECONDS:schedule.frames()));
         metadata.setProperty("actions",""+ACTIONS);
@@ -175,7 +182,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
     }
 
     private boolean timingValid() {
-        return !reference() && !RECORD && !PLAY;
+        return !PROFILE && !reference() && !RECORD && !PLAY;
     }
 
     private Object get(String name) throws Exception {
@@ -260,6 +267,14 @@ public final class DenseCityReplay implements Main.FrameObserver {
             System.out.println("os_visible_memory_bytes="+os.getTotalMemorySize());
         }
         if (PLAY) return;
+        if (PROFILE) {
+            // Preserve source compatibility with clients predating pass capture for ordinary comparisons.
+            traceFrame=RenderPipeline.class.getMethod("traceFrame",boolean.class,int.class,int.class);
+            int bits=(int)RenderPipeline.class.getMethod("startTrace",PrintWriter.class).invoke(pipeline,intervals);
+            metadata.setProperty("timestamp_bits",""+bits);
+            metadata.setProperty("detail_depth",""+depthRequested);
+            metadata.setProperty("voxel.skipEmptyClouds",System.getProperty("voxel.skipEmptyClouds","true"));
+        }
         long preload=System.nanoTime();
         world.stream(8.5f,24.5f,81);
         System.out.println(audit(world,local));
@@ -325,6 +340,10 @@ public final class DenseCityReplay implements Main.FrameObserver {
         float time=warm==0 ? 0 : schedule!=null ? i/(float)schedule.frames() : (float)((last-warm)/(SECONDS*1e9));
         if(time>=1) {
             if(RECORD) record();
+            if (PROFILE) {
+                RenderPipeline.class.getMethod("stopTrace").invoke(pipeline);
+                if (glGetError()!=GL_NO_ERROR) throw new AssertionError("GL error closing GPU trace");
+            }
             done=true;
             glfwSetWindowShouldClose(handle,true);
             return;
@@ -332,6 +351,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
         if(warm==0 && now-START>420_000_000_000L) throw new AssertionError("Cold settle timeout");
         awaitingRender=true;
         camera(time);
+        if (PROFILE) traceFrame.invoke(pipeline,warm!=0,(warm==0?cold:i)+1,point.segment());
         if (warm!=0 && (schedule!=null ? schedule.start(i,action,actionStart!=0)
                 : action<ACTIONS && actionStart==0 && time>=.30*action/ACTIONS && time<.34)) {
             if (BACKLOG) queueBacklog();

@@ -1417,6 +1417,7 @@ public class Main {
         rendering.worldTerrain(distant, world, detailed, frustum, shader,
                 c -> scenery.submit(c,location.x,location.z,density));
         rendering.completeSky(shader);
+        rendering.beginModels();
         scenery.render(shader);
         modelRenderer.render(world, frustum, shader);
         if (jeep != null) jeepModel.render(jeep, shader);
@@ -1529,6 +1530,7 @@ public class Main {
         missiles.render(shader, (isometric ? overview.camera() : camera).position());
         if (jeep != null) jeepModel.glass(jeep, shader);
         for (var parked : cheatParked) jeepModel.glass(parked, shader);
+        rendering.endModels();
         rendering.water(world,modelRenderer,projection,view,(isometric ? overview.camera() : camera).position());
         rendering.finish();
         if (!isometric && !player.thirdPerson() && !(jeep != null && jeep.driving())) {

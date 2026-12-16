@@ -99,13 +99,19 @@ def edits(path, actions, ends, timing):
 
 
 def trial(directory, reference, seen):
+    require(not (directory/"gpu.csv").exists(), "diagnostic capture")
+    return validate_run(directory, "reference" if reference else "frames", seen)
+
+
+def validate_run(directory, mode, seen):
+    reference = mode == "reference"
     meta = properties(directory/"run.properties")
     report = properties(directory/"report.properties")
     uid = UUID(report["run_id"])
     require(uid not in seen, "reused trial")
     seen.add(uid)
-    timing = "false" if reference else "true"
-    require(meta.pop("mode") == ("reference" if reference else "frames")
+    timing = "true" if mode == "frames" else "false"
+    require(meta.pop("mode") == mode
             and meta.pop("timing_valid") == timing, "wrong timing mode")
     revision = meta.pop("revision")
     require(re.fullmatch("[0-9a-f]{7,40}", revision), "missing revision")

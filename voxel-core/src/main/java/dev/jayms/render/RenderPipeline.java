@@ -1,5 +1,6 @@
 package dev.jayms.render;
 
+import static dev.jayms.render.GpuPassTrace.Pass.*;
 import static org.lwjgl.opengl.GL33.*;
 
 import dev.jayms.*;
@@ -590,6 +591,24 @@ public final class RenderPipeline implements AutoCloseable {
     }
 
     /** Start before lighting uploads, shadows and probes. begin() remains a fallback for isolated renderers. */
+    private GpuPassTrace trace;
+
+    public int startTrace(java.io.PrintWriter output) {
+        if (trace != null) throw new IllegalStateException("Trace already active");
+        int bits = glGetQueryi(GL_TIMESTAMP, GL_QUERY_COUNTER_BITS);
+        trace = new GpuPassTrace(FrameQueries.OPEN_GL, bits, output);
+        return bits;
+    }
+
+    public void traceFrame(boolean warm, int frame, int segment) {
+        trace.beginFrame(warm, frame, segment);
+    }
+
+    public void stopTrace() {
+        if (trace != null) trace.close();
+        trace = null;
+    }
+
     public void startFrame() { frameBudget.begin(settings); }
 
     public void renderShadows(World world, VoxelModelRenderer models, Vector3f position) {
@@ -601,12 +620,14 @@ public final class RenderPipeline implements AutoCloseable {
         long start = System.nanoTime();
         probeCpuNanos = 0;
         frameBudget.shadowsBegin();
+        if (trace != null && settings.shadows) trace.begin(SHADOWS);
         try {
             if (settings.shadows) {
                 shadowMap.update(world, models, position, sceneGeneration, sun, daylight);
             }
             distantShadow.update(distant, settings.shadows, sun, daylight);
         } finally {
+            if (trace != null && settings.shadows) trace.end(SHADOWS);
             frameBudget.shadowsEnd();
             shadowCpuNanos = System.nanoTime() - start;
         }
@@ -614,10 +635,12 @@ public final class RenderPipeline implements AutoCloseable {
         // Probes still need a turn when shadows are disabled or the map is cached.
         long probeStart = System.nanoTime();
         frameBudget.probesBegin();
+        if (trace != null && hasIrradiance && settings.reflections) trace.begin(PROBES);
         try {
             if (hasIrradiance && settings.reflections)
                 probes.capture(world, models, position, environment, this::bindSceneLighting);
         } finally {
+            if (trace != null && hasIrradiance && settings.reflections) trace.end(PROBES);
             frameBudget.probesEnd();
             probeCpuNanos = System.nanoTime() - probeStart;
         }
@@ -740,7 +763,9 @@ public final class RenderPipeline implements AutoCloseable {
 
     private void drawSky() {
         frameBudget.atmosphereMark(FrameBudget.SKY_START);
+        if (trace != null) trace.begin(SKY);
         draw();
+        if (trace != null) trace.end(SKY);
         frameBudget.atmosphereMark(FrameBudget.SKY_END);
     }
 
@@ -873,10 +898,16 @@ public final class RenderPipeline implements AutoCloseable {
                              java.util.function.Consumer<Chunk> scenery) {
         if (depthPending && voxel == sharedVoxel) {
             depthPending = false;
+            if (trace != null) trace.begin(SEED);
             seedDepth(world, detailed, frustum, voxel);
+            if (trace != null) trace.end(SEED);
         }
+        if (trace != null) trace.begin(FAR);
         distant(renderer, frustum, detailed, voxel);
+        if (trace != null) trace.end(FAR);
+        if (trace != null) trace.begin(DETAIL);
         detail(world, detailed, frustum, voxel, scenery);
+        if (trace != null) trace.end(DETAIL);
     }
 
     private void seedDepth(World world, java.util.Set<ChunkPos> detailed,
@@ -929,6 +960,14 @@ public final class RenderPipeline implements AutoCloseable {
         voxel.bind();
     }
 
+    public void beginModels() {
+        if (trace != null) trace.begin(MODELS);
+    }
+
+    public void endModels() {
+        if (trace != null) trace.end(MODELS);
+    }
+
     public void water(
             World world,
             VoxelModelRenderer models,
@@ -937,6 +976,7 @@ public final class RenderPipeline implements AutoCloseable {
             Vector3f eye) {
         frameBudget.terrainEnd();
         frameBudget.waterBegin();
+        if (trace != null) trace.begin(WATER);
         int width = targets.width, height = targets.height;
         water.optics(settings.water);
         water.capture(
@@ -953,6 +993,7 @@ public final class RenderPipeline implements AutoCloseable {
                 daylight,
                 this::bindSceneLighting);
         if (!water.found()) {
+            if (trace != null) trace.end(WATER);
             frameBudget.waterEnd();
             return;
         }
@@ -973,18 +1014,21 @@ public final class RenderPipeline implements AutoCloseable {
                 temporal.jitterX(width),
                 temporal.jitterY(height),
                 this::bindSceneLighting);
+        if (trace != null) trace.end(WATER);
         frameBudget.waterEnd();
     }
 
     public void finish() {
         frameBudget.terrainEnd();
         frameBudget.postBegin();
+        if (trace != null) trace.begin(POST);
         if (settings.particles) particles.render(viewProjection, targets.height);
         targets.resolve();
         // Mixed opaque/transparent depth cannot be a safe occluder. The measured CPU
         // readback is kept in the diagnostic fixture only; production uses frustum culling.
         hiZ.invalidate();
         temporal.finish(targets.resolved.color, targets.resolved.depth, sun, daylight, ambient);
+        if (trace != null) trace.end(POST);
         frameBudget.postEnd();
         frameBudget.end();
     }
@@ -1157,6 +1201,7 @@ public final class RenderPipeline implements AutoCloseable {
 
     @Override
     public void close() {
+        stopTrace();
         if (lightingUpload != null) closeMainUpload();
         if (skyLightingUpload != null) closeSkyUpload();
         activeSky=null;skyVisibility.close();desiredSky=null;desiredVolume=null;volume=null;worldSky=null;desiredVolumeFence=activeVolumeFence=null;lightingBootstrapped=false;initialLightingUpdates=0;initialLightingFrame=false;hasIrradiance=false;activeRootBuffer=false;resetFocus();lastVolumeLatency=0;
