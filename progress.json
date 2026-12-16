@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T21:57:27+00:00",
+  "updatedAt": "2026-12-16T22:00:34+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9619,6 +9619,21 @@
       "status": "in_progress",
       "note": "Verified 10,000 clients on 40 worlds for five minutes at 8 Hz. 96,000 edits converged, p95 251 ms. Standby restored all three stopped worlds and 750 clients in 139.792 s. Archiving results and limits.",
       "updatedAt": "2026-12-16T21:57:27+00:00"
+    },
+    {
+      "id": "terrain-lod-hud",
+      "title": "Live terrain LOD controls",
+      "description": "Planning an in-world panel for live distance, quality, memory and fade adjustments with active LOD feedback and reversible previews.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "HUD story #440",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/440"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning an in-world panel for live distance, quality, memory and fade adjustments with active LOD feedback and reversible previews.",
+      "updatedAt": "2026-12-16T22:00:34+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
