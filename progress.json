@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T08:16:48+00:00",
+  "updatedAt": "2026-12-16T10:14:25+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8584,11 +8584,16 @@
           "kind": "link",
           "label": "City 256 trial",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49711380049/job/153255651878"
+        },
+        {
+          "kind": "link",
+          "label": "All three results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49711380049"
         }
       ],
       "status": "in_progress",
-      "note": "Local City 256 hit a desktop receipt timeout after 184 seconds of measurement. The server had the correct inventory. The generator recorded a 975 ms garbage collection pause. Retaining the failed result alongside the isolated trial and a local repeat.",
-      "updatedAt": "2026-12-16T08:16:48+00:00"
+      "note": "All three isolated two-hour runs passed on the revised gateway. City 256 sustained 52 mobile and 204 desktop sessions, 57,600 edits and 120 saves. Two local City 256 repeats failed receipt deadlines. Preparing the traces and limitations for review.",
+      "updatedAt": "2026-12-16T10:14:25+00:00"
     },
     {
       "id": "perf-09",
