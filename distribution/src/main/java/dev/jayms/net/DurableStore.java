@@ -46,13 +46,13 @@ final class DurableStore {
         });
     }
 
-    private static void force(Path file) throws IOException {
+    static void force(Path file) throws IOException {
         try (var channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
             channel.force(true);
         }
     }
 
-    private static void sync(Path directory) throws IOException {
+    static void sync(Path directory) throws IOException {
         // The JDK Windows provider cannot open directories for fsync.
         if (File.separatorChar == '\\') return;
         try (var channel = FileChannel.open(directory, StandardOpenOption.READ)) {
@@ -142,14 +142,18 @@ final class DurableStore {
         sequence = redo.sequence;
     }
 
-    void commit(UUID operation, boolean history, Encoder encoder) throws IOException {
-        if (uncertain != null) throw uncertain;
-        if (pending) recover();
-        Path parent = world.getParent();
+    static void ensureDirectory(Path parent) throws IOException {
         var missing = new ArrayList<Path>();
         for (Path dir = parent; Files.notExists(dir); dir = dir.getParent()) missing.add(dir);
         Files.createDirectories(parent);
         for (var dir : missing) sync(dir.getParent());
+    }
+
+    void commit(UUID operation, boolean history, Encoder encoder) throws IOException {
+        if (uncertain != null) throw uncertain;
+        if (pending) recover();
+        Path parent = world.getParent();
+        ensureDirectory(parent);
         encoder.write(image(0,true), image(1,true));
         var parts = new ArrayList<Part>();
         for (int i = 0; i < (history ? 3 : 2); i++) {

@@ -193,6 +193,7 @@ class DurableStoreTest {
                 new Thread(retry).start();
                 assertThrows(TimeoutException.class, () -> retry.get(100,TimeUnit.MILLISECONDS));
                 assertFalse(first.isDone());
+                assertThrows(IOException.class, () -> server(path,22,GameConfig.sandbox(),NORMAL));
             } finally {
                 release.countDown();
             }
@@ -209,6 +210,34 @@ class DurableStoreTest {
         }
         new DurableStore(path,NORMAL);
         assertEquals(22,seed(path));
+    }
+
+    @Test void finalCaptureRetainsOwnershipUntilWriterDrains() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var streams = new MultiplayerServer.Streams() {
+            public OutputStream checkpoint(Path path) throws IOException {
+                entered.countDown();
+                try { if (!release.await(10,TimeUnit.SECONDS)) throw new IOException("Gate timeout"); }
+                catch (InterruptedException e) { throw new IOException(e); }
+                return Files.newOutputStream(path);
+            }
+        };
+        try (var old = server(file(""),11,GameConfig.sandbox(),streams)) {
+            var close = new FutureTask<Void>(() -> { old.close(); return null; });
+            new Thread(close).start();
+            try {
+                assertTrue(entered.await(5,TimeUnit.SECONDS));
+                assertThrows(IOException.class, () -> server(file(""),22,GameConfig.sandbox(),NORMAL));
+            } finally {
+                release.countDown();
+            }
+            close.get(5,TimeUnit.SECONDS);
+        }
+        try (var replacement = server(file(""),22,GameConfig.sandbox(),NORMAL)) {
+            replacement.persist();
+            assertEquals(11,seed(file("")));
+        }
     }
 
     @Test void boundedAutosavesAndExplicitBarrierDuringShutdown() throws Exception {

@@ -179,160 +179,216 @@ public final class MultiplayerServer implements AutoCloseable {
             SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
             int requestedGenerator, Streams streams, SessionProfile profile, Subscriptions.Mode mode, boolean strict)
             throws IOException {
+        this(bind,port,save,accounts,tls,seed,game,production,requestedGenerator,streams,profile,mode,strict,null);
+    }
+
+    private final WorldWorker worker;
+    private final FileClaim saveClaim;
+
+    static MultiplayerServer launch(WorldWorker worker, String bind, SecureTransport.ServerIdentity identity,
+            long seed, GameConfig game, ProductionCatalog production, int generator,
+            SessionProfile profile, Subscriptions.Mode mode, boolean strict) throws IOException {
+        var entry = worker.entry();
+        if (entry.game() != GameIdentity.of(game.city()) || !entry.pin().equals(identity.fingerprint()))
+            throw new IOException("Directory identity mismatch");
+        worker.validate(profile);
+        var server = new MultiplayerServer(bind,entry.port(),worker.save(),new AccountStore(worker.accounts()),
+                identity.context(),seed,game,production,generator,new Streams() {},profile,mode,strict,worker);
+        if (worker.provision()) try {
+            server.persist();
+        } catch (Throwable failure) {
+            try { server.close(); } catch (IOException close) { failure.addSuppressed(close); }
+            throw failure;
+        }
+        return server;
+    }
+
+    private static void validateSubscriptions(SessionProfile profile, Subscriptions.Mode mode, boolean city) {
+        Objects.requireNonNull(mode);
+        if (!profile.mixed() && mode != Subscriptions.Mode.OFF
+                && (city || profile != SessionProfile.STAGING && !profile.detail()))
+            throw new IllegalArgumentException("Subscriptions require staging or detail Sandbox");
+        if (profile.detail() && mode != Subscriptions.Mode.FILTER)
+            throw new IllegalArgumentException("Detail and mixed sessions require --subscriptions filter");
+    }
+
+    private MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
+            SSLContext tls, long seed, GameConfig game, ProductionCatalog production,
+            int requestedGenerator, Streams streams, SessionProfile profile, Subscriptions.Mode mode,
+            boolean strict, WorldWorker worker) throws IOException {
+        this.worker = worker;
         this.strict = strict;
         this.profile = Objects.requireNonNull(profile);
         brickSave = profile == SessionProfile.BRICKS;
         this.streams = streams;
         terrain = new Terrain(seed, requestedGenerator);
         this.save = save;
-        store = save == null ? null : new DurableStore(save, streams);
-        this.accounts = accounts;
-        BridgeJournal journal=null;
-        if (save != null && Files.exists(save)) {
-            try (var in = new DataInputStream(Files.newInputStream(save))) {
-                if (in.readInt() != Protocol.MAGIC) throw new IOException("Invalid world save");
-                int count = in.readInt();
-                terrain = new Terrain(seed, Terrain.LEGACY_VERSION);
-                boolean journaled = count == -10;
-                boolean packed = count == -9 || journaled;
-                brickSave |= packed;
-                boolean itemFormat = count == -8 || packed;
-                boolean versioned = count == -7 || itemFormat;
-                boolean colored = count == -6 || versioned;
-                boolean fractional = count == -5 || colored;
-                boolean withModels = count == -4 || fractional;
-                boolean modern = count == -3 || withModels;
-                if (modern) {
-                    long storedSeed = in.readLong();
-                    int generator = versioned ? in.readInt() : Terrain.LEGACY_VERSION;
-                    try {
-                        terrain = new Terrain(storedSeed, generator);
-                    } catch (IllegalArgumentException e) {
-                        throw new IOException("Unsupported terrain generator", e);
-                    }
-                    if (withModels) models = ModelLibrary.read(in);
-                    if (packed) {
-                        var baseline = BrickEdits.read(in, generator, models, true);
-                        edits = WorldVoxels.History.restore(baseline, generator, models);
-                        count = 0;
-                    } else count = in.readInt();
-                }
-                if (count < 0 || count > 2000000) throw new IOException("Invalid edit count");
-                for (int i = 0; i < count; i++) {
-                    var e =
-                            colored
-                                    ? Protocol.Edit.read(in)
-                                    : fractional
-                                            ? Protocol.Edit.readV7(in)
-                                            : Protocol.Edit.readLegacy(in);
-                    if (!e.validFor(terrain.version) || !models.has(e.type()))
-                        throw new IOException("Invalid saved block");
-                    WorldVoxels.remember(edits, e);
-                }
-                if (modern) {
-                    int players = in.readInt();
-                    if (players < 0 || players > 10000)
-                        throw new IOException("Invalid player save");
-                    for (int i = 0; i < players; i++) {
-                        String name = Protocol.readText(in, 16);
-                        Inventory inventory = Inventory.read(in,itemFormat);
-                        for (int slot = 0; slot < Inventory.SIZE; slot++)
-                            if (!models.has(inventory.type(slot)))
-                                throw new IOException("Missing inventory model");
-                        inventories.put(name, inventory);
-                        int hp = in.readUnsignedByte();
-                        if (hp > 20) throw new IOException("Invalid health");
-                        health.put(name, hp);
-                    }
-                    int items = in.readInt();
-                    if (items < 0 || items > 100000) throw new IOException("Invalid drops");
-                    for (int i = 0; i < items; i++) {
-                        ItemDrop d = ItemDrop.read(in,itemFormat);
-                        if (!models.has(d.type())) throw new IOException("Missing dropped model");
-                        addDrop(d);
-                        nextDrop = Math.max(nextDrop, d.id());
-                    }
-                }
-                if (journaled) journal=BridgeJournal.read(in,terrain.version,edits.revision());
-                if (packed && in.read() != -1) throw new IOException("Trailing server save data");
-            }
-        }
-        chunks = profile == SessionProfile.CHUNKS || profile.cityStream()
-                ? new ChunkStream(terrain.version,models,edits.values()) : null;
-        voxels = new WorldVoxels(terrain);
-        edits.values().forEach(voxels::apply);
-        Path citySave = save == null ? null : save.resolveSibling(save.getFileName() + ".city");
-        CityFrame savedCity = CitySimulation.load(citySave);
-        city =
-                new CitySimulation(
-                        savedCity == null ? game : savedCity.config(),
-                        new CitySimulation.Ground() {
-                            public int type(int x, int y, int z) {
-                                return block(x, y, z);
-                            }
-
-                            public boolean playerOccupied(
-                                    int x, int y, int z, int width, int depth) {
-                                return spatial.occupied(x, y, z, width, depth);
-                            }
-
-                            public boolean occupied(int x, int y, int z, int width, int depth) {
-                                return playerOccupied(x, y, z, width, depth)
-                                        || city != null
-                                                && CityOccupancy.overlaps(
-                                                        city.frame(), x, y, z, width, 7, depth);
-                            }
-
-                            public void apply(List<Protocol.Edit> batch) {
-                                applyCityEdits(batch);
-                            }
-                        },
-                        terrain,
-                        savedCity,
-                        production);
-        filtering = mode == Subscriptions.Mode.FILTER;
-        if (!profile.mixed() && mode != Subscriptions.Mode.OFF && (city.config().city() || profile != SessionProfile.STAGING && !profile.detail()))
-            throw new IllegalArgumentException("Subscriptions require staging or detail Sandbox");
-        if (profile.detail() && !filtering)
-            throw new IllegalArgumentException("Detail and mixed sessions require --subscriptions filter");
-        subscriptions = mode == Subscriptions.Mode.OFF ? null : new Subscriptions(spatial,
-                id -> {
-                    Peer actor = peers.get(id);
-                    return actor == null ? null : actor.pose;
-                }, drops::get, 32, 40);
-        city.loadHistory(citySave);
-        bridges = new BridgeAuthority(new dev.jayms.BlockRaycaster.View() {
-            public Terrain terrain() { return terrain; }
-            public ModelLibrary models() { return models; }
-            public boolean isLoaded(int x,int y,int z) {
-                return new Protocol.Edit(x,y,z,Blocks.AIR).validFor(terrain.version);
-            }
-            public int getBlock(int x,int y,int z) { return block(x,y,z); }
-            public SparseVoxelOctree cell(int x,int y,int z) { return voxels.cell(x,y,z); }
-        }, edits, this::playerOccupied, this::commitBridge);
-        if (journal!=null) {
-            if (city.config().city()) throw new IOException("Bridge checkpoint requires Sandbox");
-            bridges.restore(journal);
-        }
-        bridgeTime = streams.bridgeNanos();
-        city.collectHistory();
         this.tls = Objects.requireNonNull(tls);
-        deadlines.setRemoveOnCancelPolicy(true);
+        if (worker != null) validateSubscriptions(profile,mode,game.city());
         listener = new ServerSocket();
-        listener.bind(new InetSocketAddress(bind, port));
-        encoder = new WorldEncoder();
-        deadlines.scheduleWithFixedDelay(() -> {
-            long now = System.nanoTime();
-            encoder.checkAge(now);
-            for (var peer : writers) peer.checkAge(now);
-        }, 100, 100, TimeUnit.MILLISECONDS);
-        lastTick = streams.worldNanos();
-        owner = new WorldOwner(profile.capacity + 32, profile.mixed(), streams::worldNanos,
-                window -> {
-                    streams.window(window);
-                    if (profile.mixed()) streams.crowd(window, spatial.work.take());
-                }, profile.detail() ? guarded(this::sendDetail) : () -> {},
-                guarded(this::tickItems), guarded(this::autosave));
+        FileClaim acquired = null;
+        try {
+            // Hold the actual listening socket before permanently reserving a new ID.
+            // No connections are accepted until launch has committed the first checkpoint.
+            if (worker != null) {
+                listener.bind(new InetSocketAddress(bind,port));
+                worker.prepare();
+            }
+            acquired = save == null ? null : new FileClaim(save);
+            saveClaim = acquired;
+            store = save == null ? null : new DurableStore(save, streams);
+            if (worker != null) worker.verify();
+            this.accounts = accounts;
+            BridgeJournal journal=null;
+            if (save != null && Files.exists(save)) {
+                try (var in = new DataInputStream(Files.newInputStream(save))) {
+                    if (in.readInt() != Protocol.MAGIC) throw new IOException("Invalid world save");
+                    int count = in.readInt();
+                    terrain = new Terrain(seed, Terrain.LEGACY_VERSION);
+                    boolean journaled = count == -10;
+                    boolean packed = count == -9 || journaled;
+                    brickSave |= packed;
+                    boolean itemFormat = count == -8 || packed;
+                    boolean versioned = count == -7 || itemFormat;
+                    boolean colored = count == -6 || versioned;
+                    boolean fractional = count == -5 || colored;
+                    boolean withModels = count == -4 || fractional;
+                    boolean modern = count == -3 || withModels;
+                    if (modern) {
+                        long storedSeed = in.readLong();
+                        int generator = versioned ? in.readInt() : Terrain.LEGACY_VERSION;
+                        try {
+                            terrain = new Terrain(storedSeed, generator);
+                        } catch (IllegalArgumentException e) {
+                            throw new IOException("Unsupported terrain generator", e);
+                        }
+                        if (withModels) models = ModelLibrary.read(in);
+                        if (packed) {
+                            var baseline = BrickEdits.read(in, generator, models, true);
+                            edits = WorldVoxels.History.restore(baseline, generator, models);
+                            count = 0;
+                        } else count = in.readInt();
+                    }
+                    if (count < 0 || count > 2000000) throw new IOException("Invalid edit count");
+                    for (int i = 0; i < count; i++) {
+                        var e =
+                                colored
+                                        ? Protocol.Edit.read(in)
+                                        : fractional
+                                                ? Protocol.Edit.readV7(in)
+                                                : Protocol.Edit.readLegacy(in);
+                        if (!e.validFor(terrain.version) || !models.has(e.type()))
+                            throw new IOException("Invalid saved block");
+                        WorldVoxels.remember(edits, e);
+                    }
+                    if (modern) {
+                        int players = in.readInt();
+                        if (players < 0 || players > 10000)
+                            throw new IOException("Invalid player save");
+                        for (int i = 0; i < players; i++) {
+                            String name = Protocol.readText(in, 16);
+                            Inventory inventory = Inventory.read(in,itemFormat);
+                            for (int slot = 0; slot < Inventory.SIZE; slot++)
+                                if (!models.has(inventory.type(slot)))
+                                    throw new IOException("Missing inventory model");
+                            inventories.put(name, inventory);
+                            int hp = in.readUnsignedByte();
+                            if (hp > 20) throw new IOException("Invalid health");
+                            health.put(name, hp);
+                        }
+                        int items = in.readInt();
+                        if (items < 0 || items > 100000) throw new IOException("Invalid drops");
+                        for (int i = 0; i < items; i++) {
+                            ItemDrop d = ItemDrop.read(in,itemFormat);
+                            if (!models.has(d.type())) throw new IOException("Missing dropped model");
+                            addDrop(d);
+                            nextDrop = Math.max(nextDrop, d.id());
+                        }
+                    }
+                    if (journaled) journal=BridgeJournal.read(in,terrain.version,edits.revision());
+                    if (packed && in.read() != -1) throw new IOException("Trailing server save data");
+                }
+            }
+            chunks = profile == SessionProfile.CHUNKS || profile.cityStream()
+                    ? new ChunkStream(terrain.version,models,edits.values()) : null;
+            voxels = new WorldVoxels(terrain);
+            edits.values().forEach(voxels::apply);
+            Path citySave = save == null ? null : save.resolveSibling(save.getFileName() + ".city");
+            CityFrame savedCity = CitySimulation.load(citySave);
+            if (worker != null && !worker.provision()
+                    && (savedCity == null || savedCity.config().city() != game.city()))
+                throw new IOException("Saved game identity mismatch");
+            city =
+                    new CitySimulation(
+                            savedCity == null ? game : savedCity.config(),
+                            new CitySimulation.Ground() {
+                                public int type(int x, int y, int z) {
+                                    return block(x, y, z);
+                                }
+
+                                public boolean playerOccupied(
+                                        int x, int y, int z, int width, int depth) {
+                                    return spatial.occupied(x, y, z, width, depth);
+                                }
+
+                                public boolean occupied(int x, int y, int z, int width, int depth) {
+                                    return playerOccupied(x, y, z, width, depth)
+                                            || city != null
+                                                    && CityOccupancy.overlaps(
+                                                            city.frame(), x, y, z, width, 7, depth);
+                                }
+
+                                public void apply(List<Protocol.Edit> batch) {
+                                    applyCityEdits(batch);
+                                }
+                            },
+                            terrain,
+                            savedCity,
+                            production);
+            filtering = mode == Subscriptions.Mode.FILTER;
+            if (worker == null) validateSubscriptions(profile,mode,city.config().city());
+            subscriptions = mode == Subscriptions.Mode.OFF ? null : new Subscriptions(spatial,
+                    id -> {
+                        Peer actor = peers.get(id);
+                        return actor == null ? null : actor.pose;
+                    }, drops::get, 32, 40);
+            city.loadHistory(citySave);
+            bridges = new BridgeAuthority(new dev.jayms.BlockRaycaster.View() {
+                public Terrain terrain() { return terrain; }
+                public ModelLibrary models() { return models; }
+                public boolean isLoaded(int x,int y,int z) {
+                    return new Protocol.Edit(x,y,z,Blocks.AIR).validFor(terrain.version);
+                }
+                public int getBlock(int x,int y,int z) { return block(x,y,z); }
+                public SparseVoxelOctree cell(int x,int y,int z) { return voxels.cell(x,y,z); }
+            }, edits, this::playerOccupied, this::commitBridge);
+            if (journal!=null) {
+                if (city.config().city()) throw new IOException("Bridge checkpoint requires Sandbox");
+                bridges.restore(journal);
+            }
+            bridgeTime = streams.bridgeNanos();
+            city.collectHistory();
+            deadlines.setRemoveOnCancelPolicy(true);
+            if (worker == null) listener.bind(new InetSocketAddress(bind, port));
+            encoder = new WorldEncoder();
+            deadlines.scheduleWithFixedDelay(() -> {
+                long now = System.nanoTime();
+                encoder.checkAge(now);
+                for (var peer : writers) peer.checkAge(now);
+            }, 100, 100, TimeUnit.MILLISECONDS);
+            lastTick = streams.worldNanos();
+            owner = new WorldOwner(profile.capacity + 32, profile.mixed(), streams::worldNanos,
+                    window -> {
+                        streams.window(window);
+                        if (profile.mixed()) streams.crowd(window, spatial.work.take());
+                    }, profile.detail() ? guarded(this::sendDetail) : () -> {},
+                    guarded(this::tickItems), guarded(this::autosave));
+        } catch (Throwable failure) {
+            try { listener.close(); } catch (IOException close) { failure.addSuppressed(close); }
+            if (acquired != null) try { acquired.close(); }
+            catch (IOException close) { failure.addSuppressed(close); }
+            throw failure;
+        }
     }
 
     // A failed simulation may have partially mutated the world. Stop ingress,
@@ -403,7 +459,7 @@ public final class MultiplayerServer implements AutoCloseable {
 
     private void authReply(DataOutputStream out, boolean success, String message)
             throws IOException {
-        out.writeInt(Protocol.MAGIC);
+        out.writeInt(worker == null ? Protocol.MAGIC : WorldDirectory.MAGIC);
         out.writeInt(profile.version);
         out.writeBoolean(success);
         out.writeUTF(message);
@@ -456,7 +512,7 @@ public final class MultiplayerServer implements AutoCloseable {
             }
 
             String reserve(String username, ServerMetrics.Output output) throws IOException {
-                if (!running || sessions.size() >= profile.capacity) {
+                if (!running || sessions.size() >= (worker == null ? profile.capacity : worker.entry().limit())) {
                     metrics.reject(Rejection.FULL_OR_STOPPING);
                     return SessionProfile.FULL;
                 }
@@ -505,6 +561,7 @@ public final class MultiplayerServer implements AutoCloseable {
         ServerMetrics.Input input = null;
         ServerMetrics.Output output = null;
         boolean handedOff = false;
+        FileClaim session = null;
         try (transport; var socket = secure(transport)) {
             var buffered = new ChunkStream.Input(socket.getInputStream());
             input = metrics.new Input(buffered);
@@ -513,11 +570,16 @@ public final class MultiplayerServer implements AutoCloseable {
             var out = new DataOutputStream(output);
             input.family = Family.AUTH;
 
-            if (in.readInt() != Protocol.MAGIC || in.readInt() != profile.version) {
+            if (in.readInt() != (worker == null ? Protocol.MAGIC : WorldDirectory.MAGIC) || in.readInt() != profile.version) {
                 input.fail();
                 metrics.reject(Rejection.VERSION);
                 output.family = Family.AUTH;
                 authReply(out, false, "Client version mismatch; download the latest client.");
+                return;
+            }
+            if (worker != null && (!Protocol.readText(in, 16).equals(worker.entry().game().key)
+                    || !Protocol.readText(in, 32).equals(worker.entry().id()))) {
+                authReply(out,false,"Wrong world endpoint");
                 return;
             }
             int intent = strict ? in.readUnsignedByte() : 0;
@@ -548,7 +610,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 try {
                     authenticated =
                             action == Protocol.REGISTER
-                                    ? accounts.register(username, password)
+                                    ? worker == null && accounts.register(username, password)
                                     : action == Protocol.LOGIN
                                             && accounts.authenticate(username, password);
                 } catch (IOException e) {
@@ -567,6 +629,28 @@ public final class MultiplayerServer implements AutoCloseable {
                 return;
             }
             username = AccountStore.normalize(username);
+            boolean assign = false;
+            if (worker != null) {
+                try {
+                    session = new FileClaim(worker.home(username));
+                } catch (IOException busy) {
+                    metrics.reject(Rejection.DUPLICATE);
+                    authReply(out,false,"Account busy or unavailable");
+                    return;
+                }
+                String home;
+                try { home = worker.readHome(username); }
+                catch (IOException failure) {
+                    authReply(out,false,"Home unavailable");
+                    return;
+                }
+                assign = home == null;
+                if (!assign && !home.equals(worker.entry().id())) {
+                    session.close();
+                    authReply(out,false,WorldDirectory.HOME + home);
+                    return;
+                }
+            }
             var name = username;
             var sink = output;
             String rejection = owner.call(() -> login.reserve(name, sink));
@@ -574,6 +658,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 authReply(out, false, rejection);
                 return;
             }
+            if (assign) worker.assign(username);
             Peer peer = login.peer;
             long started = System.nanoTime();
             peer.box.writing = new Write(started, started);
@@ -1023,8 +1108,8 @@ public final class MultiplayerServer implements AutoCloseable {
             if (!handedOff && output != null) output.fail();
             if (peer != null) peer.box.stop();
             String account = username;
-            if (login.reserved) try {
-                owner.control(() -> {
+            try (var claim = session) {
+                if (login.reserved) owner.control(() -> {
                     sessions.remove(account);
                     metrics.reserved.decrementAndGet();
                     joining.remove(peer);
@@ -2192,6 +2277,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 }
                 owner.close();
                 encoder.close();
+                if (saveClaim != null) saveClaim.close();
                 closed = true;
                 if (interrupted) Thread.currentThread().interrupt();
             }
@@ -2216,7 +2302,9 @@ public final class MultiplayerServer implements AutoCloseable {
         Path save = Path.of("world.dat"),
                 accountFile = Path.of("accounts.db"),
                 tlsDirectory = Path.of("tls");
-        Path productionFile = null;
+        Path productionFile = null, fleetRoot = null, directory = null;
+        String worldId = null;
+        boolean provision = false, customStorage = false;
         for (int i = 0; i < args.length; i++)
             switch (args[i]) {
                 case "--pedestrian-spacing", "--mounted-spacing" ->
@@ -2248,8 +2336,12 @@ public final class MultiplayerServer implements AutoCloseable {
                 case "--terrain-version", "--alpine-year", "--alpine-season" -> terrainOptions.read(args, i++);
                 case "--seed" -> seed = Long.parseLong(args[++i]);
                 case "--port" -> explicitPort = Integer.parseInt(args[++i]);
-                case "--world" -> save = Path.of(args[++i]);
-                case "--accounts" -> accountFile = Path.of(args[++i]);
+                case "--directory" -> directory = Path.of(args[++i]);
+                case "--fleet-root" -> fleetRoot = Path.of(args[++i]);
+                case "--world-id" -> worldId = args[++i];
+                case "--provision-world" -> provision = true;
+                case "--world" -> { customStorage = true; save = Path.of(args[++i]); }
+                case "--accounts" -> { customStorage = true; accountFile = Path.of(args[++i]); }
                 case "--tls-dir" -> tlsDirectory = Path.of(args[++i]);
                 case "--create-account" -> create = args[++i];
                 default ->
@@ -2276,6 +2368,21 @@ public final class MultiplayerServer implements AutoCloseable {
         int generator = terrainOptions.generator(seed);
         int port = GameIdentity.of(cityGame).launchPort(explicitPort);
         var atmosphere=dev.jayms.net.atmosphere.AtmosphereConfig.preset(atmospherePreset).withHaze(atmosphereHaze).withThickness(atmosphereThickness);
+        if (directory != null || fleetRoot != null || worldId != null || provision) {
+            if (directory == null || fleetRoot == null || worldId == null || customStorage
+                    || explicitPort != null || create != null)
+                throw new IOException("Specify --directory FILE --fleet-root ROOT --world-id ID without storage or port overrides");
+            var entry = new WorldDirectory(directory).lookup(GameIdentity.of(cityGame),worldId);
+            var worker = new WorldWorker(entry,fleetRoot,provision);
+            var identity = SecureTransport.server(tlsDirectory);
+            try (var server = launch(worker, bind, identity, seed,
+                    new GameConfig(cityGame, cityGame && cycle, daySeconds, startHour,atmosphere),
+                    productionFile == null ? ProductionCatalog.cityGame() : ProductionCatalog.load(productionFile),
+                    generator,profile,mode,strict)) {
+                serve(server,bind,identity);
+            }
+            return;
+        }
         AccountStore accounts = new AccountStore(accountFile);
         if (create != null) {
             byte[] bytes = new byte[15];
@@ -2304,19 +2411,23 @@ public final class MultiplayerServer implements AutoCloseable {
                         productionFile == null
                                 ? ProductionCatalog.cityGame()
                                 : ProductionCatalog.load(productionFile), generator, new Streams() {}, profile, mode, strict)) {
-            Runtime.getRuntime()
-                    .addShutdownHook(
-                            new Thread(
-                                    () -> {
-                                        try {
-                                            server.close();
-                                        } catch (IOException e) {
-                                            e.printStackTrace();
-                                        }
-                                    }));
-            System.out.println("Voxel One TLS server listening on " + bind + ":" + server.port());
-            System.out.println("Certificate SHA-256: " + identity.fingerprint());
-            server.run();
+            serve(server,bind,identity);
         }
+    }
+
+    private static void serve(MultiplayerServer server, String bind, SecureTransport.ServerIdentity identity) throws Exception {
+        Runtime.getRuntime()
+                .addShutdownHook(
+                        new Thread(
+                                () -> {
+                                    try {
+                                        server.close();
+                                    } catch (IOException e) {
+                                        e.printStackTrace();
+                                    }
+                                }));
+        System.out.println("Voxel One TLS server listening on " + bind + ":" + server.port());
+        System.out.println("Certificate SHA-256: " + identity.fingerprint());
+        server.run();
     }
 }
