@@ -163,7 +163,7 @@ python3 deploy/scale/verify.py "$traces" "$mode" "$epoch" "$run" "$attempt" "$sh
 ```
 
 A local reserve smoke test requires a Linux machine with room for over
-3,000 native threads, JDK 21, Maven and roughly 16 GiB RAM. From the
+2,300 native threads, JDK 21, Maven and roughly 16 GiB RAM. From the
 repository root, run the following without concurrent builds. It uses
 a fresh temporary directory and cannot produce a hosted passing result.
 

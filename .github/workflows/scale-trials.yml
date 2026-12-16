@@ -59,9 +59,24 @@ jobs:
     steps: &worker_steps
       - run: |
           mkdir "$RUNNER_TEMP/scale"
-          test "$(nproc)" -ge 4
-          limit=$(cat /sys/fs/cgroup/pids.max)
-          [[ "$limit" = max ]] || test "$limit" -ge 3500
+          cores=$(nproc)
+          if (( cores < 4 )); then
+            echo "Available CPUs $cores, need 4"
+            exit 1
+          fi
+          # Observed 2,038 JVM threads at 500 sessions. Leave room for the runner.
+          check_process_limit() {
+            local limit=$1
+            if [[ "$limit" =~ ^[0-9]+$ ]] && (( limit < 2300 )); then
+              echo "Process limit $limit, need 2300"
+              exit 1
+            fi
+          }
+          check_process_limit "$(ulimit -u)"
+          group=$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)
+          for file in /sys/fs/cgroup/pids.max "/sys/fs/cgroup$group/pids.max"; do
+            if [[ -r "$file" ]]; then check_process_limit "$(<"$file")"; fi
+          done
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

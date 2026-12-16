@@ -109,6 +109,12 @@ def worker(folder, worlds, phase, times, log, emit):
             trace = error.read_text(errors='replace')
             print(re.findall(r'\b([A-Za-z.]+(?:Exception|Error)):', trace)[:5])
             print('ScaleTrial lines', re.findall(r'ScaleTrial.java:(\d+)', trace)[:10])
+            # Match only the numeric fields emitted by ScaleTrial's stale-pose assertion.
+            stale = re.findall(
+                r'^java\.lang\.AssertionError: stale ([0-9]+) ([0-9]+) (-?[0-9]+(?:\.[0-9]+)?) ([0-9]+) ([0-9]+)$',
+                trace, re.MULTILINE)
+            for values in stale[:2]:
+                print('Stale peer, client tick yaw relayLagNs dispatchLagNs', *values)
             raise SystemExit('Worker failed')
 
 
