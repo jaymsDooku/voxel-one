@@ -29,4 +29,19 @@ class GraphicsProfileTest {
   var saved=preset(Preset.HIGH).with(Key.SCALE,"0.85");saved.save(file);assertEquals(saved,load(file).profile());
   var rows=new Properties();rows.setProperty("particles","false");rows.setProperty("taa","false");var msaa=preset(Preset.BALANCED).with(Key.AA,"MSAA4");assertEquals("MSAA4",fromLegacy(msaa,rows).get(Key.AA));
  }
+ @Test void legacyTogglesPreserveQualityAndRejectMalformedBooleans() {
+  var base = preset(Preset.BALANCED);
+  var rows = new Properties();
+  rows.setProperty("shadows", "TRUE");
+  rows.setProperty("taa", "1");
+  assertSame(base, fromLegacy(base, rows));
+
+  rows.setProperty("shadows", "true");
+  rows.setProperty("taa", "true");
+  var custom = base.with(Key.SHADOWS, "LOW").with(Key.AA, "MSAA2");
+  var imported = fromLegacy(custom, rows);
+  assertEquals("LOW", imported.get(Key.SHADOWS));
+  assertEquals("TAA", imported.get(Key.AA));
+  assertEquals("HIGH", fromLegacy(base.with(Key.SHADOWS, "OFF"), rows).get(Key.SHADOWS));
+ }
 }
