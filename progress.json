@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T14:41:40+00:00",
+  "updatedAt": "2026-12-16T15:05:44+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9374,11 +9374,21 @@
           "kind": "link",
           "label": "Tests and recovery",
           "url": "https://github.com/jaymsDooku/voxel-one/blob/7f6da36c95171abadc03f11ccc7cdc065e24bfb8/deploy/world-directory.md"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49824302121"
+        },
+        {
+          "kind": "link",
+          "label": "World routing guide",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/bda5d452b0bd7d0c086e98c68af726fe217d9b83/deploy/world-directory.md"
         }
       ],
-      "status": "in_progress",
-      "note": "PR #434 is under independent review. 49 distinct local checks passed across focused runs, covering pinned routing, pending admission, two-process ownership, crash recovery and blocked shutdown.",
-      "updatedAt": "2026-12-16T14:41:40+00:00"
+      "status": "complete",
+      "note": "Merged #434. Independent review confirmed startup failures leave the same ID available for provisioning and restart. Linux and Windows CI passed. Directory mode requires preprovisioned accounts and a shared filesystem with reliable locks.",
+      "updatedAt": "2026-12-16T15:05:44+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
