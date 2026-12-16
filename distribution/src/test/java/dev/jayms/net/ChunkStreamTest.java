@@ -57,6 +57,29 @@ class ChunkStreamTest {
         });
     }
 
+    @Test void queuedCentersRetainCoordinatesAndCoverageOrder() throws IOException {
+        var chunks = new ChunkStream(3, new ModelLibrary(), List.of());
+        var pending = new ArrayDeque<Runnable>();
+        var delivered = new ArrayList<Outbox.Frame>();
+        var view = chunks.new View(delivered::add, ignored -> true, true,
+                (charge, task) -> pending.add(task));
+        view.ready(new Protocol.Pose(1, -1, 80, 24, 0, 0));
+        view.move(new Protocol.Pose(1, 32, 80, -33, 0, 0));
+        assertTrue(delivered.isEmpty());
+        pending.forEach(Runnable::run);
+        assertEquals(3, delivered.size());
+        int[][] centers = {{-1, 1}, {Integer.MAX_VALUE, Integer.MAX_VALUE}, {2, -3}};
+        for (int i = 0; i < centers.length; i++) {
+            var frame = delivered.get(i);
+            assertEquals(CHUNK_PAGE, frame.family());
+            var data = new DataInputStream(new ByteArrayInputStream(frame.bytes()));
+            assertEquals(Protocol.CHUNK_CENTER, data.readUnsignedByte());
+            assertEquals(centers[i][0], data.readInt());
+            assertEquals(centers[i][1], data.readInt());
+            assertEquals(-1, data.read());
+        }
+    }
+
     @Test void spawnDoesNotScaleWithRemoteOverrides() throws Exception {
         long small = measure(100), large = measure(10_000);
         assertTrue(small > 0 && large * 10 < small * 11);

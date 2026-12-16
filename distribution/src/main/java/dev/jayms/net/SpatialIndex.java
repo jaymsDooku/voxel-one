@@ -7,7 +7,7 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 
-/** Server-lock confined. Cells contain IDs only, so exact tests always use current poses. */
+/** Confined to the world owner. Cells contain IDs only, so exact tests always use current poses. */
 final class SpatialIndex {
     private static final class Grid {
         final Map<Integer, ChunkPos> membership = new HashMap<>();
