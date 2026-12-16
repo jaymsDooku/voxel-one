@@ -1,0 +1,184 @@
+# The three-world warm pilot passed in run 49904309448 before the full warm trial.
+# The 12-world step passed in run 49885795210 before the 40-world trial.
+# The 500-client pilot passed in run 49879267773 before the 12-world step.
+# Keep movement and polling active through alignment after run 49883294263.
+name: Sandbox scale trials
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        required: true
+        default: pilot
+        options: [pilot, step, warm-pilot, warm]
+  push:
+    branches: [net/19-fleet-scale]
+    paths: [.github/workflows/scale-trials.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scale-trials
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.event.repository.private == false &&
+      (github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[scale-pilot]') ||
+      contains(github.event.head_commit.message, '[scale-step]') ||
+      contains(github.event.head_commit.message, '[scale-warm-pilot]') ||
+      contains(github.event.head_commit.message, '[scale-trial]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      roles: ${{ steps.plan.outputs.roles }}
+      mode: ${{ steps.plan.outputs.mode }}
+      epoch: ${{ steps.plan.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      # Only the planning job saves dependencies. Never cache Maven settings.
+      - uses: actions/cache@v4
+        with: &maven_cache
+          path: ~/.m2/repository
+          key: scale-maven-v1-${{ runner.os }}-${{ runner.arch }}-21-${{ hashFiles('**/pom.xml') }}
+      - name: Gate the trial before choosing its start time
+        run: |
+          python3 -m unittest discover -s deploy/scale
+          python3 deploy/scale/build.py plan
+      - id: plan
+        env:
+          MODE: ${{ inputs.mode || (contains(github.event.head_commit.message, '[scale-trial]') && 'warm' || contains(github.event.head_commit.message, '[scale-warm-pilot]') && 'warm-pilot' || contains(github.event.head_commit.message, '[scale-step]') && 'step' || 'pilot') }}
+        run: |
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          python3 deploy/scale/plan.py "$MODE" >> "$GITHUB_OUTPUT"
+
+  worker:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: true
+      matrix:
+        role: ${{ fromJSON(needs.plan.outputs.roles) }}
+    env:
+      ROLE: ${{ matrix.role }}
+      MODE: ${{ needs.plan.outputs.mode }}
+      EPOCH_MS: ${{ needs.plan.outputs.epoch }}
+    steps:
+      - run: |
+          mkdir "$RUNNER_TEMP/scale"
+          cores=$(nproc)
+          if (( cores < 4 )); then
+            echo "Available CPUs $cores, need 4"
+            exit 1
+          fi
+          # Observed ~2,040 threads at 500 sessions and ~3,050 at 750.
+          required=2300
+          if [[ "$MODE" == warm-pilot || ( "$MODE" == warm && ( "$ROLE" == standby || "$ROLE" -lt 10 ) ) ]]; then
+            required=3300
+          fi
+          check_process_limit() {
+            local limit=$1
+            if [[ "$limit" =~ ^[0-9]+$ ]] && (( limit < required )); then
+              echo "Process limit $limit, need $required"
+              exit 1
+            fi
+          }
+          check_process_limit "$(ulimit -u)"
+          group=$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)
+          for file in /sys/fs/cgroup/pids.max "/sys/fs/cgroup$group/pids.max"; do
+            if [[ -r "$file" ]]; then check_process_limit "$(<"$file")"; fi
+          done
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/cache/restore@v4
+        with: *maven_cache
+      - name: Compile worker and resolve test classpath
+        timeout-minutes: 8
+        run: python3 deploy/scale/build.py worker
+      - name: Run packed worlds or preflight reserve
+        run: |
+          ulimit -n 16384
+          python3 deploy/scale/run.py "$ROLE" start
+      - if: matrix.role == '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/scale/save*.zip
+          if-no-files-found: error
+          retention-days: 1
+      - if: matrix.role == 'standby'
+        id: receive
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: &handoff
+          name: handoff-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/scale
+      - if: steps.receive.outcome == 'failure'
+        run: sleep 15
+      - if: steps.receive.outcome == 'failure'
+        id: retry
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: *handoff
+      - if: steps.retry.outcome == 'failure'
+        run: sleep 30
+      - if: steps.retry.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        with: *handoff
+      - if: matrix.role == 'standby'
+        run: |
+          ulimit -n 16384
+          python3 deploy/scale/run.py "$ROLE" restore
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scale-${{ github.run_attempt }}-${{ matrix.role }}
+          path: ${{ runner.temp }}/scale/${{ matrix.role }}.jsonl
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    needs: [plan, worker]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODE: ${{ needs.plan.outputs.mode }}
+      EPOCH_MS: ${{ needs.plan.outputs.epoch }}
+      RESULT: ${{ needs.worker.result }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: scale-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/traces
+      - run: |
+          python3 deploy/scale/verify.py "$RUNNER_TEMP/traces" "$MODE" "$EPOCH_MS" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > "$RUNNER_TEMP/result.json"
+          test "$RESULT" = success
+          cat "$RUNNER_TEMP/result.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/result.json
+          retention-days: 14
