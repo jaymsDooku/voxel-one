@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T10:30:22+00:00",
+  "updatedAt": "2026-12-16T10:30:50+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9024,6 +9024,21 @@
       "status": "complete",
       "note": "All six changes merged after independent review and CI. Alpine winter step-32 skyline error along Z fell 26%. The final handoff passed 126 tests and two OpenGL probes. Both 36-frame winter approach and retreat recordings stayed within 128 MiB with no missing streaming coverage. Linux Mesa software OpenGL, 640\u00d7400, engine captures replayed at 15 fps. Hardware performance remains unmeasured.",
       "updatedAt": "2026-12-16T01:09:22+00:00"
+    },
+    {
+      "id": "net-14",
+      "title": "NET-14 \u00b7 Give world mutations one owner",
+      "description": "Planning a single owner for world changes, bounded input queues and deterministic replay checks under storage and encoding pressure.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/234"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning a single owner for world changes, bounded input queues and deterministic replay checks under storage and encoding pressure.",
+      "updatedAt": "2026-12-16T10:30:50+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
