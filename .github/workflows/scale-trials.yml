@@ -44,6 +44,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Only the planning job saves dependencies. Never cache Maven settings.
+      - uses: actions/cache@v4
+        with: &maven_cache
+          path: ~/.m2/repository
+          key: scale-maven-v1-${{ runner.os }}-${{ runner.arch }}-21-${{ hashFiles('**/pom.xml') }}
       - name: Gate the trial before choosing its start time
         run: |
           python3 -m unittest discover -s deploy/scale
@@ -96,6 +101,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: actions/cache/restore@v4
+        with: *maven_cache
       - name: Compile worker and resolve test classpath
         timeout-minutes: 8
         run: python3 deploy/scale/build.py worker

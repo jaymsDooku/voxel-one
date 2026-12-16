@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 
 SUITE = ('MixedReceiptTest', 'WorldDirectoryTest', 'TrialRelayTest')
 
@@ -26,18 +27,58 @@ def diagnostics(text):
             print(name, 'source lines', *lines[:5])
 
 
+def transfer_only(text):
+    """Fail closed on mixed errors, unknown Maven output or test failures."""
+    text = re.sub(r'\x1b\[[0-9;]*m', '', text)
+    if re.search(r'COMPILATION ERROR|Assertion(?:Failed)?Error|OutOfMemoryError|'
+                 r'(?:Failures|Errors): [1-9]|<<< (?:FAILURE|ERROR)', text):
+        return False
+    transfer = False
+    for line in text.splitlines():
+        if not line.startswith('[ERROR]'):
+            continue
+        error = line[7:].strip()
+        if not error:
+            continue
+        if re.match(r'(?:(?:Failed to execute goal |Plugin |Non-resolvable |'
+                    r'Failed to read artifact descriptor for ).*?: )?Could not transfer artifact ', error):
+            transfer = True
+        elif not re.match(
+                r'Failed to execute goal .*?(?:Could not resolve dependencies|'
+                r'could not be resolved|unable to resolve)|'
+                r'(?:Plugin |Non-resolvable ).*?(?:could not be resolved|Could not resolve)|'
+                r'dependency: |Failed to read artifact descriptor for |'
+                r'-> \[Help |\[Help \d+\] |To see the full stack trace|'
+                r'Re-run Maven using|For more information about the errors|'
+                r'After correcting the problems|mvn .* -rf ', error):
+            return False
+    return transfer
+
+
+def compile_tests(tests, log):
+    command = ['mvn', '-B', '-ntp', '-pl', 'distribution', '-am',
+               '-Dtest='+','.join(tests), '-Dsurefire.failIfNoSpecifiedTests=false', 'test']
+    for attempt, delay in enumerate((0, 5, 15)):
+        if delay:
+            print(f'Maven transfer failed, retrying in {delay}s', flush=True)
+            time.sleep(delay)
+        with log.open('wb') as stream:
+            result = subprocess.run(command + (['-U'] if attempt else []),
+                                    stdout=stream, stderr=subprocess.STDOUT)
+        if result.returncode == 0:
+            return
+        text = log.read_text(errors='replace')
+        diagnostics(text)
+        if result.returncode != 1 or attempt == 2 or not transfer_only(text):
+            raise SystemExit(f'Maven failed with status {result.returncode}')
+
+
 def main():
     if subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() != os.environ['GITHUB_SHA']:
         raise SystemExit('Checkout revision mismatch')
     tests = {'plan': SUITE, 'worker': SUITE[:1]}[sys.argv[1]]
     log = Path(os.environ['RUNNER_TEMP'])/'build.log'
-    with log.open('wb') as stream:
-        result = subprocess.run(['mvn', '-B', '-ntp', '-pl', 'distribution', '-am',
-                                 '-Dtest='+','.join(tests), '-Dsurefire.failIfNoSpecifiedTests=false',
-                                 'test'], stdout=stream, stderr=subprocess.STDOUT)
-    if result.returncode:
-        diagnostics(log.read_text(errors='replace'))
-        raise SystemExit(f'Maven failed with status {result.returncode}')
+    compile_tests(tests, log)
     for test in tests:
         if not Path(f'target/surefire-reports/TEST-dev.jayms.net.{test}.xml').is_file():
             raise SystemExit(f'Missing Surefire report for {test}')
