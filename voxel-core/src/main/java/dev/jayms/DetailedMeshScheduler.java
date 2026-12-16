@@ -281,16 +281,26 @@ public final class DetailedMeshScheduler implements AutoCloseable {
     // Finish columns at the eye first. A visible surface cannot replace its LOD
     // tile until the lower chunks in the same column have also finished.
     private void prioritizeNear(World world, float x, float z, long deadline) {
-        int cx = Math.floorDiv((int)Math.floor(x),16), cz = Math.floorDiv((int)Math.floor(z),16);
-        for (int ring=0; ring<=1; ring++)
-            for (int a=-ring; a<=ring; a++) for (int b=-ring; b<=ring; b++) {
-                if (Math.max(Math.abs(a),Math.abs(b)) != ring) continue;
-                for (var p : world.skyMembers(new ChunkPos(cx+a,0,cz+b))) {
-                    if (queued() >= MAX_JOBS || capture != null || System.nanoTime() >= deadline) return;
-                    Chunk c = world.dirtyMeshes().get(p);
-                    if (c != null && !c.isEmpty() && c.getMesh() == null) request(world,p);
-                }
+        int cx = Math.floorDiv((int) Math.floor(x), 16);
+        int cz = Math.floorDiv((int) Math.floor(z), 16);
+        if (!scanColumn(world, cx, cz, deadline)) return;
+
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                if (!scanColumn(world, cx + dx, cz + dz, deadline)) return;
             }
+        }
+    }
+
+    // Return false when no further columns can be scheduled this frame.
+    private boolean scanColumn(World world, int cx, int cz, long deadline) {
+        for (ChunkPos p : world.skyMembers(new ChunkPos(cx, 0, cz))) {
+            if (queued() >= MAX_JOBS || capture != null || System.nanoTime() >= deadline) return false;
+            Chunk chunk = world.dirtyMeshes().get(p);
+            if (chunk != null && !chunk.isEmpty() && chunk.getMesh() == null) request(world, p);
+        }
+        return true;
     }
 
     public void update(World world, float x, float z, FrustumIntersection frustum,

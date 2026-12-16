@@ -2,6 +2,8 @@ package dev.jayms;
 
 import dev.jayms.net.Blocks;
 import dev.jayms.net.Protocol;
+import dev.jayms.net.Terrain;
+import dev.jayms.net.model.ModelLibrary;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -12,6 +14,23 @@ class DetailedMeshSchedulerTest {
         while(System.nanoTime()<end){var result=scheduler.ready(w);if(result!=null)return result;Thread.sleep(2);}
         fail("Mesh worker did not finish");return null;
     }
+    @Test void negativeEyeColumnPrecedesItsNeighbors() throws Exception {
+        try (var world = new World(1, new ModelLibrary(), Terrain.DETAIL_VERSION);
+             var scheduler = new DetailedMeshScheduler()) {
+            ChunkPos eye = new ChunkPos(-1, 0, -1);
+            for (var pos : java.util.List.of(new ChunkPos(-2, 0, -2), new ChunkPos(0, 0, 0), eye)) {
+                Chunk chunk = new Chunk();
+                chunk.setBlock(1, 1, 1, Blocks.STONE);
+                world.addChunk(pos, chunk);
+            }
+
+            // Exclude all columns from ordinary distance-based discovery.
+            scheduler.update(world, -0.5f, -0.5f, new org.joml.FrustumIntersection(),
+                    0, 0, 1_000_000_000L, 8192);
+            assertEquals(eye, await(scheduler, world).position());
+        }
+    }
+
     @Test void snapshotPreservesSurfaceAndClosedLoadedBorder()throws Exception {
         try(var w=scene()){
             var n=new Chunk();n.setBlock(0,0,0,Blocks.STONE);w.addChunk(new ChunkPos(1,0,0),n);
