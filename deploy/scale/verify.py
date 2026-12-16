@@ -95,7 +95,7 @@ def clock(rows):
         last = r['mono']
 
 
-def world(rows, i, phase, epoch, steady, finish, require_prime=True):
+def world(rows, i, phase, epoch, steady, finish, require_prime=True, packed=False):
     restoring = phase == 'restore'
     counted = phase in ('victim', 'survivor')
     clock(rows)
@@ -109,12 +109,15 @@ def world(rows, i, phase, epoch, steady, finish, require_prime=True):
     require(joined['mono']-launched['mono'] >= joined['data']['elapsedMs']-5, 'admission before launch')
     config = start['data']
     # The recorded pilot predates continuous alignment and has no prime field.
+    packed = packed or 'editOffsetMs' in config
     if require_prime or 'prime' in config:
         prime = config.get('prime', {})
-        require(integer(prime.get('ticks'), (13 if phase == 'preflight' else 3)*HZ)
-                and prime['ticks'] <= 14*HZ and integer(prime.get('flushedMoves'), N)
+        require(integer(prime.get('ticks'), (13 if packed or phase == 'preflight' else 3)*HZ)
+                and prime['ticks'] <= (24 if packed else 14)*HZ and integer(prime.get('flushedMoves'), N)
                 and type(prime.get('oldestWireTick')) is int
                 and -3*HZ <= prime['oldestWireTick'] < 0, 'alignment freshness')
+    if packed:
+        require(config.get('editOffsetMs') == (125, 500, 750)[i%3], 'edit schedule')
     begin = config['begin']
     require(integer(begin) and config['hz'] == HZ and abs(start['utc']-begin) <= 500
             and config['windows'] == len(samples) and samples, 'windows')
@@ -245,7 +248,8 @@ def verify(traces, mode, epoch, run, attempt, head):
                 clock([provision]+stream)
                 require(stream[-1]['utc'] <= last['utc']+100 and
                         (label != 'victim' or last['utc']-stream[-1]['utc'] <= 2000), 'barrier')
-                result = world(stream, i, label, epoch, steady, finish, mode != 'pilot')
+                result = world(stream, i, label, epoch, steady, finish, mode != 'pilot',
+                               mode in ('warm-pilot', 'warm'))
                 if label == 'restore':
                     restored[i] = result
                 elif label != 'preflight':
@@ -254,7 +258,8 @@ def verify(traces, mode, epoch, run, attempt, head):
         require(traces['capacity'][-1]['utc'] <= min(traces[r][0]['utc'] for r in roles if r.isdigit())+500
                 and traces['standby'][0]['utc'] >= saved['utc']-500, 'capacity order')
     checks = saved['data']['checks']
-    require(set(checks) == {'0', '1'} and len(set(checks.values())) == 2
+    expected = {str(i) for i in roles['0']}
+    require(set(checks) == expected and len(set(checks.values())) == len(expected)
             and all(map(hexdigest, checks.values())) and received['data']['checks'] == checks
             and saved['utc'] <= received['utc']+500, 'snapshot mismatch')
     recovery = max(r['metrics']['begin'] for r in restored.values())-killed['utc']

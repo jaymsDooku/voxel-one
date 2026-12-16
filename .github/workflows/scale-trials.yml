@@ -9,7 +9,7 @@ on:
         type: choice
         required: true
         default: pilot
-        options: [pilot, step, trial]
+        options: [pilot, step, warm-pilot, warm]
   push:
     branches: [net/19-fleet-scale]
     paths: [.github/workflows/scale-trials.yml]
@@ -28,6 +28,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
       contains(github.event.head_commit.message, '[scale-pilot]') ||
       contains(github.event.head_commit.message, '[scale-step]') ||
+      contains(github.event.head_commit.message, '[scale-warm-pilot]') ||
       contains(github.event.head_commit.message, '[scale-trial]'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -55,24 +56,24 @@ jobs:
           python3 deploy/scale/build.py plan
       - id: plan
         env:
-          MODE: ${{ inputs.mode || (contains(github.event.head_commit.message, '[scale-trial]') && 'trial' || contains(github.event.head_commit.message, '[scale-step]') && 'step' || 'pilot') }}
+          MODE: ${{ inputs.mode || (contains(github.event.head_commit.message, '[scale-trial]') && 'warm' || contains(github.event.head_commit.message, '[scale-warm-pilot]') && 'warm-pilot' || contains(github.event.head_commit.message, '[scale-step]') && 'step' || 'pilot') }}
         run: |
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           python3 deploy/scale/plan.py "$MODE" >> "$GITHUB_OUTPUT"
 
-  capacity:
+  worker:
     needs: plan
-    if: needs.plan.outputs.mode == 'trial'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     strategy:
+      fail-fast: true
       matrix:
-        role: [capacity]
-    env: &worker_env
+        role: ${{ fromJSON(needs.plan.outputs.roles) }}
+    env:
       ROLE: ${{ matrix.role }}
       MODE: ${{ needs.plan.outputs.mode }}
       EPOCH_MS: ${{ needs.plan.outputs.epoch }}
-    steps: &worker_steps
+    steps:
       - run: |
           mkdir "$RUNNER_TEMP/scale"
           cores=$(nproc)
@@ -80,11 +81,15 @@ jobs:
             echo "Available CPUs $cores, need 4"
             exit 1
           fi
-          # Observed 2,038 JVM threads at 500 sessions. Leave room for the runner.
+          # Observed ~2,040 threads at 500 sessions and ~3,050 at 750.
+          required=2300
+          if [[ "$MODE" == warm-pilot || ( "$MODE" == warm && ( "$ROLE" == standby || "$ROLE" -lt 10 ) ) ]]; then
+            required=3300
+          fi
           check_process_limit() {
             local limit=$1
-            if [[ "$limit" =~ ^[0-9]+$ ]] && (( limit < 2300 )); then
-              echo "Process limit $limit, need 2300"
+            if [[ "$limit" =~ ^[0-9]+$ ]] && (( limit < required )); then
+              echo "Process limit $limit, need $required"
               exit 1
             fi
           }
@@ -148,44 +153,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  worker:
-    needs: [plan, capacity]
-    if: &ready >-
-      !cancelled() && needs.plan.result == 'success' &&
-      (needs.capacity.result == 'success' || needs.capacity.result == 'skipped')
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
-    strategy:
-      fail-fast: true
-      matrix:
-        role: ${{ fromJSON(needs.plan.outputs.roles) }}
-    env: *worker_env
-    steps: *worker_steps
-
-  victim:
-    needs: [plan, capacity]
-    if: *ready
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      matrix:
-        role: ['0']
-    env: *worker_env
-    steps: *worker_steps
-
-  replacement:
-    needs: [plan, victim]
-    if: needs.plan.outputs.mode == 'trial'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      matrix:
-        role: [standby]
-    env: *worker_env
-    steps: *worker_steps
-
   verify:
-    needs: [plan, victim, worker, replacement]
+    needs: [plan, worker]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -193,8 +162,6 @@ jobs:
       MODE: ${{ needs.plan.outputs.mode }}
       EPOCH_MS: ${{ needs.plan.outputs.epoch }}
       RESULT: ${{ needs.worker.result }}
-      VICTIM: ${{ needs.victim.result }}
-      SPARE: ${{ needs.replacement.result }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -208,8 +175,6 @@ jobs:
           python3 deploy/scale/verify.py "$RUNNER_TEMP/traces" "$MODE" "$EPOCH_MS" \
             "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > "$RUNNER_TEMP/result.json"
           test "$RESULT" = success
-          test "$VICTIM" = success
-          if [[ "$MODE" == trial ]]; then test "$SPARE" = success; fi
           cat "$RUNNER_TEMP/result.json"
       - uses: actions/upload-artifact@v4
         with:

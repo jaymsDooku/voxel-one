@@ -274,10 +274,9 @@ public final class ScaleTrial {
     void play() {
         long utc=currentTimeMillis(), now=nanoTime();
         boolean preflight=phase.equals("preflight");
-        // Preflight covers the worst alignment delay in addition to four seconds of priming.
-        long lead=preflight ? 14000 : 4000;
-        utc+=lead;
-        now+=lead*MS;
+        // Prime for fourteen seconds plus the time to the next aligned boundary.
+        utc+=14000;
+        now+=14*SECOND;
         long end=preflight ? utc+30000 : phase.equals("victim") ? steady+10000 : finish;
         int windows=Math.toIntExact((end-utc)/10000);
         long begin=end-windows*10000L;
@@ -287,10 +286,16 @@ public final class ScaleTrial {
         to=start+(steady-begin)*MS;
         int total=restore ? 0 : windows*10-3;
         var edits=new MixedReceipt[8];
-        for (int g=0;g<8;g++) edits[g]=new MixedReceipt(start+500_000_000L+g*25_000_000L,total);
+        // Align each editor with its own poll but separate bursts across packed worlds.
+        int firstMs=switch ((int)(seed-SEED)%3) {
+            case 0 -> 125;
+            case 1 -> 500;
+            default -> 750;
+        };
+        for (int g=0;g<8;g++) edits[g]=new MixedReceipt(start+(firstMs+g*25)*MS,total);
         var primed=prime(start);
         meter.read();
-        record("start",Map.of("windows",windows,"begin",begin,"hz",HZ,"prime",primed));
+        record("start",Map.of("windows",windows,"begin",begin,"hz",HZ,"prime",primed,"editOffsetMs",firstMs));
         float[] last=new float[N];
         for (int w=0;w<windows;w++) {
             long lag=0;

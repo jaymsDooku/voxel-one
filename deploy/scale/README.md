@@ -13,14 +13,20 @@ explicit commit tag. Verify each stage before starting the next.
 |---|---|---:|---:|---:|---:|
 | pilot | `[scale-pilot]` | 2 | 1 + 1 | 420 s | 60 s |
 | step | `[scale-step]` | 12 | 6 + 1 | 540 s | 300 s |
-| trial | `[scale-trial]` | 40 | 20 + 1 cold | 1920 s | 300 s |
+| warm-pilot | `[scale-warm-pilot]` | 3 | 1 + 1 | 540 s | 60 s |
+| warm | `[scale-trial]` | 40 | 15 + 1 | 1320 s | 300 s |
+
+The warm pilot and warm trial dedicate a separate three-world runner to
+recovery. In the full fleet, runners 0–9 host three worlds each. Runners
+10–14 host two each. The first two stages use two worlds per runner.
+The older `trial` mode remains available only to the replay verifier.
 
 ## What runs on each VM
 
-One JVM runs two real Sandbox WorldWorkers with MIXED256,
+One JVM runs two or three real Sandbox WorldWorkers with MIXED256,
 250 logins each, filtered subscriptions and non-strict movement. It also
 runs all clients and TLS relays. Each runner gets fresh synthetic storage.
-Four hash workers provision a single account database before server launch.
+The heap starts at 4 GiB and can grow to 8 GiB. Four hash workers provision a single account database before server launch.
 Each server reads the shared file once. An immutable per-host client
 directory lists every local relay, with the same ID, pin and limit as its
 corresponding server entry. No cross-VM traffic carries game messages.
@@ -46,8 +52,9 @@ Dispatch delay runs from the scheduled stripe until immediately before the
 movement offer. Receipt time runs from the scheduled edit to the first
 poll observing the accepted converged state. Ten clients share each stripe, with 5 ms
 between stripes. Editors are in stripes 0, 5, 10, 15 and 20.
-Their schedules start at 500, 525, 550, 575, 600, 625, 650 and 675 ms
-within each second. Each scheduled edit coincides with its client's
+The first edit falls at 125, 500 or 750 ms within
+each second according to world number modulo three. Seven more follow at
+25 ms intervals. Earlier runs used 500 ms on all worlds. Each scheduled edit coincides with its client's
 movement and poll cycle. Polls are 125 ms apart, so a successful receipt
 ordinarily takes at least one such interval, including pickup. This
 measures player-visible delay at the synthetic client's cadence.
@@ -91,7 +98,7 @@ test at 8 Hz with 25 stripes passed all three samples. Minimum peer
 advances were 64 and 63 per 80 cycles on the two worlds. The live
 checkpoints took 113,006 and 30,415 µs. The JVM used 15 CPU seconds in
 the eight elapsed seconds from 110 to 118, with 2,038 threads.
-We chose this two-world layout at 8 Hz for all hosted stages. The trial
+We chose this two-world layout at 8 Hz for the initial hosted stages. The trial
 does not establish 20 Hz capacity.
 
 ## Alignment regression
@@ -108,9 +115,10 @@ This local delay preceded interpolation. The hosted trace cannot isolate
 which stage stalled.
 
 The driver now polls while waiting for the other world to finish login.
-Both worlds move at the test cadence during the four-second lead and
-the entire alignment wait. Preflight exercises a 14-second lead, covering
-the worst ten-second wait. Negative movement sequences distinguish this
+All worlds move at the test cadence during the initial lead and
+the entire alignment wait. The initial alignment fix used a four-second
+lead plus at most ten seconds to align. The latest driver uses fourteen
+seconds plus alignment. Preflight has exactly fourteen seconds. Negative movement sequences distinguish this
 interval from window traffic. Each start event records the number of
 ticks sent, the server's successfully flushed movement count, and the
 oldest sequence decoded by a designated peer's network reader across
@@ -139,18 +147,41 @@ flush counts cannot locate the remaining per-connection delay or prove
 that the same mechanism caused the hosted failure. The comparison does
 not run during qualification.
 
+## Failed cold replacement and placement change
+
+[Run 49892243676](https://github.com/jaymsDooku/voxel-one/actions/runs/49892243676)
+failed the recovery gate. Twenty runners completed the 40-world active
+load. The cold replacement harness started 597.529 seconds after the
+kill. Worlds 0 and 1 reached interactive status at 669.492 and 669.516
+seconds respectively, after the 480-second budget and survivor shutdown.
+These sessions cannot count towards recovery. A preflight on a VM that
+was released did not reserve capacity. The warm trial keeps the tested
+standby VM allocated throughout and retains the 240-second warm limit.
+
+Two local experiments tested the denser layout on a four-core quota.
+Both **failed** before steady play. On revision a51f1111, three worlds
+passed 59 ticks of continuous movement priming with their oldest decoded
+peer two ticks behind. At tick 39 on world 3 the owner had processed
+sequence 39 but the client had decoded only 14. Peak dispatch lag was
+1,081 ms and relay excess reached 520 ms. World 2 also failed at tick 40.
+The JVM had 3,046 threads and used 16.47 CPU seconds in the approximately
+five seconds between the last two process readings.
+
+A second local run increased the initial heap to 4 GiB and extended
+priming to just under 24 seconds. Before the first edit each world had
+flushed more than 215,000 moves since launch. For the selected peers the
+owners reached sequence −1 but clients were still at −135, −152 and −167.
+The final process sample showed 3,046 threads and 3,259,280 KiB RSS.
+The observed G1 pauses during movement were 54–107 ms. This does not
+identify the bottleneck. The staggered edit schedule had not yet started.
+The separate hosted warm pilot must pass before attempting the warm fleet.
+
 ## Loss and recovery
 
-The pilot and step each prove two disposable worlds on an allocated
-standby VM for 30 seconds before entering standby. The full trial uses a
-cold spare to fit a potential 20-job limit. A separate capacity job proves
-the same 500-session load before any active VM starts and then releases
-its VM. After all 20 active jobs launch, the workflow requests a
-fresh VM after the victim exits. Its queue, checkout and build time all
-count against the outage budget. The full trial tests acquisition of new
-capacity, without a guarantee of preallocated infrastructure.
+Each standby proves its planned load in disposable worlds for 30 seconds
+and waits on the same VM while the active jobs play.
 
-Ten seconds after steady play, the two worlds on VM 0 finish a
+Ten seconds after steady play, all worlds on VM 0 finish a
 live persistence barrier, recheck 250 active sessions each and flush their
 armed events. Their Python parent sends SIGKILL to just its own child JVM
 and checks exit status −9. The VM and disk survive. This models simultaneous
@@ -167,9 +198,9 @@ four-thread admission pool, with reconnect starts scheduled in successive
 and interactive times relative to the world's admission start. Clients
 must see the correct seed, inventory and cell before play. Recovered worlds
 continue movement without new edits. The last must start within 240 seconds
-of the kill for a warm standby or 480 seconds for a cold spare.
+of the kill for a warm standby. The historical cold gate was 480 seconds.
 Survivors keep moving and editing through the same end time,
-310 seconds after steady play for warm standby or 550 seconds for cold.
+310 seconds after steady play for warm standby (historically 550 seconds for cold).
 At least 60 seconds of restored play must
 overlap across the whole fleet.
 

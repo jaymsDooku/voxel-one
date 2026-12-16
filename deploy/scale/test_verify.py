@@ -72,6 +72,51 @@ class Gate(unittest.TestCase):
         roles = plan('trial', EPOCH)[0]
         self.assertEqual(list(range(40)), sum([ids for k, ids in roles.items() if k != 'standby'], []))
 
+    def test_three_world_handoff(self):
+        for mode in ('warm-pilot', 'warm'):
+            roles, steady, finish, _ = plan(mode, EPOCH)
+            seconds = (steady-EPOCH)//1000
+            checks = {str(i): str(i)*64 for i in range(3)}
+            data = {}
+
+            def source(role, when):
+                return row('source', when, role=role, host=f'{int(role) if role.isdigit() else 99:064x}',
+                           mode=mode, epoch=EPOCH, run='7', attempt='1', head='a'*40)
+
+            for role, ids in roles.items():
+                if role == 'standby':
+                    data[role] = [
+                        source(role, EPOCH-130000), *packed('preflight', EPOCH-60000, 3, assigned=ids),
+                        row('waiting', EPOCH-29000), row('resume', steady+23000, host=f'{99:064x}'),
+                        row('received', steady+30000, checks=checks),
+                        *packed('restore', steady+100000, 21, assigned=roles['0']),
+                        row('complete', finish+1000)]
+                elif role == '0':
+                    data[role] = [
+                        source(role, EPOCH-100000),
+                        *packed('victim', EPOCH-30000, seconds//10+4, assigned=ids, seconds=seconds),
+                        row('killed', steady+10100, status=-9), row('saved', steady+11000, checks=checks)]
+                else:
+                    data[role] = [
+                        source(role, EPOCH-100000),
+                        *packed('survivor', EPOCH-30000, 64, assigned=ids, seconds=seconds),
+                        row('complete', finish+1000)]
+                for r in data[role]:
+                    if r['event'] == 'start':
+                        r['data']['editOffsetMs'] = (125, 500, 750)[int(r['id'][5:])%3]
+
+            args = (mode, *ARGS[1:])
+            self.assertEqual(2 if mode == 'warm-pilot' else 16, len(data))
+            result = verify(data, *args)
+            self.assertEqual(750 if mode == 'warm-pilot' else 10000, result['sessions'])
+            self.assertEqual({0, 1, 2}, set(result['restored']['metrics']))
+            checks.pop('2')
+            with self.assertRaisesRegex(ValueError, 'snapshot mismatch'):
+                verify(data, *args)
+            next(r for r in data['0'] if r['event'] == 'start')['data']['editOffsetMs'] = 0
+            with self.assertRaisesRegex(ValueError, 'edit schedule'):
+                verify(data, *args)
+
     def test_cold_spare(self):
         data = traces()
         roles, steady, finish, _ = plan('trial', EPOCH)

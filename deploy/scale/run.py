@@ -79,7 +79,7 @@ def worker(folder, worlds, phase, times, log, emit):
     report = Path('target/surefire-reports/TEST-dev.jayms.net.MixedReceiptTest.xml')
     cp = ET.parse(report).find("properties/property[@name='java.class.path']").get('value')
     folder.mkdir(exist_ok=True)
-    args = ['java', '-Xmx8g', '-Xss512k', '-cp', cp, 'dev.jayms.net.ScaleTrial',
+    args = ['java', '-Xms4g', '-Xmx8g', '-Xss512k', '-cp', cp, 'dev.jayms.net.ScaleTrial',
             phase, *map(str, times), *map(str, worlds)]
     error = folder/'private.log'
     with error.open('xb') as stream, subprocess.Popen(
@@ -148,13 +148,7 @@ def main():
         if action == 'start':
             log('source', role=role, mode=mode, epoch=epoch, run=env['GITHUB_RUN_ID'],
                 attempt=env['GITHUB_RUN_ATTEMPT'], head=env['GITHUB_SHA'], host=host)
-            if role == 'capacity' and mode == 'trial':
-                worker(base/'preflight', roles['standby'], 'preflight', times, log, emit)
-                log('complete')
-                return
             if role == 'standby':
-                if mode == 'trial':
-                    return
                 worker(base/'preflight', roles[role], 'preflight', times, log, emit)
                 log('waiting')
                 if now() >= epoch-5000:
