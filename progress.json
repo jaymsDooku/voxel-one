@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T14:04:57+00:00",
+  "updatedAt": "2026-12-16T14:14:09+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9134,11 +9134,21 @@
           "kind": "link",
           "label": "Corrected run",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49812989641"
+        },
+        {
+          "kind": "link",
+          "label": "Results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49812989641"
+        },
+        {
+          "kind": "video",
+          "label": "net 16 avatar only 256 9ffb562f.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/net-16-avatar-only-256-9ffb562f.mp4"
         }
       ],
       "status": "in_progress",
-      "note": "All six scenarios completed without disconnects after chunk delivery changes. The 256-player cases remained overloaded. Repeating both workloads with corrected receipt timing to isolate late confirmations from generator delays.",
-      "updatedAt": "2026-12-16T13:55:04+00:00"
+      "note": "Six corrected runs retained all clients. At 256 players, 247 paced and 586 burst decisions missed deadlines. Linux software GL clip shows the separate avatar pass only. Native mobile frame time remains unmeasured.",
+      "updatedAt": "2026-12-16T14:14:09+00:00"
     },
     {
       "id": "gpu-frame-profile",
