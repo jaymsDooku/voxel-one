@@ -18,7 +18,7 @@ struct CityState: Codable {
     struct ZonePolygon: Codable { var type:Int; var points:[[Float]] }
     struct Building: Codable { var id: Int; var type: Int; var x: Int; var y: Int; var z: Int; var stock: Int }
 }
-struct OtherPlayer: Codable { var id: Int; var name: String; var x: Float; var y: Float; var z: Float }
+struct OtherPlayer: Codable { var id: Int; var name: String; var x: Float; var y: Float; var z: Float; var simple: Bool? }
 struct GroundDrop: Codable { var id: Int; var type: Int; var x: Float; var y: Float; var z: Float }
 struct Snapshot: Codable {
     var terrainRevision:String? = nil

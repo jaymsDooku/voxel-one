@@ -13,7 +13,7 @@ import static dev.jayms.net.BaselineHost.*;
 import static java.lang.System.nanoTime;
 
 /** Explicit opt-in headless workload. No external hosts or save-file arguments. */
-public final class MixedTrial {
+public class MixedTrial {
     final String password=UUID.randomUUID().toString();
     final String game;
     final int n;
@@ -36,7 +36,7 @@ public final class MixedTrial {
         game=args[1];
         city=game.equals("city");
         n=Integer.parseInt(args[2]);
-        check(Set.of("pilot","full").contains(args[0]) && (city || game.equals("sandbox"))
+        check(args[0].equals("plaza") && Set.of(64,128,256).contains(n) || Set.of("pilot","full").contains(args[0]) && (city || game.equals("sandbox"))
                 && (n==256 || city && n==128),"scenario");
         for(int i=0;i<n;i++){
             int local=i%16;
@@ -46,6 +46,7 @@ public final class MixedTrial {
         root=Files.createTempDirectory("voxel-mixed");
     }
 
+    int capacity(){return n;}
     static int base(int i){return 100+96*(i/16);}
     static List<Protocol.Edit> fixture(int n){
         var edits=new ArrayList<Protocol.Edit>();
@@ -72,7 +73,7 @@ public final class MixedTrial {
         final BufferedReader reader;
         Host(String name,String arg)throws IOException{
             process=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),
-                    "-Xmx3g","-cp",System.getProperty("java.class.path"),MixedHost.class.getName(),name,""+n,arg)
+                    "-Xmx3g","-cp",System.getProperty("java.class.path"),MixedHost.class.getName(),name,""+capacity(),arg)
                     .directory(root.toFile()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
             writer=new PrintWriter(process.getOutputStream(),true);
             reader=process.inputReader();
@@ -126,7 +127,7 @@ public final class MixedTrial {
         }
     }
 
-    void admit()throws Exception{
+    void waves()throws Exception{
         for(int j=0;j<n;j+=4){
             var tasks=new ArrayList<Future<?>>();
             for(int i=j;i<j+4;i++){
@@ -137,6 +138,10 @@ public final class MixedTrial {
             for(var f:tasks)f.get();
         }
         waitFor(n);
+    }
+
+    void admit()throws Exception{
+        waves();
         // Spread first movement and JIT compilation before the timed workload.
         long start=nanoTime();
         for(int tick=0;tick<200;tick++){

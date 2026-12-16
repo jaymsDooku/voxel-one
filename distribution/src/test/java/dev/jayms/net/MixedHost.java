@@ -34,6 +34,8 @@ public final class MixedHost {
     static double age(long stamp){return stamp==0?-1:(System.nanoTime()-stamp)/1e6;}
 
     static final class Delivery implements MultiplayerServer.Streams {
+        final PlazaMetrics metrics=new PlazaMetrics();
+        public void crowd(WorldOwner.Window window,CrowdWork.Sample sample){metrics.add(window,sample);}
         private final Map<Integer,Long> inventory=new ConcurrentHashMap<>(), edit=new ConcurrentHashMap<>();
         public void flushed(int id, Outbox.Frame frame){
             if(frame.family()==ServerMetrics.Family.INVENTORY)inventory.put(id,System.nanoTime());
@@ -138,6 +140,7 @@ public final class MixedHost {
         if(args[0].equals("gateway")){gateway(profile,Integer.parseInt(args[2]));return;}
         boolean city=args[0].equals("city");
         if(args[2].equals("seed"))seed(save,false,MixedTrial.fixture(profile.capacity));
+        if(args[2].startsWith("plaza"))seed(save,false,Plaza.fixture(Integer.parseInt(args[2].substring(5))));
         var tls=SecureTransport.server(Path.of("tls"));
         var accounts=new AccountStore(Path.of("accounts.dat").toAbsolutePath());
         var delivery=new Delivery();
@@ -165,6 +168,9 @@ public final class MixedHost {
                 switch(line){
                     case "stop" -> {return;}
                     case "save" -> {server.persist();out.println("{}");}
+                    case "begin" -> {delivery.metrics.begin();out.println("{}");}
+                    case "work" -> out.println(Json.write(delivery.metrics.end()));
+                    case "final" -> out.println(Json.write(Plaza.verifyWorld(server,Integer.parseInt(args[2].substring(5)))));
                     case "verify" -> checkWorld(server);
                     case "start" -> {monitor=new SustainedHost(server);out.println("{}");}
                     case "sample" -> out.println(Json.write(monitor.report()));

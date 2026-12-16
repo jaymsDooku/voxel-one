@@ -1,0 +1,53 @@
+package dev.jayms.net;
+
+import dev.jayms.net.model.ModelLibrary;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class CrowdViewTest {
+    final Protocol.Pose eye=new Protocol.Pose(0,0,0,0,0,0);
+
+    @Test void compareEveryRank(){
+        var random=new Random(236);
+        var roster=new ArrayList<Protocol.Pose>();
+        for(int i=1;i<=255;i++)roster.add(new Protocol.Pose(i,random.nextInt(31)-15,
+                random.nextInt(31)-15,random.nextInt(31)-15,0,0));
+        Collections.shuffle(roster,random);
+        var view=CrowdView.select(eye,roster,true);
+        for(var p:roster){
+            long rank=roster.stream().filter(q->length(q)<length(p)
+                    || length(q)==length(p) && q.id()<p.id()).count();
+            assertEquals(rank<24,view.full().contains(p));
+            assertEquals(rank>=24 && rank<64,view.simple().contains(p));
+        }
+        assertEquals(roster,CrowdView.select(eye,roster,false).full());
+    }
+    static double length(Protocol.Pose p){return Math.sqrt(p.x()*p.x()+p.y()*p.y()+p.z()*p.z());}
+
+    @Test void overflowStillInteracts(){
+        var roster=new HashMap<Integer,Protocol.Pose>();
+        var index=new SpatialIndex(roster::get);
+        for(int i=65;i>0;i--){
+            var p=new Protocol.Pose(i,i==65?5:1,0,0,0,0);
+            roster.put(i,p);index.track(p);
+        }
+        var view=CrowdView.select(eye,roster.values(),true);
+        assertEquals(1,view.hiddenNear());
+        assertEquals(64,view.simple().get(39).id());
+        assertEquals(65,DetailBudget.rank(eye,roster.keySet(),roster::get).size());
+        var edit=new Protocol.Edit(5,0,0,Blocks.STONE);
+        var models=new ModelLibrary();
+        assertTrue(index.occupied(edit,models));
+        var d=new ItemDrop(1,Blocks.STONE,1,5,0,0);
+        index.track(d);
+        var winner=index.new Pickups().transfer(d,id->new Inventory());
+        assertEquals(65,winner.player());
+        assertEquals(65,index.work.take().pickups());
+        assertEquals(0,index.work.take().pickups());
+        index.leave(65);roster.remove(65);
+        assertFalse(index.occupied(edit,models));
+        roster.put(65,new Protocol.Pose(65,0,0,0,0,0));
+        assertEquals(65,CrowdView.select(eye,roster.values(),true).full().get(0).id());
+    }
+}

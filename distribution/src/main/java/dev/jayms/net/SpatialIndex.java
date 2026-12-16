@@ -51,6 +51,7 @@ final class SpatialIndex {
         }
     }
 
+    final CrowdWork work = new CrowdWork();
     private final Grid players = new Grid(), drops = new Grid();
     private final IntFunction<Protocol.Pose> pose;
 
@@ -91,6 +92,7 @@ final class SpatialIndex {
             var nearby = candidates.get(drops.membership.get(d.id()));
             if (nearby == null) return null;
             for (int id : nearby) {
+                work.pickups++;
                 var p = pose.apply(id);
                 double distance =
                         Math.pow(d.x() - p.x(), 2)
@@ -117,6 +119,7 @@ final class SpatialIndex {
 
     boolean occupied(int x, int y, int z, int width, int depth) {
         for (int id : nearby(x, y, z, width, 7, depth)) {
+            work.collisions++;
             var p = pose.apply(id);
             if (p.x() + .3 > x && p.x() - .3 < x + width
                     && p.z() + .3 > z && p.z() - .3 < z + depth
@@ -126,8 +129,10 @@ final class SpatialIndex {
     }
 
     boolean occupied(Protocol.Edit e, ModelLibrary models) {
-        for (int id : nearby(e.x(), e.y(), e.z(), 1, 1, 1))
+        for (int id : nearby(e.x(), e.y(), e.z(), 1, 1, 1)) {
+            work.collisions++;
             if (overlaps(pose.apply(id), e, models)) return true;
+        }
         return false;
     }
 

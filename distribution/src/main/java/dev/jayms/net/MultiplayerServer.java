@@ -32,6 +32,7 @@ public final class MultiplayerServer implements AutoCloseable {
         default void flushed(int id, Frame frame) {}
         default void visibility(int near, int far) {}
         default long worldNanos() { return System.nanoTime(); }
+        default void crowd(WorldOwner.Window window, CrowdWork.Sample sample) {}
         default void window(WorldOwner.Window sample) {}
         default long bridgeNanos() { return System.nanoTime(); }
         default void delivered(int id, long queued, long started, long flushed, boolean last) {}
@@ -324,7 +325,10 @@ public final class MultiplayerServer implements AutoCloseable {
         }, 100, 100, TimeUnit.MILLISECONDS);
         lastTick = streams.worldNanos();
         owner = new WorldOwner(profile.capacity + 32, profile.mixed(), streams::worldNanos,
-                streams::window, profile.detail() ? guarded(this::sendDetail) : () -> {},
+                window -> {
+                    streams.window(window);
+                    if (profile.mixed()) streams.crowd(window, spatial.work.take());
+                }, profile.detail() ? guarded(this::sendDetail) : () -> {},
                 guarded(this::tickItems), guarded(this::autosave));
     }
 
@@ -1131,8 +1135,11 @@ public final class MultiplayerServer implements AutoCloseable {
     // A shared immutable frame doubles as a generation token. Keep the last one
     // per directed edge so even a sender that stops between far slots converges.
     private void refresh(Peer receiver, boolean tick) {
+        long start = System.nanoTime();
         var eligible = subscriptions.current(receiver.pose.id()).players();
         var view = DetailBudget.rank(receiver.pose, eligible, id -> peers.get(id).pose);
+        spatial.work.ranked += eligible.size();
+        spatial.work.rankNanos += System.nanoTime() - start;
         var sent = receiver.sent;
         var it = sent.keySet().iterator();
         while (it.hasNext()) {
@@ -1156,6 +1163,7 @@ public final class MultiplayerServer implements AutoCloseable {
                 sent.put(id, actor.latest);
             }
         }
+        spatial.work.refreshNanos += System.nanoTime() - start;
         if (tick) streams.visibility(near, view.size()-near);
     }
 
@@ -1254,7 +1262,12 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     boolean playerOccupied(Protocol.Edit edit) {
-        return inspect(() -> spatial.occupied(edit, models));
+        return inspect(() -> {
+            long start = System.nanoTime();
+            boolean occupied = spatial.occupied(edit, models);
+            spatial.work.collisionNanos += System.nanoTime() - start;
+            return occupied;
+        });
     }
 
     private void addDrop(ItemDrop drop) {
@@ -1455,7 +1468,9 @@ public final class MultiplayerServer implements AutoCloseable {
                 entry.setValue(d);
                 publishDrop(d);
             }
+            long start = System.nanoTime();
             var pickup = pickups.transfer(d, id -> inventories.get(peers.get(id).name));
+            spatial.work.pickupNanos += System.nanoTime() - start;
             if (pickup != null) {
                 sendInventory(peers.get(pickup.player()));
                 d = new ItemDrop(d.id(), d.type(), pickup.remaining(), d.x(), d.y(), d.z());

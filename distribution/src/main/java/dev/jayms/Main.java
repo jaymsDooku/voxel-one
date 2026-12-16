@@ -1516,15 +1516,8 @@ public class Main {
             if (player.mounted() || (jeep != null && jeep.driving())) playerModel.renderRider(player.pose(0), shader, modelRenderer);
             else playerModel.render(player.pose(0), shader, modelRenderer);
         }
-        if (network != null)
-            for (var remote : network.remotePlayers.values()) {
-                var p = remote.sample(System.nanoTime());
-                if (p != null) {
-                    if (remoteMounted(p))
-                        playerModel.renderRider(p, shader, modelRenderer);
-                    else playerModel.render(p, shader, modelRenderer);
-                }
-            }
+        crowd = network == null ? CrowdView.EMPTY : CrowdView.draw(network, player.pose(network.id),
+                System.nanoTime(), this::remoteMounted, playerModel, shader, modelRenderer);
         renderBridge();
         missiles.render(shader, (isometric ? overview.camera() : camera).position());
         if (jeep != null) jeepModel.glass(jeep, shader);
@@ -1549,6 +1542,8 @@ public class Main {
             playerModel.renderFirstPerson(player, shader, modelRenderer);
         }
     }
+
+    private CrowdView crowd = CrowdView.EMPTY;
 
     private void renderOverlay() {
         if (engineEditor.open) {
@@ -1602,12 +1597,10 @@ public class Main {
             return;
         }
         if (network != null)
-            for (var remote : network.remotePlayers.values()) {
-                var p = remote.sample(System.nanoTime());
-                if (p != null) {
-                    float labelHeight = remoteMounted(p) ? 2.15f : PlayerDimensions.NAMEPLATE_HEIGHT;
-                    nameplate(remote.name, new Vector3f(p.x(), p.y() + labelHeight, p.z()));
-                }
+            for (var p : crowd.full()) {
+                var remote = network.remotePlayers.get(p.id());
+                float labelHeight = remoteMounted(p) ? 2.15f : PlayerDimensions.NAMEPLATE_HEIGHT;
+                if (remote != null) nameplate(remote.name, new Vector3f(p.x(), p.y() + labelHeight, p.z()));
             }
         if (isometric || player.thirdPerson()) {
             float labelHeight = player.mounted() || (jeep != null && jeep.driving())
