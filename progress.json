@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T22:28:58+00:00",
+  "updatedAt": "2026-12-16T22:29:57+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9684,11 +9684,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/240"
+        },
+        {
+          "kind": "link",
+          "label": "Changes and review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/442"
+        },
+        {
+          "kind": "link",
+          "label": "Pilot",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49920757135"
         }
       ],
       "status": "in_progress",
-      "note": "Planning single-authority capacity measurements, subsystem profiles and a region boundary prototype before deciding whether to distribute ownership.",
-      "updatedAt": "2026-12-16T22:16:23+00:00"
+      "note": "Hosted 256-player pilot received all 76,800 movements and 88 edits. Running repeated single-world profiles and checking the region index independently.",
+      "updatedAt": "2026-12-16T22:29:57+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
