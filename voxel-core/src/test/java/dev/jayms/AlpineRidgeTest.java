@@ -141,8 +141,8 @@ class AlpineRidgeTest {
         var cells = new TerrainPalette.Coverage[16][16];
         float[][] heights = new float[18][18];
         for (var row:heights) Arrays.fill(row,110);
-        for (var row:cells) Arrays.fill(row,new TerrainPalette.Coverage(110,Blocks.SNOW,1,1,1,0,null));
-        cells[2][2] = new TerrainPalette.Coverage(110,Blocks.SNOW,1,1,1,10,new float[]{100,120,105,115});
+        for (var row:cells) Arrays.fill(row,new TerrainPalette.Coverage(110,Blocks.SNOW,1,1,1,0,null,null));
+        cells[2][2] = new TerrainPalette.Coverage(110,Blocks.SNOW,1,1,1,10,new float[]{100,120,105,115},null);
         var ridges = RidgeCells.select(tile,cells,heights,structures,volume);
         assertNotNull(ridges);
         record Span(int z,int normal,float low,float high) {}

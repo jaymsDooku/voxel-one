@@ -200,6 +200,14 @@ public final class DistantTerrainMesher {
                             error = Math.max(error, Math.abs(h - (terrain.surfaceHeight(x,z) + 1)));
                     }
                 }
+                if (detailed && !fine) {
+                    var sample=coverage[a][b];
+                    boolean natural=sample.mountain() && h==sample.top() && !volume.owns(a*step,b*step)
+                            && !structures.touched(x,z,step);
+                    mesh.mountain=natural ? sample : null;
+                    mesh.step=step;
+                    mesh.slope=natural ? slope(heights,materials,a+1,b+1,step) : 0;
+                }
                 if (groundFaces != null) groundFaces[a*16+b] = mesh.v;
                 int width = ridges!=null && ridges.refined(a,b) ? step/2 : step;
                 if (h > Terrain.MIN_Y) for (int u0=0;u0<step;u0+=width) for (int v0=0;v0<step;v0+=width) {
@@ -216,6 +224,7 @@ public final class DistantTerrainMesher {
                         if (detailed && coverage[a][b] != null) coverage[a][b].blend(mesh.vertices,base);
                         else if (!fine) TerrainPalette.accent(mesh.vertices,base,type,samples[a][b]);
                     }
+                    if (mesh.mountain!=null) mesh.mountain.tint(mesh.vertices,base,Face.TOP,step,1);
                     if (TerrainPalette.ground(type)) {
                         float mean = step > 4 ? MaterialTextures.mean(MaterialTextures.layer(type)) : 1;
                         for (int j = 0; j < 4; j++) {
@@ -272,6 +281,8 @@ public final class DistantTerrainMesher {
                     }
                 }
             }
+        mesh.mountain = null;
+        mesh.slope = 0;
         mesh.groundPass = false;
         if (!fine) {
             forest(mesh, tile, heights, materials, groundFaces, buildings, volume, ridges);
@@ -312,6 +323,18 @@ public final class DistantTerrainMesher {
     private float exposure(int x,int z,float grade) {
         var floor = lowestAir.get(new Column(x,z));
         return floor==null ? grade : Math.min(grade,floor);
+    }
+
+    // Eight downhill directions at three grades. Very abrupt discontinuities
+    // keep the geometric face normal instead of suggesting a continuous slope.
+    static int slope(float[][] heights,int[][] materials,int x,int z,int step) {
+        if (materials[x-1][z]==Blocks.WATER || materials[x+1][z]==Blocks.WATER
+                || materials[x][z-1]==Blocks.WATER || materials[x][z+1]==Blocks.WATER) return 0;
+        float dx=heights[x-1][z]-heights[x+1][z], dz=heights[x][z-1]-heights[x][z+1];
+        double grade=Math.hypot(dx,dz)/(2*step);
+        if (grade<.14 || grade>4) return 0;
+        int direction=(int)Math.round(Math.atan2(dz,dx)*4/Math.PI)&7;
+        return 1+direction+(grade<.55 ? 0 : grade<1.2 ? 8 : 16);
     }
 
     // The four columns sharing a world corner include the one-cell halo at tile edges.
@@ -513,6 +536,8 @@ public final class DistantTerrainMesher {
         private float[] surface;
         private byte[] layers;
         private boolean groundPass = true;
+        private TerrainPalette.Coverage mountain;
+        private int step, slope;
 
         Builder(boolean textured) {
             partition = !textured; // The shadow cut never descends below 128 blocks.
@@ -537,7 +562,7 @@ public final class DistantTerrainMesher {
             int start = v / 9 * 3, end = start + count * 3;
             if (end > surface.length) surface = Arrays.copyOf(surface, Math.max(end, surface.length * 2));
             for (int k = start; k < end; k += 3) {
-                surface[k+1] = .85f;
+                surface[k+1] = slope>0 && layer>=0 && layer<=4 ? -slope : .85f;
                 surface[k+2] = layer;
             }
         }
@@ -567,7 +592,7 @@ public final class DistantTerrainMesher {
             attributes(4, layer);
             if (layers!=null) {
                 if (first+4>layers.length) layers=Arrays.copyOf(layers,layers.length*2);
-                int code = groundPass && layer>=0 && layer<=4 ? -2-layer : -1;
+                int code = groundPass && layer>=0 && layer<=4 ? -2-layer-5*slope : -1;
                 Arrays.fill(layers,first,first+4,(byte)code);
             }
             boolean road = type >= Blocks.ASPHALT && type <= Blocks.ROAD_LINE_Z;
@@ -585,6 +610,8 @@ public final class DistantTerrainMesher {
                 vertices[v++] = face.dz();
                 for (float channel : color) vertices[v++] = channel * shade;
             }
+            if (mountain!=null && face.dy()==0 && type!=Blocks.DIRT)
+                mountain.tint(vertices,first*9,face,step,shade);
             // Keep opaque coarse faces contiguous for one indexed depth draw. Move
             // the displaced non-caster quad to the end without duplicating geometry.
             int offset = i;

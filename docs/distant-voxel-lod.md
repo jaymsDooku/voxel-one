@@ -111,3 +111,29 @@ Compile `deploy/DistantMaterialSmoke.java` with the compiled core classes, resou
 | 12 | 0.50237 | 0% | 0% |
 
 At revision `b7ca2749`, step 8 contrast was zero throughout. The step 4→8 mean absolute change relative to the step-eight mean at 0.5 blocks per pixel fell from 2.485% to below 0.001%. These results isolate material filtering on a flat patch. They exclude perspective, lighting changes, geometry changes during a transition and GPU timing.
+
+## Alpine colour and valley lighting
+
+V6 terrain at steps 2–64 keeps the materials of the existing coverage probes until the tile finishes. A dry footprint containing snow, firn, ice, stone or exposed geology moves each corner toward the material observed in that quadrant. Split tops use the same probe at all four vertices of a half-step face. Natural risers use the probes on their own side of the edge. The influence falls from 65% to 35% beyond step 16 because a single probe then represents a larger area. Existing material ownership, texture means, occlusion, forest anchors and stand tint remain in effect. Wet samples, volume replacements, changed grades and cells intersecting an edited 32-block bucket skip the adjustment.
+
+Central differences of the existing height halo estimate the downhill direction and grade. Eight directions and three inclinations fit in the coarse signed byte as `-2 - layer - 5 * hint`. Zero retains geometric lighting. At steps 2 and 4 the distant shader reads nonzero hints from negative values of its unused roughness component. For natural ground layers 0–4, diffuse and sky lighting blend 80% toward the slope before normalization. The geometric normal still determines UVs, masking, debug views, reflections and shadow bias. Near voxels, flat surfaces, water-adjacent slopes, very steep grades above four, skirts, trees and authored faces retain axial lighting.
+
+### Seasonal comparison
+
+Run `mvn -pl voxel-core -Dtest=TerrainLodImageTest,DistantSurfaceTest,DistantForestTest test`. The table compares revision `478f47bc` with the updated mesh on seed 748291, year 8. At X −64…191, Z −512…−257, the sample includes the documented ridge at (56, −480) and the valley. The test rasterizes indexed tops at 65,536 block centres and compares 8-bit RGB mean absolute error per channel with the step-one mesh. Textured faces receive the layer mean once, matching coarse colours. The mixed view joins step 4 west of X=0 to step 8 east of it.
+
+| Step | Winter 632 | Summer 634 |
+| ---: | ---: | ---: |
+| 2 | 13.560 → 12.499 | 15.369 → 12.990 |
+| 4 | 17.637 → 17.363 | 20.864 → 20.189 |
+| 8 | 20.290 → 20.037 | 24.323 → 23.819 |
+| 16 | 22.413 → 22.231 | 27.177 → 26.752 |
+| 32 | 28.689 → 28.361 | 32.475 → 32.107 |
+| 64 | 29.417 → 29.173 | 34.912 → 34.630 |
+| 4/8 | 19.670 → 19.386 | 23.438 → 22.854 |
+
+The largest gains occur at step 2. Sparse coarse probes still miss narrow bands, and a uniform winter snowfield has little colour information to recover. The bare summer granite control retains its base colour. The woodland fixture retains the same projected foliage counts and edit suppression.
+
+The OpenGL material check above also faces the winter ridge along −Z from (64, 155, −256) with a 128-block orthographic view. With geometry, albedo and light fixed, disabling and restoring only slope hints changed 2,880 of 3,040 covered pixels by more than 0.01 in linear green, with mean green increasing from 0.224 to 0.445. Coverage was unchanged. This isolated light direction illustrates the response of shaded walls. The check does not measure frame time or guarantee a brightness increase under every sun direction.
+
+The worker keeps at most 256 existing five-element probe arrays for the interior (5,120 bytes of integer payload, excluding object overhead). The lighting hint shares existing vertex data. It adds no terrain or texture reads, vertices, triangles, resident mesh bytes or upload bytes. The extra work is per-cell slope quantization, corner tinting and shader arithmetic. Radius and streaming budgets are unchanged.

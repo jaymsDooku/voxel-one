@@ -103,6 +103,52 @@ class DistantSurfaceTest {
         assertEquals(36,authored);
     }
 
+    @Test void flatSummerRockStaysBareAndUnlitBySlopeHints() {
+        for (int step:new int[]{2,4,8,16,32,64}) {
+            var data=flat(634,Blocks.GRANITE,step);
+            float[] rgb=Blocks.color(Blocks.GRANITE);
+            int layer=MaterialTextures.layer(Blocks.GRANITE);
+            for (int i=0;i<data.vertices().length;i+=9) {
+                for (int k=0;k<3;k++)
+                    assertEquals(rgb[k]*(step<=4 ? 1 : MaterialTextures.mean(layer)),data.vertices()[i+6+k],1e-5);
+                if (step<=4) assertEquals(.85f,data.surface()[i/3+1]);
+                else assertEquals(-2-layer,data.coarseLayers()[i/9]);
+            }
+        }
+    }
+
+    @Test void naturalRisersShareSlopeHintsButSkirtsAndAuthoredWallsStayAxial() {
+        var terrain=new Terrain(748291,632);
+        var edit=new dev.jayms.net.Protocol.Edit(56,233,-480,Blocks.STONE);
+        for (int step:new int[]{2,4,8,16}) {
+            int size=step*16;
+            var tile=new DistantTerrainPlan.Tile(0,-512,size);
+            var full=new DistantTerrainMesher(terrain,List.of(edit)).prepare(tile);
+            var data=full.data();
+            int tops=0, sides=0;
+            for (int i=0;i<data.indices().length;i+=6) {
+                int vertex=data.indices()[i];
+                int hint=step<=4 ? (int)Math.max(0,-data.surface()[vertex*3+1])
+                        : (-2-data.coarseLayers()[vertex])/5;
+                assertTrue(hint>=0 && hint<=24);
+                if (i>=full.ranges().base() || data.vertices()[vertex*9+1]>=233) assertEquals(0,hint);
+                if (hint==0) continue;
+                if (data.vertices()[vertex*9+4]==1) tops++;
+                else sides++;
+            }
+            assertTrue(tops>0 && sides>0,"Missing mountain lighting at step "+step);
+        }
+        float[][] h=new float[18][18];
+        int[][] m=new int[18][18];
+        h[1][2]=10;
+        assertTrue(DistantTerrainMesher.slope(h,m,2,2,4)>0);
+        m[1][2]=Blocks.WATER;
+        assertEquals(0,DistantTerrainMesher.slope(h,m,2,2,4));
+        m[1][2]=Blocks.SNOW;
+        h[1][2]=80;
+        assertEquals(0,DistantTerrainMesher.slope(h,m,2,2,4));
+    }
+
     @Test void coarseLimitIncludesLayerBytes() {
         var mesh=DistantTerrainMesher.Builder.coarse();
         int quads=(int)(TerrainBuildQueue.RESULT/172);

@@ -72,6 +72,51 @@ class TerrainLodImageTest {
         }
     }
 
+    // Apply each textured face's mean just as the distant shader does at a large
+    // footprint. The coarse mesh already includes it in its vertex colours.
+    private static View alpinePatch(DistantTerrainMesher mesher,int leftStep,int rightStep) {
+        var view = new View(256);
+        for (int side=0;side<2;side++) {
+            int size=16*(side==0 ? leftStep : rightStep);
+            for (int x=side==0 ? Math.floorDiv(-64,size)*size : 0; x<side*192;x+=size)
+                for (int z=Math.floorDiv(-512,size)*size;z<-256;z+=size) {
+                    var data=mesher.build(new Tile(x,z,size));
+                    if (data.surface()!=null) for (int i=0;i<data.surface().length;i+=3) {
+                        int layer=(int)data.surface()[i+2];
+                        if (layer>=0) for (int c=6;c<9;c++)
+                            data.vertices()[i*3+c]*=dev.jayms.render.MaterialTextures.mean(layer);
+                    }
+                    view.draw(data,x+64,z+512);
+                }
+        }
+        return view;
+    }
+
+    @Test void alpineColourAgainstUnitCut() {
+        for (int version:new int[]{632,634}) {
+            var mesher=new DistantTerrainMesher(new Terrain(748291,version),List.of());
+            // Indexed baseline at 478f47bc. Step zero denotes the mixed cut.
+            double[] before=version==632
+                    ? new double[]{13.55952,17.63673,20.28957,22.41268,28.68887,29.41669,19.66985}
+                    : new double[]{15.36936,20.86420,24.32260,27.17730,32.47497,34.91221,23.43825};
+            int row=0;
+            View reference=alpinePatch(mesher,1,1);
+            for (int step:new int[]{2,4,8,16,32,64,0}) {
+                View patch=step==0 ? alpinePatch(mesher,4,8) : alpinePatch(mesher,step,step);
+                long error=0;
+                for (int x=0;x<256;x++) for (int z=0;z<256;z++) {
+                    int a=reference.image.getRGB(x,z), b=patch.image.getRGB(x,z);
+                    assertEquals(255,(a&b)>>>24);
+                    for (int shift=0;shift<=16;shift+=8)
+                        error+=Math.abs(((a>>shift)&255)-((b>>shift)&255));
+                }
+                double mae=error/(3.*256*256);
+                assertTrue(mae<before[row++], "Colour regression at "+version+" step "+step);
+                System.out.printf(Locale.ROOT,"Alpine %d step %d RGB MAE %.5f%n",version,step,mae);
+            }
+        }
+    }
+
     // Reconstruct V6's former footprint-only estimate, including both water guards.
     private static float footprintError(Terrain terrain, Tile tile) {
         float error = 0;
