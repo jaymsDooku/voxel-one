@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T12:06:18+00:00",
+  "updatedAt": "2026-12-16T12:19:19+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9107,8 +9107,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "Planning a market across chunk boundaries with 64, 128 and 256 participants. Separating desktop rendering cost from mobile gateway delivery and checking which actors remain visible and interactive.",
-      "updatedAt": "2026-12-16T12:06:18+00:00"
+      "note": "64-player pilot completed 480 edits and 240 contested pickups. The 256-player trial admitted all participants and hit a 600 ms receipt deadline. Recording missed deadlines without ending data collection at the first late receipt.",
+      "updatedAt": "2026-12-16T12:19:19+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
