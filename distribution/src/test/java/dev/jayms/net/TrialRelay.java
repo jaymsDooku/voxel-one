@@ -9,7 +9,7 @@ import static java.lang.System.nanoTime;
 
 /** Delay ordered, opaque TLS chunks in both directions, without adding a sleep per packet. */
 final class TrialRelay implements AutoCloseable {
-    private static final long DELAY = 25_000_000;
+    private final long delayNanos;
     final Selector selector = Selector.open();
     final int[] ports;
     final int groups;
@@ -35,6 +35,11 @@ final class TrialRelay implements AutoCloseable {
     }
 
     TrialRelay(int target, int count, int groups) throws IOException {
+        this(target,count,groups,25_000_000);
+    }
+
+    TrialRelay(int target, int count, int groups, long delayNanos) throws IOException {
+        this.delayNanos = delayNanos;
         ports = new int[count];
         this.groups = groups;
         this.target = target;
@@ -96,7 +101,7 @@ final class TrialRelay implements AutoCloseable {
         } else if (n == 0) pool.push(data);
         else {
             end.pending++;
-            queue.add(new Chunk(end, data.flip(), nanoTime() + DELAY));
+            queue.add(new Chunk(end, data.flip(), nanoTime() + delayNanos));
         }
     }
 

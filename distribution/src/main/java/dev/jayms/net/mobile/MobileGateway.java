@@ -220,7 +220,7 @@ public final class MobileGateway implements AutoCloseable {
     }
     private final class Session implements AutoCloseable{
         final Target target;final MultiplayerClient client;final Terrain terrain;final WorldVoxels world;volatile Protocol.Pose pose;final Object poseLock=new Object();
-        volatile long lastUsed=System.nanoTime();boolean respawned;long lastSequence=-1,lastCityReceipt;
+        volatile long lastUsed=System.nanoTime();boolean respawned;long lastSequence=-1,lastAction=-1,lastCityReceipt;
         final AtomicBoolean scheduled=new AtomicBoolean();
         MobileSnapshot.Bounds cached;
         byte[] cells;
@@ -247,7 +247,17 @@ public final class MobileGateway implements AutoCloseable {
             },e->{
                 if(cached!=null && cached.contains(e.x(),e.y(),e.z()))cached=null;
                 world.apply(e);
-            });if(client.respawn!=null){synchronized(poseLock){pose=client.respawn;}client.respawn=null;respawned=true;}}
+            });
+            synchronized(poseLock){
+                var correction=client.takeCorrection();
+                if(correction!=null || client.respawn!=null){
+                    pose=correction!=null ? correction.pose() : client.respawn;
+                    if(client.respawn!=null)lastAction=Math.max(lastSequence,lastAction);
+                    client.respawn=null;
+                    respawned=true;
+                }
+            }
+        }
         void move(Map<String,Object> request){
             if(!request.containsKey("x"))return;
             if(request.containsKey("sequence")){
@@ -255,10 +265,16 @@ public final class MobileGateway implements AutoCloseable {
                 if(sequence<0 || sequence>1_000_000_000_000L || sequence!=Math.rint(sequence))throw new IllegalArgumentException("Invalid pose sequence");
                 if(sequence<=lastSequence)return;lastSequence=(long)sequence;
             }
+            synchronized(poseLock){
+                pose=readPose(request);
+                if(client.strictMovement && Boolean.TRUE.equals(request.get("capture")))heartbeat();
+            }
+        }
+        Protocol.Pose readPose(Map<String,Object> request){
             float x=(float)Json.number(request,"x"),y=(float)Json.number(request,"y"),z=(float)Json.number(request,"z");
             float yaw=(float)Json.number(request,"yaw"),pitch=(float)Json.number(request,"pitch");
             if(Math.abs(x)>Terrain.LIMIT || Math.abs(z)>Terrain.LIMIT || y<Terrain.MIN_Y || y>terrain.maxY()+32 || Math.abs(pitch)>Math.toRadians(89) || !Float.isFinite(yaw) || !Float.isFinite(pitch))throw new IllegalArgumentException("Invalid pose");
-            synchronized(poseLock){pose=new Protocol.Pose(client.id,x,y,z,(float)Math.toDegrees(yaw),(float)Math.toDegrees(pitch),0,0,false,0,0,false);}
+            return new Protocol.Pose(client.id,x,y,z,(float)Math.toDegrees(yaw),(float)Math.toDegrees(pitch),0,0,false,0,0,false);
         }
         Map<String,Object> state(Map<String,Object> request,boolean update) throws InterruptedException {
             poll();if(update && !respawned)move(request);var view=pose;
@@ -303,6 +319,20 @@ public final class MobileGateway implements AutoCloseable {
         }
         Map<String,Object> action(Map<String,Object> request)throws InterruptedException{
             poll();String kind=Json.text(request,"kind");
+            if(client.strictMovement){
+                if(respawned)throw new Failure(409,"Refresh position before acting");
+                double sequence=Json.number(request,"sequence");
+                if(sequence<0 || sequence>1_000_000_000_000L || sequence!=Math.rint(sequence))
+                    throw new IllegalArgumentException("Invalid action sequence");
+                // Independent of state/move. An input queued before a snapshot can arrive after it.
+                if(sequence<=lastAction)throw new Failure(409,"Action already submitted");
+                lastAction=(long)sequence;
+            }
+            var input=client.strictMovement && request.containsKey("x") ? readPose(request) : pose;
+            var click=client.capture(input);
+            if(client.strictMovement && request.containsKey("sequence")
+                    && Json.number(request,"sequence")<lastSequence && !input.equals(pose) && click.sample()==0)
+                throw new Failure(409,"Click expired; refresh position");
             boolean sent;
             switch(kind){
                 case "edit" -> {
@@ -310,7 +340,7 @@ public final class MobileGateway implements AutoCloseable {
                     if(slot<0 || slot>=9 || type!=0 && type!=client.inventory.type(slot))throw new IllegalArgumentException("Invalid hotbar selection");
                     var edit=new Protocol.Edit(x,y,z,type);if(!edit.validFor(terrain.version))throw new IllegalArgumentException("Invalid edit");
                     if(client.editPending())throw new Failure(409,"Edit pending; refresh before trying again");
-                    sent=client.edit(edit,pose,slot);
+                    sent=client.editCaptured(edit,click,slot);
                     long end=System.nanoTime()+Duration.ofSeconds(2).toNanos();
                     while(client.pending(edit) && client.connected() && System.nanoTime()<end){Thread.sleep(10);poll();}
                     if(client.pending(edit))throw new Failure(504,"Edit not confirmed; refresh before trying again");
@@ -326,7 +356,7 @@ public final class MobileGateway implements AutoCloseable {
                     long wait=550_000_000L-(System.nanoTime()-lastCityReceipt);
                     if(wait>0)Thread.sleep((wait+999_999)/1_000_000);
                     var completed=new java.util.concurrent.atomic.AtomicBoolean();
-                    sent=client.cityCommand(new CityCommand(command,value,points),message->completed.set(true));
+                    sent=client.cityCommand(new CityCommand(command,value,points),message->completed.set(true),input);
                     // Receipt may wait behind the server's serialized city simulation/terrain work.
                     // Stay below the phone's90second action HTTP deadline; never retry an uncertain command.
                     long end=System.nanoTime()+Duration.ofSeconds(60).toNanos();
@@ -338,7 +368,7 @@ public final class MobileGateway implements AutoCloseable {
                     while(sent && client.cityReceived<=received && client.connected() && System.nanoTime()<end){Thread.sleep(10);poll();}
                 }
                 case "swap" -> {int a=Json.integer(request,"a"),b=Json.integer(request,"b");if(a<0 || b<0 || a>=36 || b>=36)throw new IllegalArgumentException();client.swap(a,b);sent=true;Thread.sleep(100);}
-                case "craft" -> {int recipe=Json.integer(request,"recipe");sent=client.craft(recipe,pose);Thread.sleep(100);}
+                case "craft" -> {int recipe=Json.integer(request,"recipe");sent=client.craft(recipe,input);Thread.sleep(100);}
                 default -> throw new IllegalArgumentException("Unsupported action");
             }
             if(!sent)throw new Failure(409,"Action unavailable; refresh the game");

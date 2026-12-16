@@ -78,6 +78,20 @@ public class Player {
         grounded = false; walkAmount = 0; syncCamera();
     }
 
+    /** Apply an authoritative pose without discarding current camera input. */
+    public void correct(Protocol.Pose pose, boolean riding) {
+        position.set(pose.x(), pose.y(), pose.z());
+        lastSafe.set(position);
+        if (riding) lastSafe.y -= .75f;
+        mounted = riding;
+        flying = pose.flying();
+        verticalVelocity = 0;
+        velocity.zero();
+        grounded = false;
+        walkAmount = 0;
+        syncCamera();
+    }
+
     public void syncCamera() {
         camera.setYaw(yaw);
         camera.setPitch(pitch);

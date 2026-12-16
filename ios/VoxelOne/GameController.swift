@@ -195,13 +195,27 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
     }
     private func action(_ request:[String:Any],success:String){
         guard let gateway=gateway,let world=world else{return}
-        if busy {queuedAction=(request,success);notify("Action queued.");return}
+        // Freeze the click before a pending state request can defer submission.
+        let input = request["sequence"] == nil ? request.merging(gateway.pose(world)) { existing, _ in existing } : request
+        if busy {
+            queuedAction = (input, success)
+            // Only publish a pose here. The action still has one submission path.
+            Task { try? await gateway.capture(input) }
+            notify("Action queued.")
+            return
+        }
         busy=true;movement.removeAll();let id=sessionID
         notify("Checking action with the game server…",persistent:true)
         Task {do {
             // Flush current player pose before the reach-checked action. Planning never moves the player.
-            _ = try await gateway.state(world,focus:nil)
-            let state=try await gateway.action(request);guard id==sessionID else{return}
+            let before = try await gateway.state(world,focus:nil)
+            if before.resetPose == true {
+                guard id==sessionID else{return}
+                try world.replace(before)
+                renderer.rebuild(world)
+                throw GameError.message("Position corrected. Action canceled.")
+            }
+            let state=try await gateway.action(input);guard id==sessionID else{return}
             var visible=state
             if renderer.planning {visible=try await gateway.state(world,focus:SCNFocus(x:renderer.focus.x,z:renderer.focus.z))}
             guard id==sessionID else{return};try world.replace(visible);pollBackoff.reset();renderer.rebuild(world);renderer.mark(points,world:world)
