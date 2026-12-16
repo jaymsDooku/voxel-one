@@ -39,6 +39,47 @@ class MovementAuthorityTest {
         }
     }
 
+    @Test void walkOffOneBlockLedgeWithoutCrossingWallOrCeiling() {
+        position = at(1.2f,0);
+        MovementAuthority.Solid cliff = (x,y,z,u,v,w) -> x<1 && y<0 || y< -1;
+        for (float obstruction : new float[]{.1f,1.79f}) {
+            server = new MovementAuthority(1,now,(x,y,z,u,v,w) ->
+                    cliff.intersects(x,y,z,u,v,w) || u>1.6f && x<1.7f && v>obstruction);
+            assertEquals(BLOCKED,send(100,at(1.7f,-.1f)));
+        }
+        server = new MovementAuthority(1,now,cliff);
+        for (int i=1;i<=7;i++) {
+            float time=.05f*i;
+            assertEquals(ACCEPT,send(50,at(1.2f+5*time,Math.max(-1,-12*time*time))));
+        }
+        assertEquals(-1,position.y());
+    }
+
+    @Test void mobileTerminalFallAndVelocityResetAfterCorrection() {
+        for (boolean correct : new boolean[]{false,true}) {
+            position = at(0,80);
+            server = new MovementAuthority(1,now,(x,y,z,u,v,w) -> y<0);
+            float speed=0;
+            for(int i=1;i<=24 && position.y()>0;i++) {
+                if (correct && i==11) {
+                    assertEquals(SPEED,send(250,at(100,position.y())));
+                    assertEquals(AIR,send(1000,position));
+                    assertEquals(AIR,send(250,position));
+                    speed=0;
+                }
+                // World.swift integrates gravity 20 and caps descent at 20. Ten
+                // simulated frames per gateway update give the 4 Hz sample stream.
+                float y=position.y();
+                for(int frame=0;frame<10;frame++) {
+                    speed=Math.min(20,speed+20*.025f);
+                    y=Math.max(0,y-speed*.025f);
+                }
+                assertEquals(ACCEPT,send(250,at(0,y)),"sample "+i);
+            }
+            assertEquals(0,position.y());
+        }
+    }
+
     @Test void jumpCannotRestartOrHover() {
         assertEquals(ACCEPT,send(100,at(0,.68f)));
         assertEquals(ACCEPT,send(200,at(0,1.32f)));

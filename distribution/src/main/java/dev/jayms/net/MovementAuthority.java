@@ -14,10 +14,10 @@ final class MovementAuthority {
     private final LinkedHashMap<Long,Sample> history = new LinkedHashMap<>();
     private final Solid solid;
     final long generation;
-    private long high, last, airborne;
+    private long high, last, airborne, descentAt;
     private double travel = .15, vertical = .15;
-    private float launch, peak;
-    private boolean descending, jumped, inAir;
+    private float launch, peak, descentFrom;
+    private boolean descending, jumped, inAir, corrected;
     private double firstInterval;
 
     MovementAuthority(long generation, long now, Solid solid) {
@@ -31,6 +31,12 @@ final class MovementAuthority {
     }
 
     Reason validate(Header h, Pose from, Pose target, boolean move, int mount, long now, boolean valid) {
+        var result = check(h,from,target,move,mount,now,valid);
+        if (result != ACCEPT && inAir) corrected = true;
+        return result;
+    }
+
+    private Reason check(Header h, Pose from, Pose target, boolean move, int mount, long now, boolean valid) {
         if (generation != h.generation() || h.command() <= high) return STALE;
         high = h.command();
         if (!valid) return INVALID;
@@ -50,11 +56,16 @@ final class MovementAuthority {
         return result;
     }
 
-    void changeSeat(long now) {
+    void changeSeat(boolean mounted) {
         history.clear();
-        inAir = false;
-        last = now;
-        travel = vertical = .15;
+        if (mounted) {
+            inAir = corrected = false; // Mounting requires a supported horse.
+        } else if (inAir) {
+            launch -= .75f;
+            descentFrom -= .75f;
+            peak -= .75f;
+            corrected = true; // Dismount resets predicted velocity, but not the fall.
+        }
     }
 
     private Reason motion(Pose a, Pose b, boolean riding, long now) {
@@ -72,41 +83,60 @@ final class MovementAuthority {
         boolean step = !b.flying() && ground && landed && dy > 0 && dy <= rise;
         double verticalCost = b.flying() ? cost : step ? 0 : Math.max(dy/8d, -dy/30d);
         if (verticalCost > lift) return SPEED;
-        if (!clear(a, b, seat, rise, step)) return BLOCKED;
+        if (!clear(a, b, seat, rise, step, ground && !b.flying() && dy < 0)) return BLOCKED;
         if (!b.flying() && !step && !arc(a,b,ground,landed,now)) return AIR;
         if (landed || b.flying()) inAir = false;
+        if (!inAir) corrected = false;
         last = now;
         travel = available - cost;
         vertical = lift - verticalCost;
         return ACCEPT;
     }
 
-    // Maximum height from one impulse with gravity 24. Allow one mobile sampling interval
-    // plus jitter either side of takeoff. After the apex require continued descent.
+    // Maximum height after the apex. The takeoff instant can fall between samples.
+    private static double ceiling(double age, double impulse, double gravity, double terminal) {
+        double t = Math.max(impulse/gravity,age);
+        double accelerating = Math.min(t,(impulse+terminal)/gravity);
+        return impulse*accelerating - .5*gravity*accelerating*accelerating - terminal*(t-accelerating);
+    }
+
+    // Bound the fastest descent by desktop physics and allow both supported jump arcs.
     private boolean arc(Pose a, Pose b, boolean ground, boolean landed, long now) {
         boolean start = !inAir;
         float base = start ? a.y() : launch;
         boolean jump = start ? ground && !a.flying() : jumped;
         boolean falling = !start && descending;
         float top = start ? a.y() : peak;
-        double t = start ? 0 : Math.max(0, (now-airborne)*1e-9 - .32);
         // Even a fall from rest needs time to accelerate. Do not turn saved walking
         // credit into an immediate terminal-speed descent at the edge of a cliff.
         double first = start ? Math.min(.5,(now-last)*1e-9) : firstInterval;
         double fall = first + (start ? 0 : (now-airborne)*1e-9) + .25;
         double accelerating = Math.min(fall,30d/24);
         if (base-b.y() > .06 + 12*accelerating*accelerating + 30*(fall-accelerating)) return false;
-        double v = jump ? 8 : 0;
-        double fallTime = Math.max(v/24,t);
-        double limit = Math.min(fallTime,(v+30)/24);
-        double ceiling = v*limit - 12*limit*limit - 30*(fallTime-limit);
-        if (b.y() > base + .06 + ceiling && (!landed || b.y() > a.y())) return false;
+        // A correction zeroes predicted velocity. Restart the minimum descent only
+        // on actual progress, preserving the original fall distance and speed limit.
+        boolean resume = corrected && b.y() < a.y()-.01f;
+        boolean reset = start || resume;
+        if (resume) {
+            jump = false;
+            falling = true;
+        }
+        double t = reset ? 0 : Math.max(0,(now-descentAt)*1e-9 - .32);
+        double height = Math.max(ceiling(t,jump ? 8 : 0,24,30),
+                ceiling(t,jump ? 7.2 : 0,20,20));
+        double upper = (reset ? a.y() : descentFrom) + .06 + height;
+        if (b.y() > upper && (!landed || b.y() > a.y())) return false;
         if (falling && b.y() > a.y() && !landed) return false;
         if (!landed) {
             if (start) {
                 airborne = now;
                 inAir = true;
                 firstInterval = first;
+            }
+            if (reset) {
+                descentAt = now;
+                descentFrom = a.y();
+                corrected = false;
             }
             launch = base;
             jumped = jump;
@@ -125,10 +155,14 @@ final class MovementAuthority {
         return !solid.intersects(p.x()-.3f,p.y()-.75f,p.z()-.3f,p.x()+.3f,p.y()+1.8f,p.z()+.3f);
     }
 
-    private boolean clear(Pose a, Pose b, float seat, float rise, boolean step) {
+    private boolean clear(Pose a, Pose b, float seat, float rise, boolean step, boolean leavingSupport) {
         float x = a.x(), y = a.y()-seat, z = a.z();
         float end = b.y()-seat;
         if (sweep(x,y,z,b.x(),end,b.z(),seat)) return true;
+        // Player and VoxelWorld move horizontally before gravity. A diagonal chord
+        // can clip the departure ledge. Sweep both legs including the full body.
+        if (leavingSupport) return sweep(x,y,z,b.x(),y,b.z(),seat)
+                && sweep(b.x(),y,b.z(),b.x(),end,b.z(),seat);
         return step && sweep(x,y,z,x,y+rise,z,seat)
                 && sweep(x,y+rise,z,b.x(),y+rise,b.z(),seat)
                 && sweep(b.x(),y+rise,b.z(),b.x(),end,b.z(),seat);

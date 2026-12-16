@@ -799,10 +799,7 @@ public final class MultiplayerServer implements AutoCloseable {
                                 result = "Wait briefly before another city command";
                             } else {
                                 peer.lastCity = now;
-                                int before = city.riddenBy(peer.pose.id());
-                                result = city.command(cityCommand, peer.pose.id(), origin);
-                                if (strict && before != city.riddenBy(peer.pose.id()))
-                                    result = changeSeat(peer, result);
+                                result = runCityCommand(peer,cityCommand,origin);
                             }
                             peer.enqueue(new Event(Protocol.CITY_RESULT, null, null, result, 0, true));
                             cityCommandStage = CityCommandStage.REPLY_QUEUED;
@@ -1311,6 +1308,23 @@ public final class MultiplayerServer implements AutoCloseable {
         } else if (load != null) peer.enqueue(new BridgeWire.Result(bridges.ready(peer.name).tick(),load.sequence(),0,message));
     }
 
+    private String runCityCommand(Peer peer, CityCommand command, Protocol.Pose origin) {
+        var p = peer.pose;
+        if (!strict || command.kind() != CityCommand.RIDE) return city.command(command,p.id(),origin);
+        int before = city.riddenBy(p.id());
+        // CitySimulation checks the click pose. Entering a seat also moves the
+        // current player, so check current reach before granting the horse.
+        if (before == 0 && origin != p) {
+            var horse = city.frame().horses().stream().filter(h -> h.id() == command.value())
+                    .findFirst().orElse(null);
+            if (horse == null || Math.pow(horse.x()-p.x(),2) + Math.pow(horse.y()-p.y(),2)
+                    + Math.pow(horse.z()-p.z(),2) > 25)
+                return "Move closer to the horse";
+        }
+        String result = city.command(command,p.id(),origin);
+        return before == city.riddenBy(p.id()) ? result : changeSeat(peer,result);
+    }
+
     private String changeSeat(Peer peer, String result) {
         var p = peer.pose;
         int mount = city.riddenBy(p.id());
@@ -1326,9 +1340,9 @@ public final class MultiplayerServer implements AutoCloseable {
             city.release(p.id());
             return "Horse seat blocked or unsupported";
         }
-        peer.authority.changeSeat(System.nanoTime());
+        peer.authority.changeSeat(mount != 0);
         move(peer,seat);
-        peer.fallTop = y;
+        peer.fallTop = mount == 0 ? peer.fallTop-.75f : y;
         publishPose(peer,false,true);
         return result;
     }

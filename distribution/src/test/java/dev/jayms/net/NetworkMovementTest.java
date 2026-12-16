@@ -258,6 +258,52 @@ class NetworkMovementTest {
         }
     }
 
+    @Test void historicalRideCannotPullDistantPlayerBackToHorse() throws Exception {
+        try (var server=start(GameConfig.cityGame());var c=join(server.port(),"walker")) {
+            var horse=c.city.horses().get(0);
+            c.move(c.spawn);
+            ack(c,1);
+            Thread.sleep(450);
+            var above=new Pose(c.id,c.spawn.x(),c.spawn.y()+6,c.spawn.z(),0,0,0,0,true);
+            c.move(above);
+            assertTrue(c.cityCommand(new CityCommand(CityCommand.RIDE,horse.id(),List.of()),null,c.spawn));
+            ack(c,3);
+            assertEquals("Move closer to the horse",c.notice());
+            assertEquals(0,c.authoritative().mount());
+            assertEquals(above,c.authoritative().pose());
+            assertNull(c.takeCorrection());
+        }
+    }
+
+    @Test void dismountDuringFallPreservesDamageFromOriginalHeight() throws Exception {
+        try (var server=start(GameConfig.cityGame());var c=join(server.port(),"walker")) {
+            var horse=c.city.horses().get(0);
+            assertTrue(c.cityCommand(new CityCommand(CityCommand.RIDE,horse.id(),List.of()),null,c.spawn));
+            ack(c,1);
+            var seat=c.takeCorrection().pose();
+            int floor=(int)Math.floor(horse.y())-11;
+            var shaft=new ArrayList<Edit>();
+            for (int z=21;z<=22;z++) for(int y=floor;y<floor+11;y++)
+                shaft.add(new Edit(8,y,z,y==floor ? Blocks.STONE : 0));
+            server.applyCityEdits(shaft);
+            for(int i=1;i<=3;i++) {
+                Thread.sleep(250);
+                c.move(new Pose(c.id,seat.x(),seat.y()-.65f*i*i,seat.z(),0,0));
+            }
+            assertTrue(c.cityCommand(new CityCommand(CityCommand.RIDE,0,List.of())));
+            ack(c,5);
+            var dismounted=c.takeCorrection();
+            assertEquals(0,dismounted.mount());
+            assertEquals(horse.y()-5.85f,dismounted.pose().y(),.001f);
+            for(int i=1;i<=3;i++) {
+                Thread.sleep(250);
+                c.move(new Pose(c.id,seat.x(),Math.max(floor+1,dismounted.pose().y()-.65f*i*i),seat.z(),0,0));
+            }
+            ack(c,8);
+            assertEquals(13,c.health);
+        }
+    }
+
     @Test void serverSeatControlsRiding() throws Exception {
         try (var server=start(GameConfig.cityGame());
              var relay=new TrialRelay(server.port(),1,1,75_000_000);
