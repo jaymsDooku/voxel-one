@@ -276,51 +276,112 @@ public final class DetailedMeshScheduler implements AutoCloseable {
             }
     }
 
-    public void update(World world,float x,float z,FrustumIntersection frustum,int detailBlocks,int passBlocks,long nanosBudget,int bytesBudget) {
-        int trace=dev.jayms.OwnerTrace.begin("mesh.update");try{
-        long updateStart=System.nanoTime();
-        beginFrame();
-        long deadline=System.nanoTime()+nanosBudget;
-        rejectStale(world);
-        if(waitingScan==null||!waitingScan.hasNext())waitingScan=waiting.keySet().iterator();
-        int maintenance=0;
-        while(waitingScan.hasNext()&&maintenance++<32&&System.nanoTime()<deadline){var p=waitingScan.next();Chunk c=world.getLoadedChunks().get(p);if(c==null||!c.dirty()||(c.getMesh()==null&&(Math.abs(p.chunkX()*16+8-x)>passBlocks||Math.abs(p.chunkZ()*16+8-z)>passBlocks)))stopWaiting(p);}
-        if(System.nanoTime()>=deadline){totalNanos=System.nanoTime()-updateStart;return;}
-        capture(world,deadline);
-        long start=System.nanoTime();
-        boolean detailed = dev.jayms.net.Terrain.detailedVersion(world.terrain().version);
-        pump(world, detailed ? MAX_JOBS : 1, bytesBudget, deadline);
-        uploadNanos=System.nanoTime()-start;
-        if (detailed) prioritizeNear(world,x,z,deadline);
-        if(dirtyScan==null||!dirtyScan.hasNext())dirtyScan=world.dirtyMeshes().entrySet().iterator();
-        int discovered=0;
-        while(dirtyScan.hasNext()&&discovered++<64&&System.nanoTime()<deadline){var e=dirtyScan.next();
-            if(world.getLoadedChunks().get(e.getKey())!=e.getValue())continue;
-            if(capture!=null&&capture.pos.equals(e.getKey())||jobs.containsKey(e.getKey())||failed(world,e.getValue())){stopWaiting(e.getKey());continue;}
-            if(e.getValue().isEmpty()){world.dirtyMeshes().remove(e.getKey(),e.getValue());e.getValue().installMesh(null,null,e.getValue().meshRevision());stopWaiting(e.getKey());continue;}
-            if(e.getValue().getMesh()!=null||Math.abs(e.getKey().chunkX()*16+8-x)<=passBlocks&&Math.abs(e.getKey().chunkZ()*16+8-z)<=passBlocks)waitFor(e.getKey());
-        }
-        // Select one minimum at a time only when slots are free; no full-frame list copy/sort.
-        while(capture==null&&queued()<MAX_JOBS&&System.nanoTime()<deadline) {
-            ChunkPos best=null;double score=Double.POSITIVE_INFINITY;long now=System.nanoTime();
-            if(priorityScan==null||!priorityScan.hasNext())priorityScan=waiting.entrySet().iterator();
-            int examined=0;
-            while(priorityScan.hasNext()&&examined++<64&&System.nanoTime()<deadline){var e=priorityScan.next();
-                ChunkPos p=e.getKey();Chunk c=world.getLoadedChunks().get(p);
-                if(c==null||!c.dirty()){stopWaiting(p);continue;}
-                if(jobs.containsKey(p)||failed(world,c))continue;
-                double distance=Math.hypot(p.chunkX()*16+8-x,p.chunkZ()*16+8-z);
-                boolean visible=Math.abs(p.chunkX()*16+8-x)<=detailBlocks&&Math.abs(p.chunkZ()*16+8-z)<=detailBlocks&&frustum.testAab(p.chunkX()*16,p.chunkY()*16,p.chunkZ()*16,p.chunkX()*16+16,p.chunkY()*16+16,p.chunkZ()*16+16);
-                // Age eventually outranks visibility/distance, including background jobs.
-                double candidate=distance+(visible?0:256)+(c.getMesh()==null?-128:0)-(now-e.getValue())/1e9*64;
-                if(candidate<score){score=candidate;best=p;}
+    public void update(World world, float x, float z, FrustumIntersection frustum,
+                       int detailBlocks, int passBlocks, long nanosBudget, int bytesBudget) {
+        int trace = OwnerTrace.begin("mesh.update");
+        try {
+            long updateStart = System.nanoTime();
+            beginFrame();
+            long deadline = System.nanoTime() + nanosBudget;
+            rejectStale(world);
+            pruneWaiting(world, x, z, passBlocks, deadline);
+            if (System.nanoTime() < deadline) {
+                capture(world, deadline);
+                long start = System.nanoTime();
+                boolean detailed = dev.jayms.net.Terrain.detailedVersion(world.terrain().version);
+                pump(world, detailed ? MAX_JOBS : 1, bytesBudget, deadline);
+                uploadNanos = System.nanoTime() - start;
+                if (detailed) prioritizeNear(world, x, z, deadline);
+                discoverDirty(world, x, z, passBlocks, deadline);
+                fillSlots(world, x, z, frustum, detailBlocks, deadline);
             }
-            if(System.nanoTime()>=deadline||best==null||!request(world,best))break;
+            totalNanos = System.nanoTime() - updateStart;
+        } finally {
+            OwnerTrace.end(trace, 0);
         }
-        totalNanos=System.nanoTime()-updateStart;
-
-        }finally{dev.jayms.OwnerTrace.end(trace,0);}
     }
+
+    // Resume each scan across frames so even a large backlog has bounded per-frame cost.
+    private void pruneWaiting(World world, float x, float z, int passBlocks, long deadline) {
+        if (waitingScan == null || !waitingScan.hasNext()) waitingScan = waiting.keySet().iterator();
+        int examined = 0;
+        while (waitingScan.hasNext() && examined++ < 32 && System.nanoTime() < deadline) {
+            ChunkPos p = waitingScan.next();
+            Chunk chunk = world.getLoadedChunks().get(p);
+            if (chunk == null || !chunk.dirty() || (chunk.getMesh() == null &&
+                    (Math.abs(p.chunkX() * 16 + 8 - x) > passBlocks ||
+                     Math.abs(p.chunkZ() * 16 + 8 - z) > passBlocks))) {
+                stopWaiting(p);
+            }
+        }
+    }
+
+    private static boolean inRange(ChunkPos p, float x, float z, int blocks) {
+        return Math.abs(p.chunkX() * 16 + 8 - x) <= blocks &&
+               Math.abs(p.chunkZ() * 16 + 8 - z) <= blocks;
+    }
+
+    private void discoverDirty(World world, float x, float z, int passBlocks, long deadline) {
+        if (dirtyScan == null || !dirtyScan.hasNext()) dirtyScan = world.dirtyMeshes().entrySet().iterator();
+        int examined = 0;
+        while (dirtyScan.hasNext() && examined++ < 64 && System.nanoTime() < deadline) {
+            var entry = dirtyScan.next();
+            ChunkPos p = entry.getKey();
+            Chunk chunk = entry.getValue();
+            if (world.getLoadedChunks().get(p) != chunk) continue;
+            if ((capture != null && capture.pos.equals(p)) || jobs.containsKey(p) || failed(world, chunk)) {
+                stopWaiting(p);
+            } else if (chunk.isEmpty()) {
+                world.dirtyMeshes().remove(p, chunk);
+                chunk.installMesh(null, null, chunk.meshRevision());
+                stopWaiting(p);
+            } else if (chunk.getMesh() != null || inRange(p, x, z, passBlocks)) {
+                waitFor(p);
+            }
+        }
+    }
+
+    private void fillSlots(World world, float x, float z, FrustumIntersection frustum,
+                           int detailBlocks, long deadline) {
+        // Select one minimum at a time without copying or sorting the backlog.
+        while (capture == null && queued() < MAX_JOBS && System.nanoTime() < deadline) {
+            ChunkPos best = nextCandidate(world, x, z, frustum, detailBlocks, deadline);
+            if (System.nanoTime() >= deadline || best == null || !request(world, best)) break;
+        }
+    }
+
+    private ChunkPos nextCandidate(World world, float x, float z, FrustumIntersection frustum,
+                                   int detailBlocks, long deadline) {
+        ChunkPos best = null;
+        double bestScore = Double.POSITIVE_INFINITY;
+        long now = System.nanoTime();
+        if (priorityScan == null || !priorityScan.hasNext()) priorityScan = waiting.entrySet().iterator();
+        int examined = 0;
+        while (priorityScan.hasNext() && examined++ < 64 && System.nanoTime() < deadline) {
+            var entry = priorityScan.next();
+            ChunkPos p = entry.getKey();
+            Chunk chunk = world.getLoadedChunks().get(p);
+            if (chunk == null || !chunk.dirty()) {
+                stopWaiting(p);
+                continue;
+            }
+            if (jobs.containsKey(p) || failed(world, chunk)) continue;
+
+            int minX = p.chunkX() * 16, minY = p.chunkY() * 16, minZ = p.chunkZ() * 16;
+            double distance = Math.hypot(minX + 8 - x, minZ + 8 - z);
+            boolean visible = inRange(p, x, z, detailBlocks) &&
+                    frustum.testAab(minX, minY, minZ, minX + 16, minY + 16, minZ + 16);
+            // Age eventually outranks visibility and distance, even for background jobs.
+            double ageSeconds = (now - entry.getValue()) / 1e9;
+            double score = distance + (visible ? 0 : 256) + (chunk.getMesh() == null ? -128 : 0) - ageSeconds * 64;
+            if (score < bestScore) {
+                bestScore = score;
+                best = p;
+            }
+        }
+        return best;
+    }
+
     @Override public void close() {
         closed = true;
         capture = null;
