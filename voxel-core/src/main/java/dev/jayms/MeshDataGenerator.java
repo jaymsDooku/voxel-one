@@ -93,20 +93,31 @@ public final class MeshDataGenerator {
     static Chunk coarse(Chunk source) {
         Chunk proxy = new Chunk();
         proxy.terrainVersion = source.terrainVersion;
-        for (int y = 0; y < SIDE; y++) for (int z = 0; z < SIDE; z++) for (int x = 0; x < SIDE; x++) {
-            if (Thread.currentThread().isInterrupted()) throw new CancellationException();
-            int type = source.getBlock(x, y, z);
-            if (type == Blocks.PARTIAL) {
-                for (int i = 0; i < 4096; i++) {
-                    int raw = source.value(x * 16 + (i & 15), y * 16 + (i >> 8), z * 16 + (i >> 4 & 15));
-                    if (raw == 0) continue;
-                    type = WorldVoxels.decode(raw);
-                    break;
+        for (int y = 0; y < SIDE; y++) {
+            for (int z = 0; z < SIDE; z++) {
+                for (int x = 0; x < SIDE; x++) {
+                    if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+                    int type = coarseMaterial(source, x, y, z);
+                    if (isFullBlock(type)) proxy.setBlock(x, y, z, type);
                 }
             }
-            if (isFullBlock(type)) proxy.setBlock(x, y, z, type);
         }
         return proxy;
+    }
+
+    private static int coarseMaterial(Chunk source, int x, int y, int z) {
+        int type = source.getBlock(x, y, z);
+        if (type != Blocks.PARTIAL) return type;
+
+        // The first occupied cell wins. Scan X fastest, then Z, then Y.
+        int minX = x * CELLS_PER_BLOCK;
+        int minY = y * CELLS_PER_BLOCK;
+        int minZ = z * CELLS_PER_BLOCK;
+        for (int i = 0; i < CELLS_PER_BLOCK * CELLS_PER_BLOCK * CELLS_PER_BLOCK; i++) {
+            int raw = source.value(minX + (i & 15), minY + (i >> 8), minZ + ((i >> 4) & 15));
+            if (raw != 0) return WorldVoxels.decode(raw);
+        }
+        return Blocks.AIR;
     }
 
     private static void emit(Chunk chunk, Scratch out) {
