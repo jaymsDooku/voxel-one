@@ -24,14 +24,20 @@ public final class MobileGateway implements AutoCloseable {
             new ArrayBlockingQueue<>(128));
     private final ExecutorService maintenance=new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(256));
-    private final Semaphore snapshots=new Semaphore(6), actions=new Semaphore(4);
+    // At most ten workers in read/login admission or service. Four action
+    // workers and two other workers remain outside that budget.
+    private final Semaphore snapshots=new Semaphore(6,true), stateWaiters=new Semaphore(4), actions=new Semaphore(4);
+    private final LongAdder queuedReads=new LongAdder(), queueFull=new LongAdder(), queueTimeout=new LongAdder();
     private final LongAdder hits=new LongAdder(), misses=new LongAdder(), visits=new LongAdder(),
             bytes=new LongAdder(), omitted=new LongAdder(), moves=new LongAdder(), failures=new LongAdder();
     private final AtomicLong gap=new AtomicLong(), peakQueue=new AtomicLong();
     public Map<String,Long> metrics(){
-        return Map.of("sessions",(long)sessions.size(),"hits",hits.sum(),"misses",misses.sum(),
-                "visits",visits.sum(),"bytes",bytes.sum(),"omitted",omitted.sum(),"moves",moves.sum(),
-                "failures",failures.sum(),"heartbeatGapNs",gap.get(),"peakQueue",peakQueue.get());
+        return Map.ofEntries(Map.entry("sessions",(long)sessions.size()),Map.entry("hits",hits.sum()),
+                Map.entry("misses",misses.sum()),Map.entry("visits",visits.sum()),Map.entry("bytes",bytes.sum()),
+                Map.entry("omitted",omitted.sum()),Map.entry("moves",moves.sum()),Map.entry("failures",failures.sum()),
+                Map.entry("heartbeatGapNs",gap.get()),Map.entry("peakQueue",peakQueue.get()),
+                Map.entry("queuedReads",queuedReads.sum()),Map.entry("queueFull",queueFull.sum()),
+                Map.entry("queueTimeout",queueTimeout.sum()));
     }
     private final ScheduledExecutorService cleanup=Executors.newScheduledThreadPool(2);
     private final Map<String,Session> sessions=new ConcurrentHashMap<>();
@@ -85,6 +91,22 @@ public final class MobileGateway implements AutoCloseable {
         if(attempts.size()>1024){var first=attempts.keySet().iterator();first.next();first.remove();}
         if(list.size()>=10)return false;list.addLast(now);return true;
     }
+    // Wait before locking any session. Timed acquisition (even at zero)
+    // respects the fair semaphore so new requests cannot jump the queue.
+    private boolean acquireState() throws InterruptedException {
+        if(snapshots.tryAcquire(0,TimeUnit.MILLISECONDS))return true;
+        if(!stateWaiters.tryAcquire()){
+            queueFull.increment();
+            return false;
+        }
+        try {
+            queuedReads.increment();
+            if(snapshots.tryAcquire(200,TimeUnit.MILLISECONDS))return true;
+            queueTimeout.increment();
+            return false;
+        } finally {stateWaiters.release();}
+    }
+
     private void handle(HttpExchange exchange)throws IOException{
         int code=200;Object result;
         String login=null;
@@ -97,12 +119,9 @@ public final class MobileGateway implements AutoCloseable {
             if(bytes.length>8192)throw new Failure(413,"Request too large");
             var request=Json.object(new String(bytes,StandardCharsets.UTF_8));
             String path=exchange.getRequestURI().getPath();
-            if(!path.equals("/mobile/v1/move") && !path.equals("/mobile/v1/logout")){
-                var pool=path.equals("/mobile/v1/action")?actions:snapshots;
-                if(!pool.tryAcquire())throw new Failure(503,"Snapshot busy");
-                permit=pool;
-            }
             if(path.equals("/mobile/v1/login")){
+                if(!snapshots.tryAcquire(0,TimeUnit.MILLISECONDS))throw new Failure(503,"Snapshot busy");
+                permit=snapshots;
                 if(!authAllowed(exchange.getRemoteAddress().getAddress().getHostAddress()))throw new Failure(429,"Too many sign-in attempts; wait a minute");
                 if(connecting.incrementAndGet()>4){connecting.decrementAndGet();throw new Failure(503,"Sign-in busy");}
                 try{
@@ -133,6 +152,13 @@ public final class MobileGateway implements AutoCloseable {
                 String key=auth!=null && auth.startsWith("Bearer ")?auth.substring(7):"";
                 var session=sessions.get(key);
                 if(session==null)throw new Failure(401,"Session expired. Sign in again.");
+                if(path.equals("/mobile/v1/state")){
+                    if(!acquireState())throw new Failure(503,"Snapshot busy");
+                    permit=snapshots;
+                }else if(path.equals("/mobile/v1/action")){
+                    if(!actions.tryAcquire())throw new Failure(503,"Snapshot busy");
+                    permit=actions;
+                }
                 synchronized(session){
                     if(sessions.get(key)!=session || System.nanoTime()-session.lastUsed>idleNanos || !session.client.connected()){
                         String reason=session.client.connected()?"Session idle limit reached":transportReason(session.client.status());

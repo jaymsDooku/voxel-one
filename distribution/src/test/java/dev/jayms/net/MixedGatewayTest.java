@@ -5,6 +5,8 @@ import dev.jayms.net.mobile.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.*;
+import java.util.concurrent.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
@@ -31,6 +33,62 @@ class MixedGatewayTest {
         assertEquals(Protocol.CHUNK_CENTER,restore.readByte());
         assertEquals(0,restore.readInt());
         assertEquals(0,restore.readInt());
+    }
+
+    @Test void trialNeverForwardsUnknownErrorBodies(){
+        assertEquals("SNAPSHOT_BUSY",MixedPhone.reason503(Json.write(Map.of("error","Snapshot busy")).getBytes(UTF_8)));
+        assertEquals("SNAPSHOT_TOO_LARGE",MixedPhone.reason503(Json.write(Map.of("error","Snapshot too large")).getBytes(UTF_8)));
+        assertEquals("SERVICE_UNAVAILABLE",MixedPhone.reason503(Json.write(Map.of("error","Game service unavailable")).getBytes(UTF_8)));
+        assertEquals("UNKNOWN",MixedPhone.reason503(Json.write(Map.of("error","Snapshot busy extra")).getBytes(UTF_8)));
+        assertEquals("UNKNOWN",MixedPhone.reason503(Json.write(Map.of("error","Snapshot busy","detail","extra")).getBytes(UTF_8)));
+        assertEquals("UNKNOWN",MixedPhone.reason503("untrusted proxy text".getBytes(UTF_8)));
+    }
+
+    private static void saturatedReads(MobileGateway gateway,MultiplayerServer server,MixedPhone p)throws Exception{
+        var snapshots=(Semaphore)MixedHost.field(gateway,"snapshots");
+        var waiters=(Semaphore)MixedHost.field(gateway,"stateWaiters");
+        Object revision=p.previous.get("terrainRevision");
+        assertTrue(snapshots.tryAcquire(6,5,TimeUnit.SECONDS));
+        try{
+            assertEquals(0,snapshots.availablePermits());
+            assertEquals(Map.of("error","Snapshot busy"),p.post("state",Map.of(),503));
+            assertEquals(1,gateway.metrics().get("queueTimeout"));
+            assertTrue(waiters.tryAcquire(4));
+            try{
+                assertEquals(Map.of("error","Snapshot busy"),p.post("state",Map.of(),503));
+                assertEquals(1,gateway.metrics().get("queueFull"));
+            }finally{waiters.release(4);}
+            long moves=server.metricsSnapshot().received().get(ServerMetrics.Family.MOVE).messages();
+            p.move(MixedTrial.pose(0,0,2));
+            long end=System.nanoTime()+4_000_000_000L;
+            while(server.metricsSnapshot().received().get(ServerMetrics.Family.MOVE).messages()<=moves){
+                assertTrue(System.nanoTime()<end,"heartbeat stalled behind snapshot leases");
+                Thread.sleep(10);
+            }
+
+            var pending=new FutureTask<>(()->p.post("state",Map.of(),200));
+            new Thread(pending).start();
+            while(!snapshots.hasQueuedThreads()){
+                assertFalse(pending.isDone(),"state did not wait for a lease");
+                assertTrue(System.nanoTime()<end);
+                Thread.sleep(1);
+            }
+            snapshots.release();
+            try{
+                var response=pending.get(5,TimeUnit.SECONDS);
+                assertTrue(Boolean.TRUE.equals(response.get("terrainOmitted")));
+                assertEquals(revision,response.get("terrainRevision"));
+                p.accept(response);
+            }finally{snapshots.acquire();}
+            assertEquals(2,gateway.metrics().get("queuedReads"));
+            assertEquals(4,waiters.availablePermits());
+            // The action still has its own admission pool while all six leases are held.
+            p.edit(0);
+            assertNotEquals(revision,p.previous.get("terrainRevision"));
+        }finally{snapshots.release(6);}
+        p.state();
+        assertNotEquals(revision,p.previous.get("terrainRevision"));
+        assertEquals(Blocks.AIR,p.cell());
     }
 
     @Test void cachedStateAndLiveChangesOverPinnedTransport()throws Exception{
@@ -60,7 +118,7 @@ class MixedGatewayTest {
                     assertEquals(visits,gateway.metrics().get("visits"));
                     assertTrue(p.post("state",Map.of("terrainCache",false),200).containsKey("cells"));
                     assertEquals(Blocks.STONE,p.cell());
-                    p.edit(0);
+                    saturatedReads(gateway,server,p);
                     assertNotEquals(old,p.previous.get("terrainRevision"));
                     assertEquals(0,p.cell());
                     var stale=new HashMap<>(p.previous);

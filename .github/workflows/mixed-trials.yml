@@ -64,7 +64,15 @@ jobs:
               test -z "$(git status --porcelain)"
               trace="/evidence/$GAME$PLAYERS.jsonl"
               if ! python3 deploy/mixed/run.py full "$trace" "$GAME" "$PLAYERS" >/tmp/trial.log 2>&1; then
-                if grep -q "edit convergence timeout" /tmp/trial.log; then
+                if grep -q "state status 503 SNAPSHOT_BUSY" /tmp/trial.log; then
+                  echo "::error::State read refused after bounded snapshot admission."
+                elif grep -q "state status 503 SNAPSHOT_TOO_LARGE" /tmp/trial.log; then
+                  echo "::error::State response exceeded the UTF-8 byte budget."
+                elif grep -q "state status 503 SERVICE_UNAVAILABLE" /tmp/trial.log; then
+                  echo "::error::Gateway reported a game service failure during a state read."
+                elif grep -q "state status 503" /tmp/trial.log; then
+                  echo "::error::Unclassified state read failure (HTTP 503)."
+                elif grep -q "edit convergence timeout" /tmp/trial.log; then
                   echo "::error::Edit failed the three-second convergence bound."
                 elif grep -q "OutOfMemoryError" /tmp/trial.log; then
                   echo "::error::JVM allocation or thread creation failed."

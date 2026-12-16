@@ -45,6 +45,21 @@ final class MixedPhone implements AutoCloseable {
         throw new IOException("header limit");
     }
 
+    // Classify only the exact fixed gateway envelopes. Never forward a
+    // response body, proxy text or arbitrary error field to the trial log.
+    static String reason503(byte[] data){
+        return switch(new String(data,UTF_8)){
+            case "{\"error\":\"Snapshot busy\"}" -> "SNAPSHOT_BUSY";
+            case "{\"error\":\"Snapshot too large\"}" -> "SNAPSHOT_TOO_LARGE";
+            case "{\"error\":\"Game service unavailable\"}" -> "SERVICE_UNAVAILABLE";
+            case "{\"error\":\"Sign-in busy\"}" -> "SIGN_IN_BUSY";
+            case "{\"error\":\"Server full\"}" -> "SERVER_FULL";
+            case "{\"error\":\"Game server connection failed. Try again.\"}" -> "CONNECTION_FAILED";
+            case "{\"error\":\"Game profile mismatch\"}" -> "PROFILE_MISMATCH";
+            default -> "UNKNOWN";
+        };
+    }
+
     Map<String,Object> post(String path,Map<String,Object> body,int expected)throws IOException{
         var request=new LinkedHashMap<>(body);
         if(!path.equals("move")){
@@ -64,9 +79,9 @@ final class MixedPhone implements AutoCloseable {
         var data=input.readNBytes(size);
         lastBytes=data.length;bytes+=data.length;
         check(data.length==size,"truncated");
-        var result=Json.response(new String(data,UTF_8));
-        check(status==expected,"phone "+index+" "+path+" status "+status);
-        return result;
+        if(status!=expected)throw new AssertionError("phone "+index+" "+path+" status "+status
+                +(status==503?" "+reason503(data):""));
+        return Json.response(new String(data,UTF_8));
     }
 
     @SuppressWarnings("unchecked")
