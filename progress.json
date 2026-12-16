@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T03:28:57+00:00",
+  "updatedAt": "2026-12-16T03:37:09+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8559,11 +8559,16 @@
           "kind": "link",
           "label": "Mixed sessions on three runners",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49639623534"
+        },
+        {
+          "kind": "link",
+          "label": "Fresh trial jobs",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49711380049"
         }
       ],
       "status": "in_progress",
-      "note": "All three hosted scenarios passed. Local repeats passed Sandbox 256 and City 128. Two local City 256 attempts stopped on a scheduled state refresh with HTTP 503. Reproducing snapshot saturation and adding better error diagnostics before signoff.",
-      "updatedAt": "2026-12-16T03:28:57+00:00"
+      "note": "At 231445fe up to four pending state reads may wait for 200 ms outside the play session lock. All 32 focused checks passed. Short pilot recovered a waiting read with no HTTP failures but exceeded latency targets. Testing complete two-hour cases again.",
+      "updatedAt": "2026-12-16T03:37:09+00:00"
     },
     {
       "id": "perf-09",
