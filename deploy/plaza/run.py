@@ -17,6 +17,7 @@ def main():
     parser.add_argument("count", choices=["64","128","256"])
     parser.add_argument("--warm", type=int, default=10)
     parser.add_argument("--seconds", type=int, default=30)
+    parser.add_argument("--desktop-hz", type=int, choices=[10,20], default=20)
     args = parser.parse_args()
     report = ROOT / "target/surefire-reports/TEST-dev.jayms.net.DetailTrialTest.xml"
     properties = ET.parse(report).find("properties")
@@ -33,7 +34,7 @@ def main():
             subprocess.check_output(["stat", "-f", "-c", "%T", "/tmp"], text=True).strip(),
         "heapPerJvm": "3g"
     }
-    command = ["java", "-Xmx3g", f"-Dplaza.warm={args.warm}", f"-Dplaza.seconds={args.seconds}", "-cp", classpath, "dev.jayms.net.Plaza", args.count]
+    command = ["java", "-Xmx3g", f"-Dplaza.hz={args.desktop_hz}", f"-Dplaza.warm={args.warm}", f"-Dplaza.seconds={args.seconds}", "-cp", classpath, "dev.jayms.net.Plaza", args.count]
     with args.output.open("x") as output:
         print(json.dumps({"phase": "source", "data": {"revision": revision, "dirty": dirty, "hardware": hardware}}),
               file=output, flush=True)

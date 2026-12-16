@@ -48,7 +48,7 @@ final class PlazaSight {
         count(trial,view.full().size(),view.simple().size(),view.hiddenNear());
         for(int tier=0;tier<2;tier++)
             for(var p:tier==0?view.full():view.simple())
-                accept(trial,tier,trial.desktop[0].remotePlayers.get(p.id()).name,p.x(),end);
+                accept(trial,tier,trial.desktop[Plaza.OBSERVER].remotePlayers.get(p.id()).name,p.x(),end);
     }
     Map<String,Object> report(){
         var result=counts.end();

@@ -29,8 +29,8 @@ final class PlazaRender implements AutoCloseable {
         glClearColor(0,0,0,1);
         glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
         view.shader.bind();
-        var client=trial.desktop[0];
-        var eye=Plaza.pose(0,client.id,tick+1);
+        var client=trial.desktop[Plaza.OBSERVER];
+        var eye=Plaza.pose(Plaza.OBSERVER,client.id,tick+1);
         float angle=recorder==null?0:tick*.018f;
         view.shader.setMatrix4("uView",new Matrix4f().lookAt(
                 eye.x()+17*(float)Math.sin(angle),95,eye.z()+17*(float)Math.cos(angle),

@@ -24,12 +24,17 @@ public final class Plaza extends MixedTrial {
     final Histogram lag=new Histogram(),mobileLag=new Histogram(),http=new Histogram();
     final PlazaSight phoneView=new PlazaSight(),glView=new PlazaSight();
     final int[] builder=new int[64],pending=new int[256];
-    int edits,blocked,pickups;
+    static final int OBSERVER=2, DESKTOP_HZ=Integer.getInteger("plaza.hz",20);
+    final int[] nextAction=new int[256];
+    final Histogram observerLag=new Histogram();
+    int edits,blocked,pickups,late,lateBreak,lateCollision,latePlacement;
+    long desktopEnd;
     long start;
 
     Plaza(String count)throws IOException{
         super(new String[]{"plaza","sandbox",count});
         check(WARM>=4 && WARM<=600 && SECONDS>=8 && SECONDS<=300 && SECONDS%2==0,"timing");
+        check(DESKTOP_HZ==10 || DESKTOP_HZ==20,"frequency");
         desks.clear();mobiles.clear();
         for(int i=0;i<n;i++){
             (i%4==3 && i/4%5!=4?mobiles:desks).add(i);
@@ -140,6 +145,13 @@ public final class Plaza extends MixedTrial {
             receipt.add(nanoTime()-issued[i]);
             edits++;pickups+=count;
         }else blocked++;
+        int budget=switch(pending[i]){case 1->12;case 3->8;default->20;};
+        if(nanoTime()>issued[i]+budget*50_000_000L){
+            late++;
+            if(pending[i]==1)lateBreak++;
+            else if(collision)lateCollision++;
+            else latePlacement++;
+        }
         pending[i]=0;
     }
     void step(int i,int tick,long due){
@@ -147,15 +159,24 @@ public final class Plaza extends MixedTrial {
         var pose=pose(i,c.id,tick+1);
         long now=nanoTime();
         times[i].set(tick+1,now);
-        if(tick>=WARM*20)lag.add(now-due);
-        check(c.offerMove(pose),"send");
+        if(tick>=WARM*20)(i==OBSERVER?observerLag:lag).add(now-due);
+        if(DESKTOP_HZ==20 || tick%2==1)check(c.offerMove(pose),"send");
         if(i!=builder[i/4])return;
+        dispatch(i,tick,pose);
+    }
+
+    // Retain the original due time even when the preceding receipt is late.
+    // Never resubmit a pending action. Record every missed dependency deadline.
+    void dispatch(int i,int tick,Protocol.Pose pose){
+        var c=desktop[i];
         checkReceipt(i);
-        int elapsed=tick-WARM*20-(i/4)%8;
-        if(elapsed<0)return;
-        int phase=elapsed%40;
-        if(phase!=0 && phase!=12 && phase!=20)return;
-        check(pending[i]==0,"late receipt "+i+" "+pending[i]+" at "+elapsed);
+        int ordinal=nextAction[i];
+        if(ordinal>=SECONDS/2*3 || pending[i]!=0)return;
+        int phase=switch(ordinal%3){case 0->0;case 1->12;default->20;};
+        int target=WARM*20+(i/4)%8+ordinal/3*40+phase;
+        if(tick<target)return;
+        nextAction[i]++;
+        long due=start+target*50_000_000L;
         if(phase==12){
             check(desktop[i^1].inventory.countType(Blocks.STONE)==0,"double pickup");
         }
@@ -170,19 +191,48 @@ public final class Plaza extends MixedTrial {
         for(int i=0;i<n;i+=4)builder[i/4]=desktop[i].id<desktop[i+1].id?i:i+1;
         start=nanoTime()+200_000_000L;
         for(int i:mobiles)jobs.add(pool.submit(()->{phone(i);return null;}));
+        var drivers=pool.submit(()->{
+            for(int tick=0;tick<TOTAL;tick++){
+                long due=start+tick*50_000_000L;
+                until(due);
+                if(tick==WARM*20){server.command("begin");relay.delay=new Histogram();}
+                for(int i:desks)if(i!=OBSERVER)poll(i);
+                for(int i:desks)if(i!=OBSERVER)step(i,tick,due);
+            }
+            desktopEnd=nanoTime();
+            return null;
+        });
+        // Only this thread touches the GL observer. Never make the other
+        // generators wait for a buffer swap or for llvmpipe.
         for(int tick=0;tick<TOTAL;tick++){
             long due=start+tick*50_000_000L;
             until(due);
-            if(tick==WARM*20){server.command("begin");relay.delay=new Histogram();}
-            if(tick%20==0)for(var job:jobs)if(job.isDone())job.get();
-            for(int i:desks)poll(i);
-            for(int i:desks)step(i,tick,due);
+            if(tick%20==0){
+                if(drivers.isDone())drivers.get();
+                for(var job:jobs)if(job.isDone())job.get();
+            }
+            poll(OBSERVER);
+            step(OBSERVER,tick,due);
             render.frame(this,tick,tick>=WARM*20);
             check(relay.failure==null,"relay");
         }
+        drivers.get();
         until(start+TOTAL*50_000_000L);
         for(var job:jobs)job.get();
         var data=server.command("work");
+        data.put("desktopHz",DESKTOP_HZ);
+        data.put("driverMs",(desktopEnd-start-WARM*1_000_000_000L)/1e6);
+        data.put("outstanding",n/4*SECONDS*3/2-edits-blocked);
+        long deadline=nanoTime()+15_000_000_000L;
+        while(edits+blocked<n/4*SECONDS*3/2){
+            check(nanoTime()<deadline,"unresolved receipts");
+            drain(n);
+            for(int j=0;j<n/4;j++){
+                int i=builder[j];
+                dispatch(i,TOTAL,pose(i,desktop[i].id,TOTAL));
+            }
+            Thread.sleep(10);
+        }
         waitFor(n);
         drain(n);
         for(int i:desks){
@@ -192,6 +242,8 @@ public final class Plaza extends MixedTrial {
         check(edits==n/4*SECONDS && blocked==edits/2 && pickups==blocked,"accounting");
         data.put("final",server.command("final"));
         data.put("sessions",server.command("count"));
+        data.put("late",Map.of("total",late,"break",lateBreak,"placement",latePlacement,"collision",lateCollision));
+        data.put("observerLagMs",observerLag.report());
         data.put("receiptMs",receipt.report());
         data.put("edits",edits);data.put("blocked",blocked);data.put("pickupsWon",pickups);
         data.put("desktopLagMs",lag.report());data.put("phoneLagMs",mobileLag.report());
@@ -199,10 +251,11 @@ public final class Plaza extends MixedTrial {
         data.put("desktop",glView.report());data.put("phone",phoneView.report());
         data.put("graphics",render.report());
         data.put("elapsedMs",(nanoTime()-start-WARM*1_000_000_000L)/1e6);
+        log("measured",data);
         render.capture(this);
         data.put("hiddenBlock",n>64 && hiddenBlock());
         data.put("restored",server.command("final"));
-        log("plaza",data);
+        log("challenge",Map.of("hiddenBlock",data.get("hiddenBlock"),"restored",data.get("restored")));
     }
     void waitEdit(int i,boolean accepted,int stones)throws Exception{
         long deadline=nanoTime()+3_000_000_000L;
@@ -267,7 +320,7 @@ public final class Plaza extends MixedTrial {
                     port=Integer.parseInt(adapter.read());
                     waves();
                     log("admit",Map.of("desktopMs",loginD.report(),"mobileMs",loginM.report()));
-                    try(var render=new PlazaRender(desktop[0])){workload(render);}
+                    try(var render=new PlazaRender(desktop[OBSERVER])){workload(render);}
                     for(int i:mobiles)phones[i].logout(false);
                     for(int i:desks)desktop[i].close();
                     waitFor(0);
