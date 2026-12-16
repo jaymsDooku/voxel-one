@@ -1,6 +1,7 @@
 # NET-13 mixed clients
 
 This is an isolated, opt-in staging workload. Production defaults stay at 32. A pilot is a diagnostic run only.
+See the [full results, trace checksums and failed repeats](evidence/README.md) for the exact measured revision.
 
 ## Wire and phone contract
 
