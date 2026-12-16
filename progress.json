@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T04:00:41+00:00",
+  "updatedAt": "2026-12-16T05:51:45+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8569,11 +8569,16 @@
           "kind": "link",
           "label": "Mixed client trials",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49711380049"
+        },
+        {
+          "kind": "link",
+          "label": "Sandbox trial",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49711380049/job/153132475823"
         }
       ],
       "status": "in_progress",
-      "note": "Linux and Windows passed on both pull request and branch after one retry. Found a test that assumes simultaneous player visibility across separate delivery slots. Will fix after the full trials to keep the measured checkout unchanged.",
-      "updatedAt": "2026-12-16T04:00:41+00:00"
+      "note": "Two fresh Sandbox trials passed with 256 active sessions, including 52 mobile clients. Each completed 57,600 edits and 120 saves in two hours with no HTTP errors. Rejoin and restart agreed across all inventory slots. City 128 is running.",
+      "updatedAt": "2026-12-16T05:51:45+00:00"
     },
     {
       "id": "perf-09",
