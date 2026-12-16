@@ -1,0 +1,151 @@
+name: Sandbox fleet trials
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        required: true
+        default: smoke
+        options: [smoke, trial]
+  push:
+    branches: [net/18-fleet]
+    paths: [.github/workflows/fleet-trials.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fleet-trials
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: >-
+      github.event.repository.private == false &&
+      (github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[fleet-smoke]') ||
+      contains(github.event.head_commit.message, '[fleet-trial]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      roles: ${{ steps.plan.outputs.roles }}
+      mode: ${{ steps.plan.outputs.mode }}
+      epoch: ${{ steps.plan.outputs.epoch }}
+    steps:
+      - id: plan
+        env:
+          MODE: ${{ inputs.mode || (contains(github.event.head_commit.message, '[fleet-trial]') && 'trial' || 'smoke') }}
+        run: |
+          if [[ "$MODE" == trial ]]; then
+            lead=1200
+            echo 'roles=["standby","0","1","2","3","4","5","6","7"]' >> "$GITHUB_OUTPUT"
+          else
+            lead=300
+            echo 'roles=["standby","0"]' >> "$GITHUB_OUTPUT"
+          fi
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "epoch=$(( ($(date +%s) + lead) * 1000 ))" >> "$GITHUB_OUTPUT"
+
+  worker:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 190
+    strategy:
+      fail-fast: true
+      matrix:
+        role: ${{ fromJSON(needs.plan.outputs.roles) }}
+    env:
+      ROLE: ${{ matrix.role }}
+      MODE: ${{ needs.plan.outputs.mode }}
+      EPOCH_MS: ${{ needs.plan.outputs.epoch }}
+    steps:
+      - run: |
+          echo "RUNNER_START=$(date +%s%3N)" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/fleet"
+          test "$(nproc)" -ge 4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build and check
+        timeout-minutes: 8
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m unittest discover -s deploy/fleet
+          mvn -B -ntp -pl distribution -am -Dtest=WorldDirectoryTest,MixedReceiptTest,TrialRelayTest \
+            -Dsurefire.failIfNoSpecifiedTests=false test >"$RUNNER_TEMP/build.log" 2>&1
+          test -z "$(git status --porcelain)"
+      - name: Play, drain and restart or prepare standby
+        run: |
+          ulimit -n 16384
+          python3 deploy/fleet/run.py "$ROLE" start
+      - if: matrix.role == '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: handoff-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fleet/handoff.zip
+          if-no-files-found: error
+          retention-days: 1
+      - if: matrix.role == 'standby'
+        id: receive
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: &handoff
+          name: handoff-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/fleet
+      - if: steps.receive.outcome == 'failure'
+        run: sleep 15
+      - if: steps.receive.outcome == 'failure'
+        id: retry
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with: *handoff
+      - if: steps.retry.outcome == 'failure'
+        run: sleep 30
+      - if: steps.retry.outcome == 'failure'
+        uses: actions/download-artifact@v4
+        with: *handoff
+      - if: matrix.role == 'standby'
+        run: |
+          ulimit -n 16384
+          python3 deploy/fleet/run.py "$ROLE" restore
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fleet-${{ github.run_attempt }}-${{ matrix.role }}
+          path: ${{ runner.temp }}/fleet/${{ matrix.role }}.jsonl
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    needs: [plan, worker]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODE: ${{ needs.plan.outputs.mode }}
+      EPOCH_MS: ${{ needs.plan.outputs.epoch }}
+      RESULT: ${{ needs.worker.result }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fleet-${{ github.run_attempt }}-*
+          path: ${{ runner.temp }}/traces
+      - run: |
+          python3 deploy/fleet/verify.py "$RUNNER_TEMP/traces" "$MODE" "$EPOCH_MS" \
+            "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > "$RUNNER_TEMP/result.json"
+          test "$RESULT" = success
+          cat "$RUNNER_TEMP/result.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: result-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/result.json
+          retention-days: 14
