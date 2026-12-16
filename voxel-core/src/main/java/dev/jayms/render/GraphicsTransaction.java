@@ -6,7 +6,12 @@ import java.util.function.Consumer;
 public final class GraphicsTransaction<R extends AutoCloseable> implements AutoCloseable {
     public interface Display {Object capture();void apply(GraphicsProfile profile)throws Exception;void restore(Object state,GraphicsProfile profile)throws Exception;}
     public interface Factory<R>{R prepare(GraphicsProfile effective)throws Exception;}
-    public interface Store {void save(GraphicsProfile profile)throws Exception;void beginRisk(GraphicsProfile previous)throws Exception;void endRisk()throws Exception;}
+    public interface Store {
+        void save(GraphicsProfile profile) throws Exception;
+        default void saveTerrain(GraphicsProfile profile) throws Exception { save(profile); }
+        void beginRisk(GraphicsProfile previous) throws Exception;
+        void endRisk() throws Exception;
+    }
     private final Display display;private final Factory<R> factory;private final Store store;private final Consumer<R> publish;
     private final GraphicsProfile.Capabilities capabilities;
     private R active,previous;
@@ -18,6 +23,26 @@ public final class GraphicsTransaction<R extends AutoCloseable> implements AutoC
     public GraphicsProfile requested(){return requested;}public GraphicsProfile effective(){return effective;}
     public boolean pending(){return previous!=null;}public String message(){return message;}
     public int remaining(long now){return pending()?(int)Math.max(0,(deadline-now+999_999_999L)/1_000_000_000L):0;}
+    /** Only world options are read directly by the live renderer. No display or target changes. */
+    public boolean saveTerrain(GraphicsProfile draft) {
+        if (pending()) {
+            message = "Confirm or revert the display test first.";
+            return false;
+        }
+        var next = requested.withTerrainFrom(draft);
+        var resolved = next.effective(capabilities).profile();
+        try {
+            store.saveTerrain(next);
+        } catch (Exception failure) {
+            message = "Save failed. Retry or cancel to restore.";
+            return false;
+        }
+        requested = next;
+        effective = resolved;
+        message = "Terrain settings saved.";
+        return true;
+    }
+
     public boolean apply(GraphicsProfile draft,long now){
         if(pending()){message="Confirm or revert the display test first.";return false;}
         Object state=display.capture();R replacement=null;boolean risk=draft.riskyComparedTo(requested),riskStarted=false;

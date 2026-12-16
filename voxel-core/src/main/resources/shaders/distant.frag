@@ -3,6 +3,7 @@
 in vec3 vColor,vNormal,vWorldPosition;
 flat in vec3 vSurface;
 uniform sampler2DArray uMaterials;
+uniform float uSlopeReduction,uTextureReduction;
 uniform float uMaterialMean[12];
 out vec4 fragColor;
 uniform float uDaylight,uAmbient,uLodFade;
@@ -64,7 +65,7 @@ vec3 terrainLighting(vec3 normal,int hint){
                                      vec2(-1,0),vec2(-.707,-.707),vec2(0,-1),vec2(.707,-.707));
     vec2 d=directions[(hint-1)&7]*(hint<=8?.35:hint<=16?.85:1.7);
     vec3 slope=normalize(vec3(d.x,1.,d.y));
-    return normalize(mix(normal,slope,.8));
+    return normalize(mix(normal,slope,.8*(1.-uSlopeReduction)));
 }
 
 void main(){
@@ -95,7 +96,7 @@ void main(){
         float mean=uMaterialMean[int(layer)];
         float shade;
         if(layer<=4.){
-            shade=groundShade(uv,dx,dy,layer,mean,footprint);
+            shade=mix(groundShade(uv,dx,dy,layer,mean,footprint),mean,uTextureReduction);
         }else{
             float detail=textureGrad(uMaterials,vec3(uv,layer),dx,dy).r;
             float broad=textureGrad(uMaterials,vec3(uv/8.,layer),dx/8.,dy/8.).r;

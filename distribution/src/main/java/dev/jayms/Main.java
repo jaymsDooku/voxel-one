@@ -34,6 +34,8 @@ public class Main {
     private FrameObserver frameObserver;
     private Window window;
     private GraphicsController graphics;
+    private final LodHud lodHud = new LodHud();
+    private boolean capturedBeforeLod;
     private final PerformanceRecorder performance=new PerformanceRecorder();
     private final double[] performanceSample=new double[PerformanceRecorder.Metric.values().length];
     private long updateNanos,streamNanos,renderNanos,overlayNanos,videoNanos;
@@ -392,7 +394,8 @@ public class Main {
         menu.rendering.sharedApply(graphics::applyLegacy);
         menu.graphics=new GraphicsMenu(graphics,performance,this::togglePerformance,this::graphicsDiagnostics);
         float[] scaleX={1},scaleY={1};glfwGetWindowContentScale(window.getHandle(),scaleX,scaleY);menu.graphics.density(Math.max(scaleX[0],scaleY[0]));inventoryHud.density(Math.max(scaleX[0],scaleY[0]));
-        glfwSetWindowContentScaleCallback(window.getHandle(),(handle,x,y)->{menu.graphics.density(Math.max(x,y));inventoryHud.density(Math.max(x,y));});
+        lodHud.density(Math.max(scaleX[0],scaleY[0]));
+        glfwSetWindowContentScaleCallback(window.getHandle(),(handle,x,y)->{menu.graphics.density(Math.max(x,y));inventoryHud.density(Math.max(x,y));lodHud.density(Math.max(x,y));});
         overlay = new Overlay();
         camera = new Camera();
         playerModel = new PlayerModel();
@@ -540,6 +543,7 @@ public class Main {
         glfwSetKeyCallback(
                 window.getHandle(),
                 (handle, key, scancode, action, mods) -> {
+                    if (lodInput(key, action)) return;
                     if(action==GLFW_PRESS&&key==GLFW_KEY_F9&&(!city().config().city()||!controls.matches(MAYOR_DASHBOARD,key))&&!menu.editing()&&!editor.open&&!lightColors.open&&!mayorDashboard.open){togglePerformance();return;}
                     if (action == GLFW_PRESS && recordInput(key)) return;
                     if (engineEditor.open) {
@@ -643,6 +647,7 @@ public class Main {
                         double[] cx={0},cy={0}; glfwGetCursorPos(handle,cx,cy);
                         mouseX=cx[0]; mouseY=cy[0];
                     }
+                    if (lodInput(-button-1, action)) return;
                     if (button == GLFW_MOUSE_BUTTON_RIGHT
                             && action == GLFW_RELEASE
                             && orbitDrag.active()) {
@@ -805,6 +810,7 @@ public class Main {
         glfwSetCharCallback(
                 window.getHandle(),
                 (handle, character) -> {
+                    if (lodHud.open()) return;
                     if (menu.open && menu.saves != null && menu.saves.open) menu.saves.character(character);
                     else if (mayorDashboard.open) mayorDashboard.character(character);
                     else if (editor.open) editor.character(character);
@@ -814,6 +820,10 @@ public class Main {
         glfwSetScrollCallback(
                 window.getHandle(),
                 (handle, x, y) -> {
+                    if (lodHud.open()) {
+                        lodHud.scroll(y);
+                        return;
+                    }
                     if (engineEditor.open) return;
                     if (buildingInfo.open) {
                         buildingInfo.scroll(y);
@@ -840,6 +850,7 @@ public class Main {
                 window.getHandle(),
                 (handle, focused) -> {
                     if (!focused) {
+                        lodHud.close();
                         setCaptured(false);
                         inventoryHud.close();
                         if (engineEditor.open || editor.open
@@ -1130,8 +1141,38 @@ public class Main {
         setCaptured(command == EngineEditor.Command.PLAY);
     }
 
+    private boolean lodInput(int code, int action) {
+        if (!lodHud.open()) {
+            if (action != GLFW_PRESS || !controls.matches(LOD_HUD, code)
+                    || !freeView() || graphics.transaction.pending()) return false;
+            capturedBeforeLod = captured;
+            lodHud.open(graphics.transaction.requested());
+            setCaptured(false);
+            return true;
+        }
+        if (action == GLFW_RELEASE) return true;
+        LodHud.Command command;
+        if (code == -GLFW_MOUSE_BUTTON_LEFT-1) {
+            int[] size = window.getSize();
+            if (size[0] <= 0 || size[1] <= 0) return true;
+            command = lodHud.click((float)mouseX*framebufferWidth/size[0],
+                    (float)mouseY*framebufferHeight/size[1],framebufferWidth,framebufferHeight);
+        } else if (action == GLFW_PRESS && controls.matches(LOD_HUD,code)) {
+            command = LodHud.Command.CANCEL;
+        } else command = lodHud.key(code,action);
+        if (command == LodHud.Command.UNHANDLED) recordInput(code);
+        if (command == LodHud.Command.CANCEL) lodHud.close();
+        if (command == LodHud.Command.SAVE) lodHud.save(graphics.transaction);
+        if (!lodHud.open()) setCaptured(capturedBeforeLod);
+        return true;
+    }
+
     private boolean canOrbit() {
-        return isometric
+        return isometric && freeView();
+    }
+
+    private boolean freeView() {
+        return !lodHud.open()
                 && !engineEditor.open
                 && !menu.open
                 && !inventoryHud.open
@@ -1146,6 +1187,7 @@ public class Main {
         value =
                 value
                         && !isometric
+                        && !lodHud.open()
                         && !engineEditor.open
                         && (editor == null || !editor.open)
                         && (lightColors == null || !lightColors.open)
@@ -1212,15 +1254,7 @@ public class Main {
             } else player.mount(
                     horse != null,
                     horse == null ? null : new Vector3f(horse.x(), horse.y(), horse.z()));
-            if (isometric
-                    && city().config().city()
-                    && !engineEditor.open
-                    && !menu.open
-                    && !inventoryHud.open
-                    && !editor.open
-                    && !lightColors.open
-                    && !mayorDashboard.open
-                    && !buildingInfo.open) {
+            if (canOrbit() && city().config().city()) {
                 float speed = Math.min(dt, .1f) * 50 / Math.max(.25f, overview.zoom() / 64);
                 float
                         f =
@@ -1361,8 +1395,9 @@ public class Main {
         if (isometric && city().config().city() && overview.focused())
             location.set(overview.focusX(), location.y, overview.focusZ());
         rendering.startFrame();
-        distant.settings(graphics.transaction.effective().integer(GraphicsProfile.Key.HORIZON),graphics.transaction.effective().number(GraphicsProfile.Key.LOD),
-                graphics.transaction.effective().integer(GraphicsProfile.Key.TERRAIN_CACHE));
+        var lod = lodHud.open() ? lodHud.profile() : graphics.transaction.effective();
+        distant.settings(lod);
+        rendering.settings.terrain(lod);
         distant.update(world, location.x, location.z);
         if (isometric)
             projection.set(
@@ -1390,7 +1425,7 @@ public class Main {
                 "uCameraPosition", camera.position().x, camera.position().y, camera.position().z);
         // Build complete nearby columns first, including their offscreen chunks, before replacing
         // the background approximation. Air chunks consume neither GPU buffers nor mesh budget.
-        int detailBlocks=graphics.transaction.effective().integer(GraphicsProfile.Key.DETAIL);
+        int detailBlocks=lod.integer(GraphicsProfile.Key.DETAIL);
         int passBlocks=Math.max(detailBlocks,Math.max(rendering.settings.shadows?rendering.settings.shadowDistance:0,rendering.settings.reflections?112:0));
         rendering.prepareFocus(world,location.x,location.z);
         detailedMeshes.update(world,location.x,location.z,frustum,detailBlocks,passBlocks,Math.max(0,1_000_000L-streamNanos),2*1024*1024);
@@ -1412,8 +1447,9 @@ public class Main {
                 isometric,
                 shader);
         var detailed=distant.detailMask(world,location.x,location.z,detailBlocks);
-        distant.debug(debugVisible() ? renderDebug : RenderDebug.OFF);
-        var density = AlpineScenery.Density.valueOf(graphics.transaction.effective().get(GraphicsProfile.Key.SCENERY));
+        distant.debug(lodHud.open() ? (lodHud.colours() ? RenderDebug.LOD : RenderDebug.OFF)
+                : debugVisible() ? renderDebug : RenderDebug.OFF);
+        var density = AlpineScenery.Density.valueOf(lod.get(GraphicsProfile.Key.SCENERY));
         rendering.stableWorldTerrain(distant, world, detailed, frustum, shader,
                 c -> scenery.submit(c,location.x,location.z,density));
         rendering.completeSky(shader);
@@ -1526,7 +1562,7 @@ public class Main {
         rendering.endModels();
         rendering.water(world,modelRenderer,projection,view,(isometric ? overview.camera() : camera).position());
         rendering.finish();
-        if (!isometric && !player.thirdPerson() && !(jeep != null && jeep.driving())) {
+        if (!lodHud.open() && !isometric && !player.thirdPerson() && !(jeep != null && jeep.driving())) {
             glClear(GL_DEPTH_BUFFER_BIT);
             rendering.prepareHeld(shader);
             shader.setInt("uFog", 0);
@@ -1548,6 +1584,12 @@ public class Main {
     private CrowdView crowd = CrowdView.EMPTY;
 
     private void renderOverlay() {
+        if (lodHud.open()) {
+            overlay.begin(framebufferWidth, framebufferHeight);
+            lodHud.draw(overlay, framebufferWidth, framebufferHeight, distant.stats(), fps);
+            overlay.end();
+            return;
+        }
         if (engineEditor.open) {
             overlay.begin(framebufferWidth, framebufferHeight);
             engineEditor.render(overlay, framebufferWidth, framebufferHeight, city(),
@@ -1741,7 +1783,8 @@ public class Main {
             var window = densityStats.window();
             debugLines = new String[] {
                 Controls.keyName(controls.code(RENDER_DEBUG)) + "   RENDER  /  "
-                        + (renderDebug == RenderDebug.LOD ? "LOD COLOURS" : "STATISTICS"),
+                        + (renderDebug == RenderDebug.LOD ? "LOD COLOURS" : "STATISTICS")
+                        + "   |   " + Controls.keyName(controls.code(LOD_HUD)) + "   Tune terrain",
                 String.format(Locale.ROOT, "Frame %.2f ms  |  CPU render %.2f ms  |  GPU %s",
                         frameMillis, renderNanos / 1e6, duration(rendering.gpuMillis())),
                 window.samples() == 0 ? "Frame percentiles unavailable" : String.format(Locale.ROOT,

@@ -14,6 +14,14 @@ public final class RenderSettings {
     public float minRenderScale=.5f,maxRenderScale=1;
     public boolean water=true;
     public int shadowDistance=256,shadowCascades=3;
+    public float slopeReduction, textureReduction;
+
+    public void terrain(GraphicsProfile p) {
+        shadowDistance = p.integer(GraphicsProfile.Key.SHADOW_DISTANCE);
+        slopeReduction = 1 - p.number(GraphicsProfile.Key.SLOPE_LIGHT) / 100;
+        textureReduction = 1 - p.number(GraphicsProfile.Key.GROUND_TEXTURE) / 100;
+    }
+
     public void apply(GraphicsProfile p) {
         taa=p.get(GraphicsProfile.Key.AA).equals("TAA");
         ao=p.on(GraphicsProfile.Key.AO);contactShadows=p.on(GraphicsProfile.Key.CONTACT);screenGi=p.on(GraphicsProfile.Key.GI);
@@ -23,7 +31,8 @@ public final class RenderSettings {
         minRenderScale=p.number(GraphicsProfile.Key.MIN_SCALE);maxRenderScale=p.number(GraphicsProfile.Key.MAX_SCALE);targetFrameMillis=p.number(GraphicsProfile.Key.TARGET);
         if(dynamicResolution)renderScale=Math.max(minRenderScale,Math.min(maxRenderScale,renderScale));
         atmosphereQuality=PlanetAtmosphere.Quality.valueOf(p.get(GraphicsProfile.Key.ATMOSPHERE));overviewHaze=p.number(GraphicsProfile.Key.HAZE);
-        shadows=!p.get(GraphicsProfile.Key.SHADOWS).equals("OFF");shadowDistance=p.integer(GraphicsProfile.Key.SHADOW_DISTANCE);
+        shadows=!p.get(GraphicsProfile.Key.SHADOWS).equals("OFF");
+        terrain(p);
         shadowCascades=p.get(GraphicsProfile.Key.SHADOWS).equals("LOW")?1:p.get(GraphicsProfile.Key.SHADOWS).equals("MEDIUM")?2:3;
     }
     public static RenderSettings defaults() {

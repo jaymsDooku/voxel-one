@@ -23,9 +23,18 @@ public final class GraphicsProfile {
         DETAIL(Tab.WORLD,"Detailed distance (blocks)","112","16","32","64","80","112"),
         SCENERY(Tab.WORLD,"Scenery density (V6)","NORMAL","SPARSE","NORMAL","DENSE"),
         HORIZON(Tab.WORLD,"Distant horizon (blocks)","2048","512","1024","1536","2048"),
-        LOD(Tab.WORLD,"LOD screen error (pixels)","12","6","8","12","18","24"),
+        LOD(Tab.WORLD,"LOD screen error (pixels)","12","2","3","4","6","8","12","18","24"),
         TERRAIN_CACHE(Tab.WORLD,"Distant terrain cache (MiB)","128","64","128","256","384","512"),
         SHADOW_DISTANCE(Tab.WORLD,"Shadow distance (blocks)","256","32","64","128","256"),
+        RELIEF(Tab.WORLD,"Adaptive relief","BALANCED","OFF","REFINE","BALANCED"),
+        SPLIT_MARGIN(Tab.WORLD,"Split margin (%)","20","0","5","10","15","20","25","30","35","40"),
+        MAX_STEP(Tab.WORLD,"Largest desired step (blocks)","64","4","8","16","32","64"),
+        EXACT_RADIUS(Tab.WORLD,"Exact surface (blocks)","96","96","128","160","192","224","256"),
+        FULL_RADIUS(Tab.WORLD,"Full geometry (blocks)","32","16","32","48","64","80","96","112"),
+        TRANSITION(Tab.WORLD,"Tile fade (ms)","400","0","100","200","300","400","500","600","700","800","900","1000"),
+        LOOKAHEAD(Tab.WORLD,"Look ahead (blocks)","96","0","16","32","48","64","80","96"),
+        SLOPE_LIGHT(Tab.WORLD,"Slope lighting (%)","100","0","25","50","75","100"),
+        GROUND_TEXTURE(Tab.WORLD,"Ground texture (%)","100","0","25","50","75","100"),
         SHADOWS(Tab.LIGHTING,"Shadow quality","HIGH","OFF","LOW","MEDIUM","HIGH","ULTRA"),
         AO(Tab.LIGHTING,"Ambient occlusion","ON","OFF","ON"),
         CONTACT(Tab.LIGHTING,"Contact shadows","ON","OFF","ON"),
@@ -46,6 +55,15 @@ public final class GraphicsProfile {
         public final Tab tab;public final String label,initial;public final List<String> values;
         Key(Tab tab,String label,String initial,String...values){this.tab=tab;this.label=label;this.initial=initial;this.values=List.of(values);}
         public String help(){return switch(this){
+            case RELIEF->"Refine steep terrain only, or balance by simplifying flatter terrain too.";
+            case SPLIT_MARGIN->"A higher margin requires stronger evidence to change detail.";
+            case MAX_STEP->"Smaller requests finer tiles. Coarser parents remain while loading or under pressure.";
+            case EXACT_RADIUS->"Request a surface sample every block inside this radius.";
+            case FULL_RADIUS->"Keep full geometry on detailed terrain, limited by detailed distance.";
+            case TRANSITION->"Fade between ready sibling tiles and their parent. Zero disables fades.";
+            case LOOKAHEAD->"Prioritize tiles ahead of camera movement. Zero disables prediction.";
+            case SLOPE_LIGHT->"Soften lighting across distant Alpine terraces.";
+            case GROUND_TEXTURE->"Adjust distant natural ground contrast without changing its average colour.";
             case SCENERY->"Adjust grass, twigs, shrubs and loose stones without changing collisions.";
             case TERRAIN_CACHE->"More GPU memory keeps finer distant terrain visible. The horizon stays unchanged.";
             case DETAIL,HORIZON,LOD->"Visual terrain only. Loading, simulation, collisions and multiplayer do not change.";
@@ -79,6 +97,13 @@ public final class GraphicsProfile {
     public int refresh(){return Integer.parseInt(get(Key.RESOLUTION).split("[x@]")[2]);}
     public boolean riskyComparedTo(GraphicsProfile old){return !get(Key.DISPLAY_MODE).equals(old.get(Key.DISPLAY_MODE))||!get(Key.RESOLUTION).equals(old.get(Key.RESOLUTION));}
     public GraphicsProfile with(Key key,String value){var copy=new EnumMap<>(values);copy.put(key,value);return new GraphicsProfile(Preset.CUSTOM,copy);}
+    GraphicsProfile withTerrainFrom(GraphicsProfile draft) {
+        var copy = new EnumMap<>(values);
+        for (Key key : Key.values())
+            if (key.tab == Tab.WORLD) copy.put(key, draft.get(key));
+        return copy.equals(values) ? this : new GraphicsProfile(Preset.CUSTOM,copy);
+    }
+
     private GraphicsProfile effectiveWith(Key key,String value){var copy=new EnumMap<>(values);copy.put(key,value);return new GraphicsProfile(preset,copy);}
     public static GraphicsProfile preset(Preset preset){
         var v=new EnumMap<Key,String>(Key.class);for(Key k:Key.values())v.put(k,k.initial);
@@ -249,10 +274,15 @@ public final class GraphicsProfile {
         };
     }
 
-    public static Loaded load(Path file){GraphicsProfile p=preset(Preset.BALANCED);String warning="";if(!Files.exists(file)){Path legacy=file.resolveSibling("rendering.properties");try{if(Files.isRegularFile(legacy)&&Files.size(legacy)<=65536){var props=new Properties();try(var reader=Files.newBufferedReader(legacy)){props.load(reader);}p=fromLegacy(p,props);warning="Imported saved Rendering preferences.";}}catch(IOException|IllegalArgumentException e){warning="Invalid legacy rendering preferences ignored.";}}
+    public static Loaded load(Path file) {
+        var saved = localPreferences(file);
+        return applyOverrides(saved.profile(),saved.warning());
+    }
+
+    static Loaded localPreferences(Path file){GraphicsProfile p=preset(Preset.BALANCED);String warning="";if(!Files.exists(file)){Path legacy=file.resolveSibling("rendering.properties");try{if(Files.isRegularFile(legacy)&&Files.size(legacy)<=65536){var props=new Properties();try(var reader=Files.newBufferedReader(legacy)){props.load(reader);}p=fromLegacy(p,props);warning="Imported saved Rendering preferences.";}}catch(IOException|IllegalArgumentException e){warning="Invalid legacy rendering preferences ignored.";}}
         try {if(Files.exists(file)){if(Files.size(file)>65536)throw new IOException("Profile too large");var props=new Properties();try(var reader=Files.newBufferedReader(file)){props.load(reader);}p=parse(props);}}
         catch(IOException|IllegalArgumentException e){warning="Invalid graphics profile; defaults restored.";}
-        return applyOverrides(p,warning);
+        return new Loaded(p,warning,List.of());
     }
     public static Loaded launchDefaults(){return applyOverrides(preset(Preset.BALANCED),"");}
     private static Loaded applyOverrides(GraphicsProfile p,String warning){

@@ -30,6 +30,10 @@ public final class GraphicsController implements AutoCloseable {
             catch(Exception e){if(next!=null)next.close();glBindFramebuffer(GL_FRAMEBUFFER,0);throw e;}
         },new GraphicsTransaction.Store(){
             public void save(GraphicsProfile p)throws Exception{p.save(file);}
+            public void saveTerrain(GraphicsProfile p) throws Exception {
+                // Launch overrides and capability fallbacks are session-only.
+                GraphicsProfile.localPreferences(file).profile().withTerrainFrom(p).save(file);
+            }
             public void beginRisk(GraphicsProfile previous)throws Exception{previous.save(file);Files.writeString(marker,"graphics-display-pending-v2\n",StandardOpenOption.CREATE,StandardOpenOption.TRUNCATE_EXISTING);}
             public void endRisk()throws Exception{Files.deleteIfExists(marker);}
         },next->{activeRenderer=next;publish.accept(next);});

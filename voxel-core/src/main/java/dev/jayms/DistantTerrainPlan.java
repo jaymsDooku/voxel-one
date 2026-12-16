@@ -1,6 +1,8 @@
 package dev.jayms;
 
 import dev.jayms.render.ScreenError;
+import dev.jayms.render.GraphicsProfile;
+import static dev.jayms.render.GraphicsProfile.Key.*;
 import java.util.*;
 import java.util.function.ToDoubleFunction;
 
@@ -31,6 +33,22 @@ public final class DistantTerrainPlan {
         }
     }
 
+    enum Relief { OFF, REFINE, BALANCED }
+
+    record Tuning(Relief relief, float margin, int maxStep, int exactRadius, int lookahead) {
+        static final Tuning DEFAULT = new Tuning(Relief.BALANCED, .2f, 64, 96, 96);
+
+        static Tuning from(GraphicsProfile p) {
+            return new Tuning(Relief.valueOf(p.get(RELIEF)), p.number(SPLIT_MARGIN) / 100,
+                    p.integer(MAX_STEP), p.integer(EXACT_RADIUS), p.integer(LOOKAHEAD));
+        }
+
+        int lead(int delta) {
+            return Math.max(-lookahead, Math.min(lookahead, delta * 4));
+        }
+    }
+
+    private final Tuning tuning;
     private final List<Node> roots = new ArrayList<>();
     private final List<Tile> tiles = new ArrayList<>();
     private final WorldBounds bounds, coverageBounds;
@@ -47,9 +65,15 @@ public final class DistantTerrainPlan {
 
     DistantTerrainPlan(int px, int pz, float projectionY, int viewportHeight, boolean orthographic,
                        float elevation, int radius, float errorPixels, ToDoubleFunction<Tile> errors) {
+        this(px,pz,projectionY,viewportHeight,orthographic,elevation,radius,errorPixels,errors,Tuning.DEFAULT);
+    }
+
+    DistantTerrainPlan(int px, int pz, float projectionY, int viewportHeight, boolean orthographic,
+                       float elevation, int radius, float errorPixels, ToDoubleFunction<Tile> errors, Tuning tuning) {
+        this.tuning = tuning;
         this.px = px;
         this.pz = pz;
-        if(radius<512||radius>RADIUS||!Float.isFinite(errorPixels)||errorPixels<6||errorPixels>24)throw new IllegalArgumentException("Invalid visual LOD settings");
+        if(radius<512||radius>RADIUS||!Float.isFinite(errorPixels)||errorPixels<2||errorPixels>24)throw new IllegalArgumentException("Invalid visual LOD settings");
         this.errorPixels=errorPixels;
         this.projectionY=projectionY;this.viewportHeight=viewportHeight;this.orthographic=orthographic;this.elevation=elevation;
         int minX = Math.floorDiv(px - radius, ROOT_SIZE) * ROOT_SIZE;
@@ -79,9 +103,13 @@ public final class DistantTerrainPlan {
     }
 
     private int baseline(int distance) {
-        if (distance < 96) return 16; // Exact detailed-chunk replacement mask.
+        if (distance < tuning.exactRadius) return 16; // Exact detailed-chunk replacement mask.
         if (viewportHeight == 0) return distance < 128 ? 16 : distance < 512 ? 64 : distance < 1536 ? 256 : 1024;
         int size = ScreenError.tileSize(range(distance), projectionY, viewportHeight, orthographic, errorPixels);
+        // Sub-six-pixel requests add the densest leaves only near the camera.
+        // Keep at least the old six-pixel quality on very large viewports.
+        if (errorPixels < 6 && distance >= 256 && size < 64)
+            size = Math.min(64, ScreenError.tileSize(range(distance), projectionY, viewportHeight, orthographic, 6));
         if (offscreen(distance)) return Math.max(size, distance < 512 ? 64 : distance < 1536 ? 256 : 1024);
         return size;
     }
@@ -89,17 +117,19 @@ public final class DistantTerrainPlan {
     // Only reconsider the last split or the first leaf. A margin around the
     // pixel target prevents marginal estimates from changing the baseline.
     private int adjustment(Tile tile, int distance, int desired, float error) {
-        if (viewportHeight == 0 || distance < 96 || offscreen(distance) || tile.step() == 1
+        if (tuning.relief == Relief.OFF || tile.step() > tuning.maxStep
+                || viewportHeight == 0 || distance < tuning.exactRadius || offscreen(distance) || tile.step() == 1
                 || !Float.isFinite(error) || error < 0) return 0;
         float pixels = ScreenError.pixels(error, range(distance), projectionY, viewportHeight, orthographic);
-        if (tile.size() == desired * 2 && pixels < .8f * errorPixels) return 1;
-        if (tile.size() == desired && pixels > 1.2f * errorPixels) return -1;
+        if (tuning.relief == Relief.BALANCED && tile.size() == desired * 2
+                && pixels < (1 - tuning.margin) * errorPixels) return 1;
+        if (tile.size() == desired && pixels > (1 + tuning.margin) * errorPixels) return -1;
         return 0;
     }
 
     // Compare a family's visible error now and one short look-ahead away.
     double priority(Tile tile,double measured,int dx,int dz,long age) {
-        float error=Double.isFinite(measured) ? (float)measured : tile.step();
+        float error=tuning.relief != Relief.OFF && Double.isFinite(measured) ? (float)measured : tile.step();
         double current=urgency(error,distance(tile,px,pz));
         double ahead=urgency(error,distance(tile,px+dx,pz+dz));
         // Let older families win among comparable errors, without evicting
@@ -110,7 +140,7 @@ public final class DistantTerrainPlan {
     private double urgency(float error,int distance) {
         float pixels=viewportHeight==0 ? 512*error/Math.max(1,range(distance))
                 : ScreenError.pixels(error,range(distance),projectionY,viewportHeight,orthographic);
-        return Math.min(16,pixels/errorPixels)+(distance<16 ? 32 : distance<96 ? 16 : 0);
+        return Math.min(16,pixels/errorPixels)+(distance<16 ? 32 : distance<tuning.exactRadius ? 16 : 0);
     }
 
     boolean changesSplit(Tile tile, float error) {
@@ -131,6 +161,7 @@ public final class DistantTerrainPlan {
             refined++;
             desired /= 2;
         }
+        desired = Math.min(desired, tuning.maxStep * 16);
         List<Node> children = new ArrayList<>();
         if (size > desired) {
             int half = size / 2;
