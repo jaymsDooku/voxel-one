@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T12:59:46+00:00",
+  "updatedAt": "2026-12-16T13:21:33+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9124,11 +9124,16 @@
           "kind": "link",
           "label": "Measured baseline",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49799003099"
+        },
+        {
+          "kind": "link",
+          "label": "Revised trial",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49803168132"
         }
       ],
       "status": "in_progress",
-      "note": "Hosted 60-second paced runs completed with no missed interaction deadlines at 64 or 128. At 256, 5,755 of 5,760 decisions were late and 799 HTTP reads failed. Testing a faster visibility calculation against the same workload. No capacity promotion.",
-      "updatedAt": "2026-12-16T12:59:46+00:00"
+      "note": "All paced trials finished, with 5,759 of 5,760 decisions late at 256. Concentrated edits caused desktop disconnects at 128 and 256. Investigating before merge. No capacity increase.",
+      "updatedAt": "2026-12-16T13:21:33+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
