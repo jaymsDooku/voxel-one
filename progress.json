@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T22:53:32+00:00",
+  "updatedAt": "2026-12-16T22:53:57+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9729,6 +9729,26 @@
       "status": "in_progress",
       "note": "Measuring winter surface geometry and streaming coverage at fixed settings. Reusing quadrant samples to retain visible slopes, ridge shoulders and saddles where a single column loses shape.",
       "updatedAt": "2026-12-16T22:49:14+00:00"
+    },
+    {
+      "id": "net-21",
+      "title": "NET-21 \u00b7 Transfer region ownership safely if needed",
+      "description": "Planning a single-process region handoff trial with interrupted transfers, 1,000 crossings and a reconnecting bridge observer. The measured CPU profile supports keeping one writer.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/241"
+        },
+        {
+          "kind": "link",
+          "label": "Ownership decision",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/3f684ec594d9f6714fecc7e6f8c8b1f1b19b73aa/deploy/ceiling/NET-20.md"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning a single-process region handoff trial with interrupted transfers, 1,000 crossings and a reconnecting bridge observer. The measured CPU profile supports keeping one writer.",
+      "updatedAt": "2026-12-16T22:53:57+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
