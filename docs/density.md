@@ -552,3 +552,59 @@ float lift = Math.max(0f, Math.min(1f, Math.min((time-.62f)/.13f, (1f-time)/.03f
 if (lift > 0) point = new View(new org.joml.Vector3f(point.position()).add(0,64*lift,0),
         point.yaw(), point.pitch()+(-65-point.pitch())*lift, point.segment());
 ```
+
+### GPU pass diagnostics on a physical host (#425)
+
+Use a local display with a documented physical adapter and driver. Record the
+adapter, driver package, OS, power policy, display configuration and any overrides
+alongside the output. Check the active device with the vendor's monitoring tool
+during the replay. Close unrelated GPU applications. Use JDK 21, Python 3 with
+Pillow and a clean build. From the project root run the following for each fresh
+directory. Keep a separate directory for every repetition and driver.
+
+```sh
+mvn -DskipTests clean package
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+REV=$(git rev-parse HEAD)
+out="target/profile-$REV-1"
+java -Xmx5g -Drevision="$REV" -DgpuProfile=true -Dwidth=1920 -Dheight=1080 \
+  -Dframes=100 -Dactions=3 -Dclouds=false -cp "$JAR" deploy/DenseCityReplay.java "$out" &&
+python3 deploy/profile_dense_city.py "$out" >"$out/gpu-summary.json"
+```
+
+Repeat at least three times with identical settings. For the 3.3 fallback add
+`-Dvoxel.gl33=true`. On Mesa also set `MESA_GL_VERSION_OVERRIDE=3.3` and
+`MESA_GLSL_VERSION_OVERRIDE=330` for that process. Verify the reported GL
+version and renderer. A requested context alone does not establish a version cap.
+Preserve run.properties, report.properties, frames.csv, edits.csv, gpu.csv and
+gpu-summary.json. The validator checks the V3 replay, edits and reload, source
+run ID, unique frame and pass coverage, segment, delay bounds and intervals.
+A failed validator or missing completion marker makes a run unusable. Confirm
+the recorded resolution, settings, revision and driver against the intended run.
+`hardware_candidate` is a heuristic. Treat unknown and virtual devices as
+unverified and software drivers as functional tests. No result grants hardware
+qualification. For wall times run the separate paired procedure without
+`-DgpuProfile=true`. The comparator rejects diagnostic runs.
+
+Join gpu.csv to frames.csv by phase and one-based frame within the run. Results
+may arrive out of order. The capture uses eight independent pairs per pass.
+A delay of one means the first boundary after submission, including the final
+poll. An unavailable pair at shutdown is a tail. A full pool drops that pass.
+An absent pass was skipped, for example disabled shadows or a skipped depth seed.
+Unsupported counters allocate no trace queries. Equal, reversed, wrapped or
+incomplete timestamp pairs are invalid. Dashes indicate missing values.
+Coverage divides valid samples by attempted captures including drops, invalid
+pairs and tails. Nearest-rank p50, p95 and p99 in ns include only valid pairs.
+Inspect every count before using a distribution. Investigate missing mandatory
+passes, partial coverage or delays and repeat with a longer route if necessary.
+`complete_required_warm` covers sky, far, detail, models, water and post.
+Check seed, probes and shadows separately when enabled.
+
+SEED measures the depth pass, FAR the distant draw and DETAIL the detail pass
+including scenery submission. MODELS includes scenery rendering through vehicle
+glass. WATER includes the search and early exit even with optics off. POST
+includes particles, resolve and temporal processing. SKY measures the sky draw.
+SHADOWS and PROBES measure enabled update calls including cache checks. These
+timestamps can include idle gaps. They omit other work such as UI and swap.
+Avoid adding them to infer frame time or treating the older latest-value and
+smoothed columns as source-frame samples.
