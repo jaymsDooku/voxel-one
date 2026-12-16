@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T15:17:59+00:00",
+  "updatedAt": "2026-12-16T15:22:03+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9439,11 +9439,31 @@
           "kind": "report",
           "label": "ft17 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft17-results.md"
+        },
+        {
+          "kind": "report",
+          "label": "gpu 430 ci.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/gpu-430-ci.json"
+        },
+        {
+          "kind": "report",
+          "label": "gpu 433 ci.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/gpu-433-ci.json"
+        },
+        {
+          "kind": "report",
+          "label": "gpu 437 ci.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/gpu-437-ci.json"
+        },
+        {
+          "kind": "report",
+          "label": "gpu merged check.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/gpu-merged-check.zip"
         }
       ],
-      "status": "in_progress",
-      "note": "FT-017 shares one ordered detail selection across depth and colour. The profile avoided 102,330 chunk visits while preserving page draws. 1080p median p95 rose 3.3% on llvmpipe. Keep this opt-in for physical GPU trials.",
-      "updatedAt": "2026-12-16T15:17:59+00:00"
+      "status": "complete",
+      "note": "All three stories merged after independent review and seven successful checks each. On 66a8880f the combined llvmpipe replay passed with all 3,007,365,056 positions and 116 direct, shared frames. Neither opt-in path showed a repeatable warm speedup. The full HD startup signal and physical GPU qualification remain open in #265.",
+      "updatedAt": "2026-12-16T15:22:03+00:00"
     },
     {
       "id": "net-17",
