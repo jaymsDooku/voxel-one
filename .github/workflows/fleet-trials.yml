@@ -1,3 +1,4 @@
+# Hosted smoke passed in run 49830552528 before the full fleet trial.
 name: Sandbox fleet trials
 on:
   workflow_dispatch:
