@@ -143,11 +143,19 @@ final class ChunkStream {
             return result;
         }
 
+        // Freeze coordinates before queuing. The owner can select another center
+        // while this notice waits behind the pages for its original view.
+        private void sendCenter(int x, int z) {
+            dispatch.send(256, () -> {
+                var data = java.nio.ByteBuffer.allocate(9);
+                data.put((byte)Protocol.CHUNK_CENTER).putInt(x).putInt(z);
+                output.accept(new Outbox.Frame(ServerMetrics.Family.CHUNK_PAGE,0,false,data.array()));
+            });
+        }
+
         private void invalidateCoverage() {
             if (reportCenter && reported != null) {
-                var data = java.nio.ByteBuffer.allocate(9);
-                data.put((byte)Protocol.CHUNK_CENTER).putInt(Integer.MAX_VALUE).putInt(Integer.MAX_VALUE);
-                dispatch.send(256, () -> output.accept(new Outbox.Frame(ServerMetrics.Family.CHUNK_PAGE,0,false,data.array())));
+                sendCenter(Integer.MAX_VALUE, Integer.MAX_VALUE);
                 reported = null;
             }
         }
@@ -204,9 +212,7 @@ final class ChunkStream {
                     if (dirty.isEmpty()) {
                         // Ordered behind every page in the new interest area.
                         if (reportCenter && !center.equals(reported)) {
-                            var data = java.nio.ByteBuffer.allocate(9);
-                            data.put((byte)Protocol.CHUNK_CENTER).putInt(center.chunkX()).putInt(center.chunkZ());
-                            dispatch.send(256, () -> output.accept(new Outbox.Frame(ServerMetrics.Family.CHUNK_PAGE,0,false,data.array())));
+                            sendCenter(center.chunkX(), center.chunkZ());
                             reported = center;
                         }
                         return;
