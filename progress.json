@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T14:21:40+00:00",
+  "updatedAt": "2026-12-16T14:30:29+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9144,11 +9144,21 @@
           "kind": "video",
           "label": "net 16 avatar only 256 9ffb562f.mp4",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/net-16-avatar-only-256-9ffb562f.mp4"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49817058455"
+        },
+        {
+          "kind": "link",
+          "label": "Plaza measurements",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/7f2d5c29fad6c396cd9aa1e7dd578fb82f163849/deploy/plaza/RESULTS.md"
         }
       ],
-      "status": "in_progress",
-      "note": "Six corrected runs retained all clients. At 256 players, 247 paced and 586 burst decisions missed deadlines. Linux software GL clip shows the separate avatar pass only. Native mobile frame time remains unmeasured.",
-      "updatedAt": "2026-12-16T14:14:09+00:00"
+      "status": "complete",
+      "note": "Merged #422 after independent review and passing Linux and Windows builds. All six runs settled. The 256-person market exceeded response budgets. No cap increase or native phone qualification.",
+      "updatedAt": "2026-12-16T14:30:29+00:00"
     },
     {
       "id": "gpu-frame-profile",
