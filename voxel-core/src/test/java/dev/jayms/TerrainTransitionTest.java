@@ -3,11 +3,32 @@ package dev.jayms;
 import static org.junit.jupiter.api.Assertions.*;
 
 import dev.jayms.net.*;
+import dev.jayms.DistantTerrainPlan.Tile;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class TerrainTransitionTest {
+    @Test
+    void lastChildControlsParentFadeUntilTheIntervalEnds() {
+        var parent = new Tile(-32, -32, 32);
+        var first = new Tile(-32, -32, 16);
+        var last = new Tile(-16, -16, 16);
+        var children = Set.of(first, last, new Tile(-16, -32, 16), new Tile(-32, -16, 16));
+        var starts = Map.of(first, -.1f, last, 0f);
+        var fades = new HashMap<Tile, Float>();
+
+        DistantTerrainRenderer.collectFades(.1f, true, children, Set.of(parent), starts, fades);
+        assertEquals(Map.of(parent, .25f), fades);
+        DistantTerrainRenderer.collectFades(.4f, true, children, Set.of(parent), starts, fades);
+        assertTrue(fades.isEmpty());
+        DistantTerrainRenderer.collectFades(.1f, true, children, Set.of(), starts, fades);
+        assertTrue(fades.isEmpty());
+    }
+
     @Test void nearFamilyMustIncludeFourDirectChildrenBeforeFading() {
         var parent = new DistantTerrainPlan.Tile(-32,-32,32);
         var selected = new HashSet<DistantTerrainPlan.Tile>();
