@@ -22,11 +22,11 @@ public final class Plaza extends MixedTrial {
     final Histogram receipt=new Histogram();
     final long[] issued=new long[256];
     final Histogram lag=new Histogram(),mobileLag=new Histogram(),http=new Histogram();
-    int busy,limited,busyWarm,observerMiss,reads;
+    int busy,limited,unavailable,busyWarm,observerMiss,reads;
     final PlazaSight held=new PlazaSight();
     final PlazaSight phoneView=new PlazaSight(),glView=new PlazaSight();
     final int[] builder=new int[64],pending=new int[256];
-    static final int OBSERVER=2, DESKTOP_HZ=Integer.getInteger("plaza.hz",20);
+    static final int HEIGHT=80, OBSERVER=2, DESKTOP_HZ=Integer.getInteger("plaza.hz",20);
     final int[] nextAction=new int[256];
     final Histogram observerLag=new Histogram();
     int edits,blocked,pickups,late,lateBreak,lateCollision,latePlacement;
@@ -135,7 +135,9 @@ public final class Plaza extends MixedTrial {
                         if(tick<WARM*20)busyWarm++;
                         else{
                             reads++;
-                            if(refusal.status==429)limited++;else busy++;
+                            if(refusal.status==429)limited++;
+                            else if(refusal.status==409)unavailable++;
+                            else busy++;
                             if(i==3)observerMiss++;
                         }
                     }
@@ -189,7 +191,7 @@ public final class Plaza extends MixedTrial {
         int ordinal=nextAction[i];
         if(ordinal>=SECONDS/2*3 || pending[i]!=0)return;
         int phase=switch(ordinal%3){case 0->0;case 1->12;default->20;};
-        int target=WARM*20+(i/4)%8+ordinal/3*40+phase;
+        int target=WARM*20+(i/4)%20+ordinal/3*40+phase;
         if(tick<target)return;
         nextAction[i]++;
         long due=start+target*50_000_000L;
@@ -240,7 +242,7 @@ public final class Plaza extends MixedTrial {
         data.put("driverMs",(desktopEnd-start-WARM*1_000_000_000L)/1e6);
         data.put("outstanding",n/4*SECONDS*3/2-edits-blocked);
         long deadline=nanoTime()+15_000_000_000L;
-        while(edits+blocked<n/4*SECONDS*3/2){
+        while(edits+blocked<n/4*SECONDS*3/2 || desks.stream().anyMatch(i->cells[i]!=Blocks.STONE)){
             check(nanoTime()<deadline,"unresolved receipts");
             drain(n);
             for(int j=0;j<n/4;j++){
@@ -263,7 +265,7 @@ public final class Plaza extends MixedTrial {
         data.put("receiptMs",receipt.report());
         data.put("edits",edits);data.put("blocked",blocked);data.put("pickupsWon",pickups);
         data.put("desktopLagMs",lag.report());data.put("phoneLagMs",mobileLag.report());
-        data.put("reads",Map.of("attempts",reads,"busy503",busy,"limited429",limited,
+        data.put("reads",Map.of("attempts",reads,"busy503",busy,"limited429",limited,"unavailable409",unavailable,
                 "warmMiss",busyWarm,"probeMiss",observerMiss));
         data.put("held",held.report());
         data.put("stateMs",http.report());data.put("relayLagMs",relay.delay.report());

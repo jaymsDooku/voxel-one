@@ -29,7 +29,8 @@ def verify(path):
                    for tick in range(run["warm"]*10,(run["warm"]+seconds)*10)
                    if (tick-i) % (5 if i == 3 else 15) == 0)
     require(reads["attempts"] == expected, "reads")
-    served = expected-reads["busy503"]-reads["limited429"]
+    served = expected-reads["unavailable409"]-reads["busy503"]-reads["limited429"]
+    require(all(v>=0 for v in reads.values()) and reads["probeMiss"]<=expected-served, "refusal counts")
     require(served>0 and 0<=reads["probeMiss"]<2*seconds, "refused reads")
     for key, samples in (("receiptMs", n*seconds//4), ("stateMs", served), ("desktopLagMs", 20*seconds*(n-phones-1)), ("observerLagMs",20*seconds), ("phoneLagMs", 10*seconds*phones)):
         require(data[key]["n"] == samples, key)
