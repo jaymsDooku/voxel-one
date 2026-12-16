@@ -254,16 +254,25 @@ public final class MeshDataGenerator {
         for (int y = 0; y < SIDE; y++) {
             for (int z = 0; z < SIDE; z++) {
                 for (int x = 0; x < SIDE; x++) {
-                    if (chunk.getBlock(x, y, z) == Blocks.PARTIAL) {
-                        if (Thread.currentThread().isInterrupted()) throw new CancellationException();
-                        var cell = chunk.generatedAt(x,y,z);
-                        if (cell == null) appendPartial(out, chunk, x, y, z);
-                        else for (Face face : FACES)
-                            strips(out,chunk,x,y,z,cell,face,
-                                    chunk.neighbor(x+face.dx(),y+face.dy(),z+face.dz()));
-                    }
+                    if (chunk.getBlock(x, y, z) != Blocks.PARTIAL) continue;
+                    if (Thread.currentThread().isInterrupted()) throw new CancellationException();
+                    appendFractionalBlock(out, chunk, x, y, z);
                 }
             }
+        }
+    }
+
+    private static void appendFractionalBlock(Scratch out, Chunk chunk, int x, int y, int z) {
+        TerrainCell generated = chunk.generatedAt(x, y, z);
+        if (generated == null) {
+            // Edits invalidate the compact terrain cell and require full voxel sampling.
+            appendVoxelGeometry(out, chunk, x, y, z);
+            return;
+        }
+
+        for (Face face : FACES) {
+            int neighbor = chunk.neighbor(x + face.dx(), y + face.dy(), z + face.dz());
+            strips(out, chunk, x, y, z, generated, face, neighbor);
         }
     }
 
@@ -384,7 +393,7 @@ public final class MeshDataGenerator {
         }
     }
 
-    private static void appendPartial(Scratch out, Chunk chunk, int bx, int by, int bz) {
+    private static void appendVoxelGeometry(Scratch out, Chunk chunk, int bx, int by, int bz) {
         int cellX = bx * CELLS_PER_BLOCK;
         int cellY = by * CELLS_PER_BLOCK;
         int cellZ = bz * CELLS_PER_BLOCK;
