@@ -22,6 +22,8 @@ public final class Plaza extends MixedTrial {
     final Histogram receipt=new Histogram();
     final long[] issued=new long[256];
     final Histogram lag=new Histogram(),mobileLag=new Histogram(),http=new Histogram();
+    int busy,limited,busyWarm,observerMiss,reads;
+    final PlazaSight held=new PlazaSight();
     final PlazaSight phoneView=new PlazaSight(),glView=new PlazaSight();
     final int[] builder=new int[64],pending=new int[256];
     static final int OBSERVER=2, DESKTOP_HZ=Integer.getInteger("plaza.hz",20);
@@ -122,12 +124,26 @@ public final class Plaza extends MixedTrial {
             times[i].set(tick+1,now);
             p.move(pose(i,0,tick+1));
             if(tick>=WARM*20)synchronized(mobileLag){mobileLag.add(now-due);}
-            if(tick%10==2*(i%5)){
+            // Same cadence as GameController, except for one faster probe.
+            if(i==7 && tick>=WARM*20)held.phone(this,p,nanoTime());
+            int period=i==3?5:15;
+            if((tick/2)%period==i%period){
                 long before=nanoTime();
-                p.state();
+                try{p.state();}
+                catch(MixedPhone.BusyRead refusal){
+                    synchronized(http){
+                        if(tick<WARM*20)busyWarm++;
+                        else{
+                            reads++;
+                            if(refusal.status==429)limited++;else busy++;
+                            if(i==3)observerMiss++;
+                        }
+                    }
+                    continue;
+                }
                 long end=nanoTime();
                 if(tick>=WARM*20)synchronized(http){
-                    http.add(end-before);
+                    reads++;http.add(end-before);
                     if(i==3)phoneView.phone(this,p,end);
                 }
             }
@@ -247,6 +263,9 @@ public final class Plaza extends MixedTrial {
         data.put("receiptMs",receipt.report());
         data.put("edits",edits);data.put("blocked",blocked);data.put("pickupsWon",pickups);
         data.put("desktopLagMs",lag.report());data.put("phoneLagMs",mobileLag.report());
+        data.put("reads",Map.of("attempts",reads,"busy503",busy,"limited429",limited,
+                "warmMiss",busyWarm,"probeMiss",observerMiss));
+        data.put("held",held.report());
         data.put("stateMs",http.report());data.put("relayLagMs",relay.delay.report());
         data.put("desktop",glView.report());data.put("phone",phoneView.report());
         data.put("graphics",render.report());
