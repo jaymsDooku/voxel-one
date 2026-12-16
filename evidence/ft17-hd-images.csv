@@ -1,0 +1,12 @@
+name,base,candidate,mae,pixels,changed,over8,over32,peak,outside_counter,outside_counter_over8
+reference-0-33.png,hd17ra,hd17rb,11.304,2073600,1972502,1526507,441170,213,1967832,1526487
+reference-1-38.png,hd17ra,hd17rb,0.0002,2073600,23,16,3,116,23,16
+reference-10-99.png,hd17ra,hd17rb,0.0001,2073600,15,4,1,186,15,4
+reference-2-46.png,hd17ra,hd17rb,0.0022,2073600,20,20,20,238,0,0
+reference-3-54.png,hd17ra,hd17rb,0.0,2073600,2,1,1,48,2,1
+reference-4-61.png,hd17ra,hd17rb,0.0004,2073600,12,12,7,189,12,12
+reference-5-67.png,hd17ra,hd17rb,0.0027,2073600,57,43,31,238,37,23
+reference-6-74.png,hd17ra,hd17rb,0.0021,2073600,20,20,20,233,0,0
+reference-7-83.png,hd17ra,hd17rb,0.249,2073600,190826,33605,1404,221,190826,33605
+reference-8-91.png,hd17ra,hd17rb,0.0,2073600,0,0,0,0,0,0
+reference-9-96.png,hd17ra,hd17rb,0.0,2073600,0,0,0,0,0,0
