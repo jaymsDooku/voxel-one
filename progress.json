@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T13:55:13+00:00",
+  "updatedAt": "2026-12-16T14:04:57+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9144,10 +9144,21 @@
       "id": "gpu-frame-profile",
       "title": "Hardware GPU profiling and rendering architecture",
       "description": "Inspecting timing queries, GPU access and render passes for dense-city frame time improvements.",
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "FT-015 \u00b7 Trace GPU pass timings back to their source frames",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/430"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 traces.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-traces.zip"
+        }
+      ],
       "status": "in_progress",
-      "note": "Inspecting timing queries, GPU access and render passes for dense-city frame time improvements.",
-      "updatedAt": "2026-12-16T13:55:13+00:00"
+      "note": "#430 is under independent review. GL 4.5 and 3.3 llvmpipe traces cover all seven active passes for 100 warm frames. Physical GPU qualification is still open. Matched uninstrumented runs are underway.",
+      "updatedAt": "2026-12-16T14:04:57+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
