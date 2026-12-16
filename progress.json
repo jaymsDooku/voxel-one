@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T15:22:03+00:00",
+  "updatedAt": "2026-12-16T15:27:49+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9519,11 +9519,16 @@
           "kind": "link",
           "label": "Hosted pilot",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49830552528"
+        },
+        {
+          "kind": "link",
+          "label": "Full trial",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49832805981"
         }
       ],
       "status": "in_progress",
-      "note": "Local 125-player restore passed with matching save digests in 47.73 seconds. Independent review and a two-host pilot have started. Full concurrent evidence remains pending.",
-      "updatedAt": "2026-12-16T15:17:44+00:00"
+      "note": "Hosted 125-player pilot passed with a matching save digest and 60.835 s recovery. Submitted the full eight-world two-hour trial with one standby.",
+      "updatedAt": "2026-12-16T15:27:49+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
