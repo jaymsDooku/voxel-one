@@ -40,7 +40,9 @@ Across 150 rows, 153,600 block positions, 50,860 unit faces and 48,000 rays, all
 
 ## Measuring surface relief
 
-Each coarse tile uses half the largest rise across a shared cell edge as an estimate of the height lost on a slope. The worker checks the 544 horizontal and vertical pairs touching the 16×16 interior of the existing 18×18 grid before volume replacements lower support floors. It takes the maximum with the V6 footprint residual or older terrain's corner probes and retains the shoreline guard. The projected estimate feeds both split decisions and sibling priority. The near mask, one-level adjustment, six-pass feedback limit and streaming budgets are unchanged.
+Each coarse tile uses half the largest rise across a shared cell edge as an estimate of the height lost on a slope. The worker checks the 544 horizontal and vertical pairs touching the 16×16 interior of the existing 18×18 grid before volume replacements lower support floors. It takes the maximum with the V6 footprint residual or older terrain's corner probes and retains the shoreline guard. The projected estimate feeds both split decisions and sibling priority. The near mask, one-level adjustment and streaming budgets are unchanged.
+
+When the initial cut exceeds cache admission, deferred siblings cannot finish loading. Once every admitted tile is resident, no admitted build remains and the queue is empty, the planner can use measured relief for one feedback pass under pressure. It still requires a changed split and a 250 ms delay. Holding that view cannot repeatedly rerank deferred families. Without deferrals the existing six-pass limit applies. A camera or settings replan starts a new feedback cycle. `AdaptiveTerrainTest` exercises both limits and verifies admission under a 64 MiB cache.
 
 Run `mvn -pl voxel-core -Dtest=AdaptiveTerrainTest,TerrainLodImageTest test`. The comparison isolates a single measured 64×64 tile in a fully ready plan, leaving other measurements unknown. Both plans use an 800-pixel viewport, a 12-pixel target, zero elevation and a camera 256 blocks west of the tile's minimum X at its minimum Z. Perspective projection Y 1.536 and orthographic projection Y 0.006 both give 2.4 pixels per block at the tile. Both projections produced the following results for V6 seed 748291.
 
@@ -70,13 +72,36 @@ Run `mvn -pl voxel-core -Dtest=DistantForestTest test`. On V6 seed 748291 the bi
 
 The birch reaches seven blocks above the rendered surface at all five steps. Its old representation ended after step 16. Narrower crowns reduce coverage at steps 8 and 16. Tint still represents unsampled trees. The water overlay has zero trees at every tested step. Tile footprint grows with step, so compare paired results within each row. This projection measures geometry without terrain occlusion, perspective, motion or GPU timing.
 
-## Alpine ridge cells
+## Alpine relief between tile levels
 
-V6 (including tagged snapshots) reuses the four quadrant probes already collected alongside the centre at steps 8–64. The worker considers the 14×14 interior, leaving a full ring of ordinary cells for independent halo sampling and mixed tile edges. It selects at most 16 dry cells with a grade of at least 96, a footprint residual of at least four blocks and a quadrant above the old grade. Score is the highest quadrant plus its rise above that grade. Each selected cell becomes four half-step tops, adding at most 48 top quads per tile. The lower samples keep their height. Each upward rise is reduced by 1/16 because the sample covers a whole quadrant. No additional terrain queries or tile requests are needed.
+The V6 mesh worker now keeps the four existing quadrant heights from step 2 onward. At step 2 each probe represents one block, using the same fractional snow estimator as step 1. At steps 4 and 8, probes sample blocks centred half a block beyond the intended quadrant centres on both axes. The worker estimates that displacement from the diagonal height difference divided by the step. It recentres eligible grades and retains the existing high-point treatment on selected ridges. Upward excursions at step 4 and beyond still lose 1/16 of their rise to temper narrow spikes.
+
+A shoulder can split into two bands along either axis. Where pairing probes loses too much height variation, a saddle or hollow gets four tops. Candidate priority uses absolute sample deviations from the old grade, discounted for the residual within each pair or the greater cost of a four-way split. The worker reserves up to 16 original skyline cells at steps 8–64. Additional top budgets are 32, 56, 48 and 24 quads per tile at steps 2, 4, 8 and 16–64 respectively. The worker uses no additional terrain queries. The 14×14 interior, wet, natural-material, volume, changed-grade and edit guards keep the outer halo and protected surfaces intact. Trees follow the resulting grade. Wall ownership and internal skirts compare matching subedges.
+
+### Indexed height and memory check
+
+Run `mvn -pl voxel-core -Dtest=AlpineRidgeTest,DistantForestTest test`. On V6 winter 632, seed 748291, each row compares `cf0c5d24` with the current worker. For each block centre in X 0…255 and Z −512…−257, the test takes the highest indexed upward-facing triangle and measures absolute height error against step 1. Triangles and bytes include whole tiles, skirts and scenery, even outside the crop.
+
+| Step | Mean absolute error (blocks) | Triangles | Mesh bytes |
+| ---: | ---: | ---: | ---: |
+| 2 | 0.659 → 0.550 | 108,738 → 122,722 | 11,743,704 → 13,253,976 |
+| 4 | 1.269 → 1.085 | 32,576 → 39,894 | 3,518,208 → 4,308,552 |
+| 8 | 2.175 → 1.926 | 11,174 → 13,076 | 960,964 → 1,124,536 |
+| 16 | 3.715 → 3.523 | 4,112 → 4,362 | 353,632 → 375,132 |
+| 32 | 5.973 → 5.606 | 2,114 → 2,282 | 181,804 → 196,252 |
+| 64 | 11.677 → 11.129 | 2,166 → 2,330 | 186,276 → 200,380 |
+
+On the steeper 128×128 crop starting at (0, −512), height error dropped from 1.165 to 0.987 blocks at step 2, 2.336 to 1.962 at step 4 and 4.035 to 3.554 at step 8. The fractions of horizontally or vertically adjacent block centres at identical heights fell from 50.9%, 75.7% and 87.4% to 47.9%, 73.1% and 86.3%. Broad terraces remain, especially far away. Detail outside the probes cannot be recovered.
+
+Combined mesh bytes across these six fixed cuts grew 14.84%, with the largest relative increase at step 4 (22.5%). This sum describes the fixture. Actual residency depends on the active cut, the unchanged cache and worker limits, and the available parent fallbacks. No global distance, pixel target, terrain generation or simulation settings changed.
+
+### Earlier skyline comparison
+
+The first V6 ridge pass reused the four quadrant probes already collected alongside the centre at steps 8–64. The worker considers the 14×14 interior, leaving a full ring of ordinary cells for independent halo sampling and mixed tile edges. It selects at most 16 dry cells with a grade of at least 96, a footprint residual of at least four blocks and a quadrant above the old grade. Score is the highest quadrant plus its rise above that grade. Each selected cell becomes four half-step tops, adding at most 48 top quads per tile. The lower samples keep their height. Each upward rise is reduced by 1/16 because the sample covers a whole quadrant. No additional terrain queries or tile requests are needed.
 
 A wet probe, volume ownership, changed grade or overlapping 32-block edit bucket keeps the original cell. Trees use the new local grade and tint all four tops. Each half-edge has a single wall on the high side. Internal skirts stop at the lower of the two local grades. The ordinary outer skirt, caster partition, worker size limit and fallback path remain in use. V5 and earlier retain their existing surface path.
 
-Run `mvn -pl voxel-core -Dtest=AlpineRidgeTest test`. The comparison uses V6 snapshot 632, winter year 8, seed 748291. The footprint X 0…255, Z −512…−257 includes the [winter ridge](terrain-v6.md) at (56, −480). Two horizontal orthographic views take the highest indexed upward-facing triangle at each of 256 block-centre rays through that square. Each pair compares revision `3f140850` with the updated worker against the same step-two indexed reference. MAE is mean absolute skyline height error in blocks. Overfill averages only positive excess heights over all rays, counting other rays as zero.
+This historical comparison used V6 snapshot 632, winter year 8, seed 748291. The footprint X 0…255, Z −512…−257 includes the [winter ridge](terrain-v6.md) at (56, −480). Two horizontal orthographic views take the highest indexed upward-facing triangle at each of 256 block-centre rays through that square. Each pair compares revision `3f140850` with the updated worker against the same step-two indexed reference. MAE is mean absolute skyline height error in blocks. Overfill averages only positive excess heights over all rays, counting other rays as zero.
 
 | Step | MAE along Z | MAE along X | Overfill along Z | Overfill along X | Extra triangles | Extra mesh bytes |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

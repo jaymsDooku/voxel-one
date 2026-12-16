@@ -39,7 +39,8 @@ class DistantForestTest {
                 assertEquals(6, faces(full,Blocks.WOOD)-faces(cut,Blocks.WOOD));
                 assertEquals(6, faces(full,site.foliage())-faces(cut,site.foliage()));
                 assertEquals(full.error(),cut.error());
-                assertEquals(72,full.ranges().base()-cut.ranges().base());
+                // V6 edit buckets also revert any adaptive ground in that bucket.
+                if (version!=6) assertEquals(72,full.ranges().base()-cut.ranges().base());
                 assertTrue(faces(full,Blocks.WOOD) <= 144*6);
                 assertArrayEquals(full.data().vertices(),mesher.build(tile).vertices());
             }
@@ -89,6 +90,21 @@ class DistantForestTest {
         return true;
     }
 
+    // Read the indexed ground under this trunk, including split bands.
+    private static float ground(DistantTerrainMesher.Prepared mesh,Tile tile,Terrain.TreeSite site) {
+        float x=site.x()-tile.x()+.5f, z=site.z()-tile.z()+.5f;
+        var v=mesh.data().vertices();
+        var indices=mesh.data().indices();
+        for (int i=0;i<mesh.ranges().base();i+=6) {
+            int a=indices[i]*9,b=indices[i+2]*9;
+            if (v[a+4]!=1 || matches(v,a,Blocks.WOOD) || matches(v,a,Blocks.LEAVES)
+                    || matches(v,a,Blocks.PINE_NEEDLES)) continue;
+            if (x>=Math.min(v[a],v[b]) && x<Math.max(v[a],v[b])
+                    && z>=Math.min(v[a+2],v[b+2]) && z<Math.max(v[a+2],v[b+2])) return v[a+1];
+        }
+        return fail("Missing ground beneath sampled tree");
+    }
+
     @Test void indexedCrownsStaySupportedAcrossAllCutsAndReturnAfterUndo() {
         Terrain terrain = new Terrain(748291,6);
         var site = terrain.treeSite(-16,-16);
@@ -105,8 +121,7 @@ class DistantForestTest {
             assertTrue(bytes<=TerrainBuildQueue.RESULT);
             assertTrue(p.rays>=p.crown && p.crown>p.support && p.crown<=4*site.height());
             assertEquals(4,p.support);
-            float grade = TerrainPalette.coverage(terrain,Math.floorDiv(site.x(),step)*step,
-                    Math.floorDiv(site.z(),step)*step,step).top();
+            float grade = ground(full,tile,site);
             assertEquals(grade,p.bottom);
             assertEquals(p.trunkTop,p.join);
             assertEquals(grade+site.height(),p.top);
@@ -114,7 +129,8 @@ class DistantForestTest {
             assertTrue(DistantTerrainMesher.affected(terrain,tile,edit));
             var cut = new DistantTerrainMesher(terrain,List.of(edit)).prepare(tile);
             assertEquals(0,profile(cut,tile,site).crown);
-            assertEquals(step==4 ? 72 : 60,full.ranges().base()-cut.ranges().base());
+            assertEquals(step==4 ? 6 : 4,faces(full,Blocks.WOOD)-faces(cut,Blocks.WOOD));
+            assertEquals(6,faces(full,site.foliage())-faces(cut,site.foliage()));
             assertEquals(full.error(),cut.error());
             var restored = new DistantTerrainMesher(terrain,List.of()).build(tile);
             assertArrayEquals(full.data().vertices(),restored.vertices());

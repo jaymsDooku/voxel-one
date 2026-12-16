@@ -209,11 +209,12 @@ public final class DistantTerrainMesher {
                     mesh.slope=natural ? slope(heights,materials,a+1,b+1,step) : 0;
                 }
                 if (groundFaces != null) groundFaces[a*16+b] = mesh.v;
-                int width = ridges!=null && ridges.refined(a,b) ? step/2 : step;
-                if (h > Terrain.MIN_Y) for (int u0=0;u0<step;u0+=width) for (int v0=0;v0<step;v0+=width) {
+                int width = ridges==null ? step : ridges.width(a,b);
+                int depth = ridges==null ? step : ridges.depth(a,b);
+                if (h > Terrain.MIN_Y) for (int u0=0;u0<step;u0+=width) for (int v0=0;v0<step;v0+=depth) {
                     int base = mesh.v;
-                    float top = width==step ? h : ridges.height(a*step+u0,b*step+v0);
-                    mesh.face(Face.TOP, a*step+u0, top, b*step+v0, width, 0, width, type);
+                    float top = ridges==null ? h : ridges.height(a*step+u0,b*step+v0);
+                    mesh.face(Face.TOP, a*step+u0, top, b*step+v0, width, 0, depth, type);
                     if (evolved) {
                         for (int j = 0; j < 4; j++) {
                             int dx = (int)Face.TOP.vertices()[j*3] * 2;
@@ -468,9 +469,9 @@ public final class DistantTerrainMesher {
             int sum = broad[i] + needles[i];
             if (sum == 0 || !TerrainPalette.ground(materials[i/16+1][i%16+1])) continue;
             float amount = Math.min(.72f,sum*.14f);
+            int points = ridges==null ? 4 : ridges.topVertices(i/16,i%16);
             for (int c = 0; c < 3; c++) {
                 float shade = .75f * (broad[i]*LEAVES[c] + needles[i]*NEEDLES[c]) / sum;
-                int points = ridges!=null && ridges.refined(i/16,i%16) ? 16 : 4;
                 for (int j = 0; j < points; j++) {
                     int k = groundFaces[i] + j*9 + 6 + c;
                     mesh.vertices[k] += amount * (shade - mesh.vertices[k]);

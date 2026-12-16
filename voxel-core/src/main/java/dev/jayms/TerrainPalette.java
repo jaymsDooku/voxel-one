@@ -65,6 +65,10 @@ final class TerrainPalette {
     /** Coarse coverage uses shared world coordinates, even in the outer tile halo. */
     record Coverage(float top, int material, float r, float g, float b, float error, float[] quadrants,
                     int[] probes) {
+        Coverage withGrade(float grade) {
+            return new Coverage(grade,material,r,g,b,error,quadrants,probes);
+        }
+
         // Probe order follows Face.TOP. Move boundary vertices just inside
         // their owner so the four corners of a split top use the same probe.
         void tint(float[] vertices,int base,Face face,int step,float mean) {
@@ -103,9 +107,9 @@ final class TerrainPalette {
     static Coverage coverage(Terrain terrain, int x, int z, int step) {
         int count = step == 1 ? 1 : step == 2 ? 4 : 5;
         int[] materials = new int[count];
-        float[] quadrants = step>=8 ? new float[4] : null;
+        float[] quadrants = step>=2 ? new float[4] : null;
         float r = 0, g = 0, b = 0, total = 0, highest = Terrain.MIN_Y, lowest = Float.POSITIVE_INFINITY;
-        boolean wet = false, dry = false;
+        boolean wet = false, dry = false, natural = true;
         for (int i = 0; i < count; i++) {
             float[] corners = Face.TOP.vertices();
             int u = x + (i == 4 ? step/2 : step/4 + (int)corners[i*3]*(step/2));
@@ -113,9 +117,10 @@ final class TerrainPalette {
             int y = terrain.surfaceHeight(u,v);
             var cell = terrain.cell(u,y,v);
             materials[i] = cell.topMaterial();
+            natural &= ground(materials[i]);
             if (materials[i] == Blocks.WATER) wet = true;
             else dry = true;
-            float sampleTop = Terrain.MIN_Y;
+            float sampleTop = Terrain.MIN_Y, sampleTotal = 0;
             int stride = cell.flat() ? 16 : 4;
             float weight = stride*stride/(256f*count);
             for (int a = 0; a < 16; a += stride) for (int d = 0; d < 16; d += stride) {
@@ -124,6 +129,7 @@ final class TerrainPalette {
                 sampleTop = Math.max(sampleTop,top);
                 lowest = Math.min(lowest,top);
                 total += weight*top;
+                if (step==2) sampleTotal += weight*top*4;
                 if (height == 0) continue;
                 float[] c = COLORS[cell.material(a,height-1,d)];
                 r += weight*c[0];
@@ -132,14 +138,22 @@ final class TerrainPalette {
             }
             highest = Math.max(highest,sampleTop);
             // X-major half-step grid. A wet probe disqualifies the whole cell.
-            if (quadrants!=null && i<4)
-                quadrants[2*(int)corners[i*3]+(int)corners[i*3+2]] = sampleTop;
+            if (quadrants!=null && i<4) {
+                // At step two each probe owns exactly one block. Match the
+                // step-one estimator, including fractional snow coverage.
+                float grade = step==2 ? grade(sampleTotal,sampleTop) : sampleTop;
+                quadrants[2*(int)corners[i*3]+(int)corners[i*3+2]] = grade;
+            }
         }
         // Retain narrow ridgelines without lifting the whole footprint to its highest point.
-        float top = Math.round((total*.75f + highest*.25f)*16)/16f;
+        float top = grade(total,highest);
         float error = Math.max(top - lowest, highest - top);
         if (wet && dry) error = Math.max(error, step);
-        return new Coverage(top,majority(materials),r,g,b,error,wet ? null : quadrants,wet || step==1 ? null : materials);
+        return new Coverage(top,majority(materials),r,g,b,error,natural && !wet ? quadrants : null,wet || step==1 ? null : materials);
+    }
+
+    private static float grade(float average,float highest) {
+        return Math.round((average*.75f + highest*.25f)*16)/16f;
     }
 
     private TerrainPalette() {}
