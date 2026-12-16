@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T22:53:57+00:00",
+  "updatedAt": "2026-12-16T22:59:29+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9724,11 +9724,26 @@
           "kind": "link",
           "label": "Relief story #443",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/443"
+        },
+        {
+          "kind": "link",
+          "label": "Pull request #444",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/444"
+        },
+        {
+          "kind": "image",
+          "label": "alpine relief 64 before.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-relief-64-before.png"
+        },
+        {
+          "kind": "image",
+          "label": "alpine relief 64 after.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-relief-64-after.png"
         }
       ],
       "status": "in_progress",
-      "note": "Measuring winter surface geometry and streaming coverage at fixed settings. Reusing quadrant samples to retain visible slopes, ridge shoulders and saddles where a single column loses shape.",
-      "updatedAt": "2026-12-16T22:49:14+00:00"
+      "note": "PR #444 is under independent review. 92 focused tests passed. On the winter ridge, height error dropped 15.3%, 16.0% and 11.9% at steps 2, 4 and 8. Six fixed cuts used 14.8% more mesh bytes. Matched 64 MiB captures use the Linux OpenGL distant pass at 12 px, with no missing coverage.",
+      "updatedAt": "2026-12-16T22:59:29+00:00"
     },
     {
       "id": "net-21",
