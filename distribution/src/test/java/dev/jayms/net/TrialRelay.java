@@ -18,7 +18,7 @@ final class TrialRelay implements AutoCloseable {
     final Thread worker;
     volatile boolean prepareFault, stall, sawStall, done;
     volatile Throwable failure;
-    volatile long maxLag, forwarded;
+    volatile long maxLag, forwarded, readErrors, writeErrors;
     volatile TrialStats.Histogram delay=new TrialStats.Histogram();
     private final PriorityQueue<Chunk> queue = new PriorityQueue<>(Comparator.comparingLong(Chunk::due));
     private final Deque<ByteBuffer> pool = new ArrayDeque<>();
@@ -27,6 +27,7 @@ final class TrialRelay implements AutoCloseable {
     // head in place, including when successive reads have identical deadlines.
     static final class Writes {
         private record Part(long due, ByteBuffer bytes) {}
+        private long lastLag;
         private final Deque<Part> pending = new ArrayDeque<>();
 
         void add(long due, ByteBuffer bytes) {
@@ -43,7 +44,9 @@ final class TrialRelay implements AutoCloseable {
             if (head == null || now-head.due < 0) return null;
             if (now-head.due >= 2_000_000_000L) throw new IllegalStateException("Relay write stalled");
             channel.write(head.bytes);
-            return head.bytes.hasRemaining() ? null : pending.removeFirst().bytes;
+            if (head.bytes.hasRemaining()) return null;
+            lastLag = now - head.due;
+            return pending.removeFirst().bytes;
         }
     }
 
@@ -126,7 +129,7 @@ final class TrialRelay implements AutoCloseable {
         var data = pool.isEmpty() ? ByteBuffer.allocateDirect(16384) : pool.pop().clear();
         int n;
         try { n = end.socket().read(data); }
-        catch (IOException e) { n = -1; }
+        catch (IOException e) { readErrors++; n = -1; }
         if (n < 0) {
             end.eof = true;
             end.key.interestOps(0);
@@ -146,6 +149,10 @@ final class TrialRelay implements AutoCloseable {
             try {
                 ByteBuffer sent;
                 while ((sent=end.writes.write(nanoTime(),end.other.socket())) != null) {
+                    long lag = end.writes.lastLag;
+                    maxLag = Math.max(maxLag, lag);
+                    var current = delay;
+                    synchronized (current) { current.add(lag); }
                     pool.push(sent);
                     forwarded++;
                 }
@@ -157,6 +164,7 @@ final class TrialRelay implements AutoCloseable {
                     if (end.other.outputClosed) disconnect(end);
                 }
             } catch (IOException closed) {
+                writeErrors++;
                 disconnect(end);
             }
         }

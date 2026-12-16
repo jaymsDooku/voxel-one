@@ -11,6 +11,8 @@ def require(condition, context):
 
 def verify(path):
     rows = [json.loads(line) for line in Path(path).read_text().splitlines()]
+    if rows and rows[-1]["phase"]=="failure":
+        print("Trial stopped",rows[-1]["data"])
     drain = [r for r in rows if r["phase"]=="failedDrain"]
     rows = [r for r in rows if r["phase"]!="failedDrain"]
     require([r["phase"] for r in rows] == ["source", "run", "admit", "window", "measured", "challenge", "complete"], path)
@@ -58,7 +60,11 @@ def verify(path):
             require(view[tier+"AgeMs"]["n"] == samples*size and view[tier+"Changes"] > 0, tier)
     late = data["late"]
     require(late["total"] == sum(late[k] for k in ("break","placement","collision")), "deadline counts")
-    print(n, "participants checked at",data["desktopHz"],"Hz,", late["total"], "deadline failures,", data["outstanding"], "outstanding before drain,",expected-served,"refused HTTP reads")
+    print(n, "participants checked at",data["desktopHz"],"Hz,", late["total"], "deadline failures,",
+          data["outstanding"], "outstanding before drain, failedDrain", data["failedDrain"],
+          "HTTP 409", reads["unavailable409"], "429", reads["limited429"], "503", reads["busy503"],
+          "warm-up refusals", reads["warmMiss"])
+    require(data["relayLagMs"]["n"] > 0, "missing relay lag samples")
     return n, (source["revision"],run["stress"],run["warm"],seconds,data["desktopHz"])
 
 

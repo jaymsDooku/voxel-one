@@ -185,6 +185,101 @@ class ChunkStreamTest {
         }
     }
 
+    @Test void receiptBatchStopsAtBufferedBoundariesAndInterveningCommands() throws Exception {
+        var bytes=new ByteArrayOutputStream();
+        var out=new DataOutputStream(bytes);
+        for(int i=1;i<=10;i++){out.writeByte(Protocol.CHUNK_ACK);out.writeLong(i);}
+        out.writeByte(Protocol.CHUNK_REQUEST);out.writeLong(11);
+        out.writeByte(Protocol.CHUNK_ACK);out.writeLong(12);
+        out.writeByte(Protocol.CHUNK_ACK);out.writeLong(14);
+        var source=new ChunkStream.Input(new ByteArrayInputStream(bytes.toByteArray()));
+        var in=new DataInputStream(source);
+        assertEquals(Protocol.CHUNK_ACK,in.readUnsignedByte());
+        assertEquals(8,source.receipts(in,in.readLong()));
+        assertEquals(Protocol.CHUNK_ACK,in.readUnsignedByte());
+        assertEquals(2,source.receipts(in,in.readLong()));
+        assertEquals(Protocol.CHUNK_REQUEST,in.readUnsignedByte());
+        assertEquals(11,in.readLong());
+        assertEquals(Protocol.CHUNK_ACK,in.readUnsignedByte());
+        assertThrows(IOException.class,()->source.receipts(in,in.readLong()));
+
+        var fragment=new ChunkStream.Input(new ByteArrayInputStream(bytes.toByteArray(),0,12){
+            @Override public synchronized int read(byte[] b,int off,int len){
+                if(available()==0)fail("blocking lookahead");
+                return super.read(b,off,len);
+            }
+        });
+        var partial=new DataInputStream(fragment);
+        assertEquals(Protocol.CHUNK_ACK,partial.readUnsignedByte());
+        assertEquals(1,fragment.receipts(partial,partial.readLong()));
+        assertEquals(Protocol.CHUNK_ACK,partial.readUnsignedByte());
+    }
+
+    @Test void creditStallPreservesModelOrderAndRepairFallsBackToSnapshot() throws Exception {
+        var models=new ModelLibrary();
+        var floor=new ArrayList<Edit>();
+        for(int x=-16;x<0;x++)floor.add(new Edit(x,81,24,Blocks.STONE));
+        var chunks=new ChunkStream(3,models,floor);
+        var pages=new ArrayDeque<Outbox.Frame>();
+        var view=chunks.new View(frame->{
+            if(frame.bytes()[0]==Protocol.CHUNK_PAGE)pages.add(frame);
+        },delta->true,true);
+        var receiver=new ChunkStream.Receiver(3);
+        var pose=new Protocol.Pose(1,-1,80,24,0,0);
+        view.ready(pose);
+        assertEquals(floor,decode(receiver,pages.remove()).edits());
+        view.acknowledge(1,1);
+        for(int i=1;i<=8;i++)chunks.publish(List.of(LAMP.withColor(i)),List.of(view));
+        models.register(ModelGenerators.arcadeWindow(),"fixture");
+        var custom=new Edit(-3,80,24,9);
+        chunks.publish(List.of(PARENT,CHILD,custom),List.of(view));
+        assertEquals(8,pages.size());
+        for(int i=1;i<=8;i++)assertEquals(List.of(LAMP.withColor(i)),decode(receiver,pages.remove()).edits());
+        assertThrows(IOException.class,()->view.acknowledge(2,9));
+        assertThrows(IOException.class,()->view.acknowledge(3,1));
+        view.acknowledge(2,8);
+        var tail=pages.remove();
+        var in=new DataInputStream(new ByteArrayInputStream(tail.bytes()));
+        assertEquals(Protocol.CHUNK_PAGE,in.readUnsignedByte());
+        var delta=receiver.receive(in,models);
+        assertNull(delta.reset());
+        assertEquals(List.of(PARENT,CHILD,custom),delta.edits());
+        view.ack(delta.id(),true);
+        var repair=new DataInputStream(new ByteArrayInputStream(pages.remove().bytes()));
+        assertEquals(Protocol.CHUNK_PAGE,repair.readUnsignedByte());
+        var baseline=receiver.receive(repair,models);
+        assertEquals(ChunkStream.key(custom),baseline.reset());
+        assertTrue(baseline.edits().containsAll(List.of(PARENT,CHILD,custom)));
+        assertThrows(IOException.class,()->view.acknowledge(delta.id(),1));
+        view.acknowledge(baseline.id(),1);
+        assertTrue(pages.isEmpty());
+    }
+
+    @Test void leavingWithQueuedDeltasRequiresFreshCutOnReturn() throws Exception {
+        var chunks=new ChunkStream(3,new ModelLibrary(),List.of(PARENT,CHILD));
+        var pages=new ArrayDeque<Outbox.Frame>();
+        var view=chunks.new View(frame->{
+            if(frame.bytes()[0]==Protocol.CHUNK_PAGE)pages.add(frame);
+        },delta->true,true);
+        var receiver=new ChunkStream.Receiver(3);
+        var pose=new Protocol.Pose(1,-1,80,24,0,0);
+        view.ready(pose);
+        decode(receiver,pages.remove());
+        view.acknowledge(1,1);
+        for(int i=1;i<=9;i++)chunks.publish(List.of(LAMP.withColor(i)),List.of(view));
+        view.move(new Protocol.Pose(1,512,80,24,0,0));
+        for(int i=1;i<=8;i++)decode(receiver,pages.remove());
+        view.acknowledge(2,8);
+        var forgotten=decode(receiver,pages.remove());
+        assertEquals(ChunkStream.key(PARENT),forgotten.reset());
+        assertTrue(forgotten.edits().isEmpty());
+        view.acknowledge(forgotten.id(),1);
+        view.move(pose);
+        var fresh=decode(receiver,pages.remove());
+        assertNotNull(fresh.reset());
+        assertEquals(List.of(PARENT,CHILD,LAMP.withColor(9)),fresh.edits());
+    }
+
     @Test void slowGameThreadCapsQueuedAndOutstandingChanges() throws Exception {
         try (var server = start(new MultiplayerServer.Streams() {}); var c = join(server);
                 var world = new World(c.seed,c.models,c.generatorVersion)) {

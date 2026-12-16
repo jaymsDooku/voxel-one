@@ -33,6 +33,8 @@ public final class Plaza extends MixedTrial {
     final int[] nextAction=new int[256];
     final Histogram observerLag=new Histogram();
     int edits,blocked,pickups,late,lateBreak,lateCollision,latePlacement;
+    volatile int driverTicks,observerTicks;
+    String stage="admission";
     long desktopEnd;
     long start;
 
@@ -206,12 +208,21 @@ public final class Plaza extends MixedTrial {
         int dx=phase==12?(i%4==0?1:-1):0;
         check(c.edit(new Protocol.Edit(x(i)+dx,HEIGHT,z(i),phase==0?0:Blocks.STONE),pose,0),"edit");
     }
+    // Each driver keeps polling its own clients if another class finishes
+    // late. A heartbeat repeats the final pose and never replays an edit.
+    void keepAlive(int i,boolean heartbeat){
+        poll(i);
+        if(heartbeat)check(desktop[i].offerMove(pose(i,desktop[i].id,TOTAL)),"heartbeat");
+    }
+
     void workload(PlazaRender render)throws Exception{
+        stage="workload";
         var jobs=new ArrayList<Future<?>>();
         for(int i:mobiles)phones[i].open(port);
         for(int i=0;i<n;i+=4)builder[i/4]=desktop[i].id<desktop[i+1].id?i:i+1;
         start=nanoTime()+200_000_000L;
         for(int i:mobiles)jobs.add(pool.submit(()->{phone(i);return null;}));
+        var rendering=new AtomicBoolean(true);
         var drivers=pool.submit(()->{
             for(int tick=0;tick<TOTAL;tick++){
                 long due=start+tick*50_000_000L;
@@ -219,8 +230,16 @@ public final class Plaza extends MixedTrial {
                 if(tick==WARM*20){server.command("begin");relay.delay=new Histogram();}
                 for(int i:desks)if(i!=OBSERVER)poll(i);
                 for(int i:desks)if(i!=OBSERVER)step(i,tick,due);
+                driverTicks=tick+1;
             }
             desktopEnd=nanoTime();
+            long heartbeat=desktopEnd+1_000_000_000L;
+            while(rendering.get() || jobs.stream().anyMatch(job->!job.isDone())){
+                boolean send=nanoTime()>=heartbeat;
+                if(send)heartbeat=nanoTime()+1_000_000_000L;
+                for(int i:desks)if(i!=OBSERVER)keepAlive(i,send);
+                Thread.sleep(10);
+            }
             return null;
         });
         // Only this thread touches the GL observer. Never make the other
@@ -235,11 +254,22 @@ public final class Plaza extends MixedTrial {
             poll(OBSERVER);
             step(OBSERVER,tick,due);
             render.frame(this,tick,tick>=WARM*20);
+            observerTicks=tick+1;
             check(relay.failure==null,"relay");
+        }
+        rendering.set(false);
+        stage="generator_wait";
+        long heartbeat=nanoTime()+1_000_000_000L;
+        while(!drivers.isDone()){
+            boolean send=nanoTime()>=heartbeat;
+            if(send)heartbeat=nanoTime()+1_000_000_000L;
+            keepAlive(OBSERVER,send);
+            Thread.sleep(10);
         }
         drivers.get();
         until(start+TOTAL*50_000_000L);
         for(var job:jobs)job.get();
+        stage="window";
         var data=server.command("work");
         data.put("desktopHz",DESKTOP_HZ);
         data.put("driverMs",(desktopEnd-start-WARM*1_000_000_000L)/1e6);
@@ -251,12 +281,14 @@ public final class Plaza extends MixedTrial {
         data.put("reads",Map.of("attempts",reads,"busy503",busy,"limited429",limited,"unavailable409",unavailable,
                 "warmMiss",busyWarm,"probeMiss",observerMiss));
         data.put("held",held.report());
-        data.put("stateMs",http.report());data.put("relayLagMs",relay.delay.report());
+        data.put("stateMs",http.report());
+        synchronized(relay.delay){data.put("relayLagMs",relay.delay.report());}
         data.put("desktop",glView.report());data.put("phone",phoneView.report());
         data.put("graphics",render.report());
         data.put("elapsedMs",(nanoTime()-start-WARM*1_000_000_000L)/1e6);
         data.put("diagnostic",diagnostic());
         log("window",data);
+        stage="settlement";
         data=new TreeMap<>();
         long end=nanoTime();
         boolean missed=false;
@@ -276,6 +308,7 @@ public final class Plaza extends MixedTrial {
             }
             Thread.sleep(10);
         }
+        stage="verification";
         data.put("drainMs",(nanoTime()-end)/1e6);
         data.put("failedDrain",missed);
         waitFor(n);
@@ -300,7 +333,9 @@ public final class Plaza extends MixedTrial {
         data.put("edits",edits);data.put("blocked",blocked);data.put("pickupsWon",pickups);
         data.put("phonesDrained",mobiles.size());
         log("measured",data);
+        stage="capture";
         render.capture(this);
+        stage="challenge";
         data.put("hiddenBlock",n>64 && hiddenBlock());
         data.put("restored",server.command("final"));
         log("challenge",Map.of("hiddenBlock",data.get("hiddenBlock"),"restored",data.get("restored")));
@@ -397,12 +432,18 @@ public final class Plaza extends MixedTrial {
                 relay.rotateLast=true;
                 try(var adapter=gateway=new Host("gateway",""+relay.ports[n])){
                     port=Integer.parseInt(adapter.read());
-                    waves();
-                    log("admit",Map.of("desktopMs",loginD.report(),"mobileMs",loginM.report()));
-                    try(var render=new PlazaRender(desktop[OBSERVER])){workload(render);}
-                    for(int i:mobiles)phones[i].logout(false);
-                    for(int i:desks)desktop[i].close();
-                    waitFor(0);
+                    try{
+                        waves();
+                        log("admit",Map.of("desktopMs",loginD.report(),"mobileMs",loginM.report()));
+                        try(var render=new PlazaRender(desktop[OBSERVER])){workload(render);}
+                        stage="logout";
+                        for(int i:mobiles)phones[i].logout(false);
+                        for(int i:desks)desktop[i].close();
+                        waitFor(0);
+                    }catch(Exception | AssertionError failure){
+                        log("failure",PlazaFailure.describe(this,failure));
+                        throw failure;
+                    }
                 }
             }
         }

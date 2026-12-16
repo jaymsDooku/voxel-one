@@ -172,9 +172,21 @@ public final class MixedHost {
                     case "backlog" -> {
                         var snapshot=server.metricsSnapshot();
                         var backlog=snapshot.backlog();
-                        out.println(Json.write(Map.of("queued",backlog.queued(),"writing",backlog.writing(),
-                                "pendingMs",backlog.oldestPendingNanos()/1e6,"bytes",backlog.outstandingBytes(),
-                                "active",snapshot.activeSessions(),"receivedBlocks",SustainedHost.count(snapshot,ServerMetrics.Family.BLOCK))));
+                        var result=new TreeMap<String,Object>();
+                        result.put("queued",backlog.queued());
+                        result.put("writing",backlog.writing());
+                        result.put("pendingMs",backlog.oldestPendingNanos()/1e6);
+                        result.put("bytes",backlog.outstandingBytes());
+                        result.put("active",snapshot.activeSessions());
+                        result.put("receivedBlocks",SustainedHost.count(snapshot,ServerMetrics.Family.BLOCK));
+                        result.put("receivedAcks",SustainedHost.count(snapshot,ServerMetrics.Family.CHUNK_ACK));
+                        result.put("repairs",SustainedHost.count(snapshot,ServerMetrics.Family.CHUNK_REQUEST));
+                        result.put("chunkBytes",snapshot.sent().get(ServerMetrics.Family.CHUNK_PAGE).bytes());
+                        result.put("transport",Objects.toString(server.transportFailure(),"NONE"));
+                        var rejected=new TreeMap<String,Long>();
+                        snapshot.rejected().forEach((key,value)->{if(value>0)rejected.put(key.name(),value);});
+                        result.put("rejected",rejected);
+                        out.println(Json.write(result));
                     }
                     case "work" -> out.println(Json.write(delivery.metrics.end()));
                     case "final" -> out.println(Json.write(Plaza.verifyWorld(server,Integer.parseInt(args[2].substring(5)))));

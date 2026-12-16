@@ -9,7 +9,7 @@ test "$(ulimit -n)" -ge 16384
 test "$(ulimit -u)" -ge 4096
 test -z "$(git status --porcelain)"
 if ! mvn -B -ntp -pl distribution -am \
-    -Dtest='DetailTrialTest,CrowdViewTest,SpatialIndexTest,Mixed*Test,MobileGatewayTest' \
+    -Dtest='DetailTrialTest,CrowdViewTest,PlazaFailureTest,TrialRelayTest,ChunkStreamTest,WorldOwnerTest,DurableStoreTest,SpatialIndexTest,Mixed*Test,MobileGatewayTest' \
     -Dsurefire.failIfNoSpecifiedTests=false clean test >/tmp/build.log 2>&1; then
     echo "::error::Build or focused tests failed"
     exit 1
@@ -22,7 +22,7 @@ import json
 import sys
 from pathlib import Path
 source, target = map(Path,sys.argv[1:])
-phases = {"source","run","admit","window","failedDrain","unresolved","measured","challenge","complete"}
+phases = {"source","run","admit","window","failedDrain","unresolved","measured","challenge","complete","failure"}
 if source.exists():
     with target.open("x") as output:
         for line in source.read_text().splitlines():

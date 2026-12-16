@@ -506,7 +506,8 @@ public final class MultiplayerServer implements AutoCloseable {
         ServerMetrics.Output output = null;
         boolean handedOff = false;
         try (transport; var socket = secure(transport)) {
-            input = metrics.new Input(new BufferedInputStream(socket.getInputStream()));
+            var buffered = new ChunkStream.Input(socket.getInputStream());
+            input = metrics.new Input(buffered);
             output = metrics.new Output(new BufferedOutputStream(streams.socket(socket)));
             var in = new DataInputStream(input);
             var out = new DataOutputStream(output);
@@ -703,8 +704,12 @@ public final class MultiplayerServer implements AutoCloseable {
                 }
                 if (ack || repair) {
                     long id = in.readLong();
-                    command(peer, () -> peer.view.ack(id, repair));
-                    input.complete(input.family);
+                    int count = repair ? 1 : buffered.receipts(in, id);
+                    command(peer, () -> {
+                        if (repair) peer.view.ack(id, true);
+                        else peer.view.acknowledge(id, count);
+                    });
+                    input.complete(input.family, count);
                     continue;
                 }
                 Protocol.Pose pose = type == Protocol.MOVE ? Protocol.Pose.read(in) : null;
