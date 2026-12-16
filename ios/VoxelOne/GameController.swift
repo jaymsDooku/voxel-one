@@ -11,7 +11,10 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
     private var networkFailureText:String?
     private var jumpOrigin:Float?;private var jumpRose=false
     private var moveBusy=false
-    private var sessionID=UUID()
+    private var pollBackoff=StatePollBackoff()
+    private var sessionID=UUID() {
+        didSet {pollBackoff.reset();lastPoll=0}
+    }
     private var queuedAction:([String:Any],String)?
     private var busy=false,paused=false,inMenu=true,active=true
     private var graphicsOpen=false
@@ -148,7 +151,7 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
         alert.addAction(UIAlertAction(title:"Cancel",style:.cancel))
         alert.addAction(UIAlertAction(title:"Add",style:.default){[weak self] _ in
             guard let self=self,!self.paused,let x=Float(alert.textFields?[0].text ?? ""),let z=Float(alert.textFields?[1].text ?? ""),x.isFinite,z.isFinite,abs(x)<999_970,abs(z)<999_970,self.points.count<32 else{self?.notify("Enter valid X and Z coordinates.");return}
-            self.points.append([Float(floor(x)),Float(floor(z))]);self.renderer.focus.x=x;self.renderer.focus.z=z;self.lastPoll=0
+            self.points.append([Float(floor(x)),Float(floor(z))]);self.renderer.focus.x=x;self.renderer.focus.z=z;self.limitPlanningFocus();self.lastPoll=0
             if let world=self.world {self.renderer.mark(self.points,world:world)};self.notify("\(self.points.count) plan points.")
         });present(alert,animated:true)
     }
@@ -169,9 +172,14 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
         } else if points.count<32 {points.append([Float(floor(point.x)),Float(floor(point.z))]);renderer.mark(points,world:world);notify("\(points.count) plan points.")}
     }
     @objc private func pan(_ gesture:UIPanGestureRecognizer){guard !inMenu,!paused,!renderer.planning else{return};let d=gesture.translation(in:renderer.view);world?.look(dx:Float(d.x),dy:Float(d.y));gesture.setTranslation(.zero,in:renderer.view)}
+    private func limitPlanningFocus(){
+        guard let world=world,let radius=world.snapshot.planningRadius,radius==48 else{return}
+        renderer.focus.x=min(world.position.x+radius,max(world.position.x-radius,renderer.focus.x))
+        renderer.focus.z=min(world.position.z+radius,max(world.position.z-radius,renderer.focus.z))
+    }
     @objc private func panPlanning(_ gesture:UIPanGestureRecognizer){guard !inMenu,!paused,renderer.planning else{return};let d=gesture.translation(in:renderer.view)
         renderer.focus.x-=Float(d.x+d.y)*renderer.distance/500;renderer.focus.z+=Float(d.x-d.y)*renderer.distance/500
-        renderer.focus.x=min(999_970,max(-999_970,renderer.focus.x));renderer.focus.z=min(999_970,max(-999_970,renderer.focus.z));gesture.setTranslation(.zero,in:renderer.view)
+        renderer.focus.x=min(999_970,max(-999_970,renderer.focus.x));renderer.focus.z=min(999_970,max(-999_970,renderer.focus.z));limitPlanningFocus();gesture.setTranslation(.zero,in:renderer.view)
     }
     @objc private func pinch(_ gesture:UIPinchGestureRecognizer){if renderer.planning {renderer.distance=min(80,max(12,renderer.distance/Float(gesture.scale)));gesture.scale=1}}
     @objc private func breakBlock(){edit(place:false)}
@@ -196,7 +204,7 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
             let state=try await gateway.action(request);guard id==sessionID else{return}
             var visible=state
             if renderer.planning {visible=try await gateway.state(world,focus:SCNFocus(x:renderer.focus.x,z:renderer.focus.z))}
-            guard id==sessionID else{return};try world.replace(visible);renderer.rebuild(world);renderer.mark(points,world:world)
+            guard id==sessionID else{return};try world.replace(visible);pollBackoff.reset();renderer.rebuild(world);renderer.mark(points,world:world)
             notify(state.notice.isEmpty ? success:state.notice,persistent:true)
         }catch{if id==sessionID && !paused {notify(error.localizedDescription,persistent:true)}};if id==sessionID {busy=false;refreshHUD();runQueuedAction()}}
     }
@@ -234,12 +242,32 @@ final class GameController:UIViewController,UITextFieldDelegate,UIGestureRecogni
             lastMove=link.timestamp;moveBusy=true;let id=sessionID
             Task {do {try await gateway.move(world)}catch {if id==sessionID && !paused {failNetwork(error.localizedDescription)}};if id==sessionID {moveBusy=false}}
         }
-        if let gateway=gateway,!busy,!paused,link.timestamp-lastPoll>1.5 {
+        if let gateway=gateway,!busy,!paused,link.timestamp-lastPoll>1.5,link.timestamp>=pollBackoff.retryAt {
             lastPoll=link.timestamp;busy=true;let id=sessionID
             let focus=renderer.planning ? SCNFocus(x:renderer.focus.x,z:renderer.focus.z):nil
-            Task {do{let state=try await gateway.state(world,focus:focus);guard id==sessionID else{return};try world.replace(state);renderer.rebuild(world);renderer.mark(points,world:world)}catch{
-                if id==sessionID && !paused {failNetwork(error.localizedDescription)}
-            };if id==sessionID {busy=false;refreshHUD();runQueuedAction()}}
+            Task {
+                defer {if id==sessionID {busy=false;refreshHUD();runQueuedAction()}}
+                do {
+                    let state=try await gateway.state(world,focus:focus,periodic:true)
+                    guard id==sessionID else{return}
+                    try world.replace(state)
+                    pollBackoff.reset()
+                    renderer.rebuild(world);renderer.mark(points,world:world)
+                } catch is StatePollBackoff.Busy {
+                    guard id==sessionID else{return}
+                    // Never turn an old queued touch into a delayed mutation.
+                    let hadAction=queuedAction != nil
+                    queuedAction=nil
+                    guard !paused else{return}
+                    if pollBackoff.postpone(now:CACurrentMediaTime(),jitter:Double.random(in:0...1)) {
+                        notify(hadAction ? "Server busy. Queued action canceled. Refreshing shortly." : "Server busy. Refreshing shortly.")
+                    } else {
+                        failNetwork("The server is still busy. Sign in again later.")
+                    }
+                } catch {
+                    if id==sessionID && !paused {failNetwork(error.localizedDescription)}
+                }
+            }
         }
         if gateway==nil,link.timestamp-lastSave>5 {lastSave=link.timestamp;saveOffline()}
         refreshHUD()

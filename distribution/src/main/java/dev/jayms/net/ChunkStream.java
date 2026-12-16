@@ -82,6 +82,14 @@ final class ChunkStream {
         private int offset;
 
         View(Consumer<Outbox.Frame> output, java.util.function.Predicate<BrickEdits.Frame> deliver) {
+            this(output,deliver,false);
+        }
+
+        private final boolean reportCenter;
+        private ChunkPos reported;
+
+        View(Consumer<Outbox.Frame> output, java.util.function.Predicate<BrickEdits.Frame> deliver, boolean reportCenter) {
+            this.reportCenter = reportCenter;
             this.output = output;
             this.deliver = deliver;
         }
@@ -120,7 +128,17 @@ final class ChunkStream {
             return result;
         }
 
+        private void invalidateCoverage() {
+            if (reportCenter && reported != null) {
+                var data = java.nio.ByteBuffer.allocate(9);
+                data.put((byte)Protocol.CHUNK_CENTER).putInt(Integer.MAX_VALUE).putInt(Integer.MAX_VALUE);
+                output.accept(new Outbox.Frame(ServerMetrics.Family.CHUNK_PAGE,0,false,data.array()));
+                reported = null;
+            }
+        }
+
         void ready(Protocol.Pose pose) {
+            invalidateCoverage();
             select(pose); // Includes changes between the login cut and READY.
             pump();
         }
@@ -134,6 +152,7 @@ final class ChunkStream {
             if (!near(p)) return;
             if (outstanding.size() == WINDOW || active != null || !dirty.isEmpty()
                     || sent.getOrDefault(p,0L) != frame.base()) {
+                invalidateCoverage();
                 dirty.add(p);
                 pump();
             } else {
@@ -148,6 +167,7 @@ final class ChunkStream {
                 throw new IOException("Invalid chunk receipt");
             // A repair is bound to one outstanding delivery. Never honor arbitrary coordinates.
             if (request && sent.containsKey(delivery.position)) {
+                invalidateCoverage();
                 sent.put(delivery.position,-1L);
                 dirty.add(delivery.position);
             }
@@ -166,7 +186,16 @@ final class ChunkStream {
                     continue;
                 }
                 if (active == null) {
-                    if (dirty.isEmpty()) return;
+                    if (dirty.isEmpty()) {
+                        // Ordered behind every page in the new interest area.
+                        if (reportCenter && !center.equals(reported)) {
+                            var data = java.nio.ByteBuffer.allocate(9);
+                            data.put((byte)Protocol.CHUNK_CENTER).putInt(center.chunkX()).putInt(center.chunkZ());
+                            output.accept(new Outbox.Frame(ServerMetrics.Family.CHUNK_PAGE,0,false,data.array()));
+                            reported = center;
+                        }
+                        return;
+                    }
                     var p = dirty.iterator().next();
                     dirty.remove(p);
                     if (!near(p)) {
@@ -246,6 +275,8 @@ final class ChunkStream {
                 initial.addAll(frame.edits());
             }
         }
+
+        boolean catchingUp() { return active != null || !missing.isEmpty(); }
 
         Update receive(DataInputStream in, ModelLibrary models) throws IOException {
             if (in.readLong() != ++sequence) throw new IOException("Invalid chunk delivery");

@@ -2,6 +2,28 @@ import XCTest
 import SceneKit
 
 final class WorldRulesTests:XCTestCase {
+    func testStatePollBusyClassificationAndRetryLimit(){
+        XCTAssertTrue(StatePollBackoff.isBusy(route:"state",status:429,message:"Terrain busy"))
+        XCTAssertTrue(StatePollBackoff.isBusy(route:"state",status:503,message:"Snapshot busy"))
+        for route in ["login","action","move","logout"] {
+            XCTAssertFalse(StatePollBackoff.isBusy(route:route,status:503,message:"Snapshot busy"))
+        }
+        XCTAssertFalse(StatePollBackoff.isBusy(route:"state",status:503,message:"Snapshot too large"))
+        XCTAssertFalse(StatePollBackoff.isBusy(route:"state",status:401,message:"Session expired"))
+        var policy=StatePollBackoff()
+        XCTAssertEqual(policy.retryAt,0)
+        for delay in [3.0,6.0,12.0] {
+            let now=policy.retryAt+1
+            XCTAssertTrue(policy.postpone(now:now,jitter:0.5))
+            XCTAssertEqual(policy.retryAt,now+delay+0.5)
+        }
+        XCTAssertFalse(policy.postpone(now:100,jitter:0))
+        policy.reset()
+        XCTAssertEqual(policy.retryAt,0)
+        XCTAssertTrue(policy.postpone(now:100,jitter:0))
+        XCTAssertEqual(policy.retryAt,103)
+    }
+
     func testNativeSkyVisibilityBlocksRoofsAndTransmitsWindows()throws {
         var enclosed=fixture()
         for x in 1...7 {for y in 1...7 {for z in 1...7 {

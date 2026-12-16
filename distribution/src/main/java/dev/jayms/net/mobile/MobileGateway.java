@@ -10,6 +10,7 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
 
 /** Loopback HTTP adapter. An HTTPS reverse proxy is required for phone access.
  * Each bearer owns one ordinary pinned-TLS multiplayer client. No new world rules or account DB. */
@@ -19,7 +20,25 @@ public final class MobileGateway implements AutoCloseable {
     }
     private final SessionProfile profile;
     private final HttpServer server;
-    private final ExecutorService executor=Executors.newFixedThreadPool(4);
+    private final ThreadPoolExecutor executor=new ThreadPoolExecutor(16,16,0,TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(128));
+    private final ExecutorService maintenance=new ThreadPoolExecutor(4,4,0,TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(256));
+    // At most ten workers in read/login admission or service. Four action
+    // workers and two other workers remain outside that budget.
+    private final Semaphore snapshots=new Semaphore(6,true), stateWaiters=new Semaphore(4), actions=new Semaphore(4);
+    private final LongAdder queuedReads=new LongAdder(), queueFull=new LongAdder(), queueTimeout=new LongAdder();
+    private final LongAdder hits=new LongAdder(), misses=new LongAdder(), visits=new LongAdder(),
+            bytes=new LongAdder(), omitted=new LongAdder(), moves=new LongAdder(), failures=new LongAdder();
+    private final AtomicLong gap=new AtomicLong(), peakQueue=new AtomicLong();
+    public Map<String,Long> metrics(){
+        return Map.ofEntries(Map.entry("sessions",(long)sessions.size()),Map.entry("hits",hits.sum()),
+                Map.entry("misses",misses.sum()),Map.entry("visits",visits.sum()),Map.entry("bytes",bytes.sum()),
+                Map.entry("omitted",omitted.sum()),Map.entry("moves",moves.sum()),Map.entry("failures",failures.sum()),
+                Map.entry("heartbeatGapNs",gap.get()),Map.entry("peakQueue",peakQueue.get()),
+                Map.entry("queuedReads",queuedReads.sum()),Map.entry("queueFull",queueFull.sum()),
+                Map.entry("queueTimeout",queueTimeout.sum()));
+    }
     private final ScheduledExecutorService cleanup=Executors.newScheduledThreadPool(2);
     private final Map<String,Session> sessions=new ConcurrentHashMap<>();
     private final Map<String,ArrayDeque<Long>> attempts=new LinkedHashMap<>();
@@ -40,7 +59,10 @@ public final class MobileGateway implements AutoCloseable {
         this.profile=Objects.requireNonNull(profile);
         this.sandbox=sandbox;this.city=city;this.fixtureFailure=fixtureFailure;this.fixtureCityStage=fixtureCityStage;
         server=HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(),port),32);
-        server.createContext("/mobile/v1/",this::handle);server.setExecutor(executor);
+        server.createContext("/mobile/v1/",this::handle);server.setExecutor(task->{
+            executor.execute(task);
+            peakQueue.accumulateAndGet(executor.getQueue().size(),Math::max);
+        });
         cleanup.scheduleAtFixedRate(this::maintain,1,1,TimeUnit.SECONDS);
         cleanup.scheduleAtFixedRate(()->sessions.values().forEach(Session::heartbeat),250,250,TimeUnit.MILLISECONDS);
     }
@@ -49,14 +71,18 @@ public final class MobileGateway implements AutoCloseable {
     private void maintain(){
         for(var e:sessions.entrySet()){
             Session session=e.getValue();
-            synchronized(session){
-                if(System.nanoTime()-session.lastUsed>idleNanos){
-                    if(sessions.remove(e.getKey(),session))session.close();
-                }else if(session.client.connected()){
-                    // World-event maintenance may wait on a snapshot; heartbeat runs independently.
-                    session.poll();
-                }
-            }
+            if(!session.scheduled.compareAndSet(false,true))continue;
+            try {
+                maintenance.execute(()->{
+                    try {
+                        synchronized(session){
+                            if(System.nanoTime()-session.lastUsed>idleNanos){
+                                if(sessions.remove(e.getKey(),session))session.close();
+                            }else if(session.client.connected())session.poll();
+                        }
+                    } finally {session.scheduled.set(false);}
+                });
+            } catch(RejectedExecutionException busy){session.scheduled.set(false);}
         }
     }
     private synchronized boolean authAllowed(String ip){
@@ -65,8 +91,27 @@ public final class MobileGateway implements AutoCloseable {
         if(attempts.size()>1024){var first=attempts.keySet().iterator();first.next();first.remove();}
         if(list.size()>=10)return false;list.addLast(now);return true;
     }
+    // Wait before locking any session. Timed acquisition (even at zero)
+    // respects the fair semaphore so new requests cannot jump the queue.
+    private boolean acquireState() throws InterruptedException {
+        if(snapshots.tryAcquire(0,TimeUnit.MILLISECONDS))return true;
+        if(!stateWaiters.tryAcquire()){
+            queueFull.increment();
+            return false;
+        }
+        try {
+            queuedReads.increment();
+            if(snapshots.tryAcquire(200,TimeUnit.MILLISECONDS))return true;
+            queueTimeout.increment();
+            return false;
+        } finally {stateWaiters.release();}
+    }
+
     private void handle(HttpExchange exchange)throws IOException{
         int code=200;Object result;
+        String login=null;
+        Semaphore permit=null;
+        try {
         try{
             if(!exchange.getRequestMethod().equals("POST"))throw new Failure(405,"Use POST");
             if(exchange.getRequestHeaders().containsKey("Origin"))throw new Failure(403,"Native clients only");
@@ -75,6 +120,8 @@ public final class MobileGateway implements AutoCloseable {
             var request=Json.object(new String(bytes,StandardCharsets.UTF_8));
             String path=exchange.getRequestURI().getPath();
             if(path.equals("/mobile/v1/login")){
+                if(!snapshots.tryAcquire(0,TimeUnit.MILLISECONDS))throw new Failure(503,"Snapshot busy");
+                permit=snapshots;
                 if(!authAllowed(exchange.getRemoteAddress().getAddress().getHostAddress()))throw new Failure(429,"Too many sign-in attempts; wait a minute");
                 if(connecting.incrementAndGet()>4){connecting.decrementAndGet();throw new Failure(503,"Sign-in busy");}
                 try{
@@ -83,7 +130,7 @@ public final class MobileGateway implements AutoCloseable {
                     if(target==null)throw new Failure(400,"Choose a game");
                     String name=Json.text(request,"username");char[] password=Json.text(request,"password").toCharArray();
                     MultiplayerClient client;
-                    try{client=new MultiplayerClient(target.host(),target.port(),name,password,Boolean.TRUE.equals(request.get("register")),target.fingerprint(),45000);}
+                    try{client=new MultiplayerClient(target.host(),target.port(),name,password,Boolean.TRUE.equals(request.get("register")),target.fingerprint(),45000,profile);}
                     catch(MultiplayerClient.AuthenticationException e){
                         if(SessionProfile.FULL.equals(e.getMessage()))throw new Failure(503,"Server full");
                         if(SessionProfile.SNAPSHOT_BUSY.equals(e.getMessage()))throw new Failure(503,"Sign-in busy");
@@ -92,17 +139,28 @@ public final class MobileGateway implements AutoCloseable {
                     catch(SocketTimeoutException e){throw new Failure(504,"Game sign-in timed out. Try again.");}
                     catch(IOException e){throw new Failure(503,"Game server connection failed. Try again.");}
                     finally{Arrays.fill(password,'\0');request.remove("password");}
+                    if((profile.mixed() || SessionProfile.mixed(client.serverProtocol)) && profile.version!=client.serverProtocol){
+                        client.close();throw new Failure(503,"Game profile mismatch");
+                    }
                     var session=new Session(client,target);byte[] token=new byte[32];random.nextBytes(token);String key=Base64.getUrlEncoder().withoutPadding().encodeToString(token);
                     synchronized(sessions){if(sessions.size()>=profile.capacity){session.close();throw new Failure(503,"Server full");}sessions.put(key,session);}
-                    result=Map.of("token",key,"state",session.state(Map.of()));
+                    login=key;
+                    synchronized(session){result=Map.of("token",key,"state",session.state(request,false));}
                 }finally{connecting.decrementAndGet();}
             }else{
                 String auth=exchange.getRequestHeaders().getFirst("Authorization");
                 String key=auth!=null && auth.startsWith("Bearer ")?auth.substring(7):"";
                 var session=sessions.get(key);
                 if(session==null)throw new Failure(401,"Session expired. Sign in again.");
+                if(path.equals("/mobile/v1/state")){
+                    if(!acquireState())throw new Failure(503,"Snapshot busy");
+                    permit=snapshots;
+                }else if(path.equals("/mobile/v1/action")){
+                    if(!actions.tryAcquire())throw new Failure(503,"Snapshot busy");
+                    permit=actions;
+                }
                 synchronized(session){
-                    if(System.nanoTime()-session.lastUsed>idleNanos || !session.client.connected()){
+                    if(sessions.get(key)!=session || System.nanoTime()-session.lastUsed>idleNanos || !session.client.connected()){
                         String reason=session.client.connected()?"Session idle limit reached":transportReason(session.client.status());
                         var fixtureCode=fixtureFailure.apply(session.target);
                         if(reason.equals("Game server transport closed") && fixtureCode!=null)reason="Synthetic server "+fixtureCode.name();
@@ -110,7 +168,7 @@ public final class MobileGateway implements AutoCloseable {
                     }
                     session.lastUsed=System.nanoTime();
                     result=switch(path){
-                        case "/mobile/v1/state" -> session.state(request);
+                        case "/mobile/v1/state" -> session.state(request,true);
                         case "/mobile/v1/move" -> {session.poll();if(!session.respawned)session.move(request);yield Map.of("status","moved");}
                         case "/mobile/v1/action" -> {
                             try { yield session.action(request); }
@@ -129,12 +187,24 @@ public final class MobileGateway implements AutoCloseable {
         }catch(Failure e){code=e.status;result=Map.of("error",e.getMessage());}
         catch(IllegalArgumentException e){code=400;result=Map.of("error","Invalid request");}
         catch(Exception e){code=503;result=Map.of("error","Game service unavailable");}
-        byte[] data=Json.write(result).getBytes(StandardCharsets.UTF_8);
+        byte[] data;
+        try {data=MobileResponse.encode(result,MobileResponse.MAX);}
+        catch(MobileResponse.Oversize tooLarge){
+            code=503;data=MobileResponse.encode(Map.of("error","Snapshot too large"),MobileResponse.MAX);
+        }
+        bytes.add(data.length);
+        if(code!=200)failures.increment();
         exchange.getResponseHeaders().set("Content-Type","application/json; charset=utf-8");
         exchange.getResponseHeaders().set("Cache-Control","no-store");
         exchange.getResponseHeaders().set("X-Content-Type-Options","nosniff");
         exchange.sendResponseHeaders(code,data.length);
-        try(var out=exchange.getResponseBody()){out.write(data);}finally{exchange.close();}
+        try(var out=exchange.getResponseBody()){out.write(data);}
+        if(code==200)login=null;
+        } finally {
+            if(login!=null){var abandoned=sessions.remove(login);if(abandoned!=null)abandoned.close();}
+            if(permit!=null)permit.release();
+            exchange.close();
+        }
     }
     private static final class Failure extends RuntimeException{final int status;Failure(int status,String message){super(message);this.status=status;}}
     private static String transportReason(String status){
@@ -151,6 +221,12 @@ public final class MobileGateway implements AutoCloseable {
     private final class Session implements AutoCloseable{
         final Target target;final MultiplayerClient client;final Terrain terrain;final WorldVoxels world;volatile Protocol.Pose pose;final Object poseLock=new Object();
         volatile long lastUsed=System.nanoTime();boolean respawned;long lastSequence=-1,lastCityReceipt;
+        final AtomicBoolean scheduled=new AtomicBoolean();
+        MobileSnapshot.Bounds cached;
+        byte[] cells;
+        String revision;
+        long lastScan;
+        int burst;
         Protocol.Pose lastSentPose;long lastPoseSend;
         Session(MultiplayerClient client,Target target){this.target=target;this.client=client;terrain=new Terrain(client.seed,client.generatorVersion);world=new WorldVoxels(terrain);client.initialEdits.forEach(world::apply);pose=client.spawn;}
         // Short transport lock never waits for world snapshots and does not extend HTTP idle expiry.
@@ -159,10 +235,19 @@ public final class MobileGateway implements AutoCloseable {
             // Coalesce phone updates instead of filling the TCP stream while city work blocks its reader.
             // Unchanged sessions retain a1Hz keepalive; changed poses send at most4Hz.
             if(client.connected() && (!pose.equals(lastSentPose) || now-lastPoseSend>=1_000_000_000L)){
-                client.move(pose);lastSentPose=pose;lastPoseSend=now;
+                if(client.offerMove(pose)){
+                    if(lastPoseSend!=0)gap.accumulateAndGet(now-lastPoseSend,Math::max);
+                    moves.increment();lastSentPose=pose;lastPoseSend=now;
+                }
             }
         }}
-        void poll(){client.poll(world::clearChunk,world::apply);if(client.respawn!=null){synchronized(poseLock){pose=client.respawn;}client.respawn=null;respawned=true;}}
+        void poll(){client.poll(p->{
+                if(cached!=null && cached.intersects(p))cached=null;
+                world.clearChunk(p);
+            },e->{
+                if(cached!=null && cached.contains(e.x(),e.y(),e.z()))cached=null;
+                world.apply(e);
+            });if(client.respawn!=null){synchronized(poseLock){pose=client.respawn;}client.respawn=null;respawned=true;}}
         void move(Map<String,Object> request){
             if(!request.containsKey("x"))return;
             if(request.containsKey("sequence")){
@@ -175,20 +260,44 @@ public final class MobileGateway implements AutoCloseable {
             if(Math.abs(x)>Terrain.LIMIT || Math.abs(z)>Terrain.LIMIT || y<Terrain.MIN_Y || y>terrain.maxY()+32 || Math.abs(pitch)>Math.toRadians(89) || !Float.isFinite(yaw) || !Float.isFinite(pitch))throw new IllegalArgumentException("Invalid pose");
             synchronized(poseLock){pose=new Protocol.Pose(client.id,x,y,z,(float)Math.toDegrees(yaw),(float)Math.toDegrees(pitch),0,0,false,0,0,false);}
         }
-        Map<String,Object> state(Map<String,Object> request){
-            poll();if(!respawned)move(request);var view=pose;
-            if(request.containsKey("focusX")){
+        Map<String,Object> state(Map<String,Object> request,boolean update) throws InterruptedException {
+            poll();if(update && !respawned)move(request);var view=pose;
+            if(update && request.containsKey("focusX")){
                 double x=Json.number(request,"focusX"),z=Json.number(request,"focusZ");
                 if(Math.abs(x)>Terrain.LIMIT-24 || Math.abs(z)>Terrain.LIMIT-24)throw new IllegalArgumentException("Invalid focus");
                 view=new Protocol.Pose(client.id,(float)x,terrain.surfaceHeight((int)x,(int)z)+1,(float)z,0,0,0,0,false,0,0,false);
             }
-            var result=MobileSnapshot.capture(world,terrain,view,client.inventory,client.health,client.city,client.notice(),16);
+            if(view.y()>Terrain.LEGACY_MAX_Y+8)throw new Failure(409,"Outside supported mobile height");
+            var bounds=MobileSnapshot.bounds(terrain,view,16);
+            if(profile.mixed()){
+                long until=System.nanoTime()+2_000_000_000L;
+                while(!client.covers(bounds.x0(),bounds.z0()) || !client.covers(bounds.x1(),bounds.z1())){
+                    if(!client.connected() || System.nanoTime()>until)throw new Failure(409,"Terrain unavailable here. Return to your player.");
+                    Thread.sleep(5);poll();
+                    if(respawned && pose!=view)return state(Map.of(),false);
+                }
+            }
+            if(respawned || !bounds.equals(cached)){
+                long now=System.nanoTime();
+                if(now-lastScan>=1_000_000_000L || lastScan==0){lastScan=now;burst=0;}
+                if(++burst>6)throw new Failure(429,"Terrain busy");
+                cells=MobileResponse.encode(MobileSnapshot.cells(world,bounds),2_000_000);
+                misses.increment();visits.add(bounds.visits());
+                cached=bounds;revision=UUID.randomUUID().toString();
+            }else hits.increment();
+            var result=MobileSnapshot.live(terrain,view,client.inventory,client.health,client.city,client.notice(),bounds);
+            if(Boolean.TRUE.equals(request.get("terrainCache"))){
+                result.put("terrainRevision",revision);
+                if(revision.equals(request.get("terrainRevision"))){omitted.increment();result.put("terrainOmitted",true);}
+                else result.put("cells",cells);
+            }else result.put("cells",cells);
             result.put("serverProtocol",client.serverProtocol);
             result.put("sessionLimit",client.sessionLimit);
             result.put("gatewayLimit",profile.capacity);
+            if(profile.mixed())result.put("planningRadius",48);
             result.put("pose",List.of(pose.x(),pose.y(),pose.z(),(float)Math.toRadians(pose.yaw()),(float)Math.toRadians(pose.pitch())));
             result.put("resetPose",respawned);respawned=false;
-            result.put("drops",client.drops.values().stream().map(d->Map.of("id",d.id(),"type",d.type(),"x",d.x(),"y",d.y(),"z",d.z())).toList());
+            result.put("drops",MobileSnapshot.rows(List.copyOf(client.drops.values()),d->Map.of("id",d.id(),"type",d.type(),"x",d.x(),"y",d.y(),"z",d.z())));
             result.put("players",client.players.values().stream().map(p->Map.of("id",p.id(),"name",client.names.getOrDefault(p.id(),"Player"),"x",p.x(),"y",p.y(),"z",p.z())).toList());
             return result;
         }
@@ -200,6 +309,7 @@ public final class MobileGateway implements AutoCloseable {
                     int x=Json.integer(request,"blockX"),y=Json.integer(request,"blockY"),z=Json.integer(request,"blockZ"),type=Json.integer(request,"type"),slot=Json.integer(request,"slot");
                     if(slot<0 || slot>=9 || type!=0 && type!=client.inventory.type(slot))throw new IllegalArgumentException("Invalid hotbar selection");
                     var edit=new Protocol.Edit(x,y,z,type);if(!edit.validFor(terrain.version))throw new IllegalArgumentException("Invalid edit");
+                    if(client.editPending())throw new Failure(409,"Edit pending; refresh before trying again");
                     sent=client.edit(edit,pose,slot);
                     long end=System.nanoTime()+Duration.ofSeconds(2).toNanos();
                     while(client.pending(edit) && client.connected() && System.nanoTime()<end){Thread.sleep(10);poll();}
@@ -232,11 +342,13 @@ public final class MobileGateway implements AutoCloseable {
                 default -> throw new IllegalArgumentException("Unsupported action");
             }
             if(!sent)throw new Failure(409,"Action unavailable; refresh the game");
-            return state(Map.of());
+            var snapshot=state(request,false);
+            if(kind.equals("edit"))snapshot.put("editAccepted",client.lastEditAccepted());
+            return snapshot;
         }
         public void close(){client.close();}
     }
-    @Override public void close(){server.stop(0);cleanup.shutdownNow();executor.shutdownNow();sessions.values().forEach(Session::close);sessions.clear();}
+    @Override public void close(){server.stop(0);cleanup.shutdownNow();executor.shutdownNow();maintenance.shutdownNow();sessions.values().forEach(Session::close);sessions.clear();}
     public static void main(String[] args)throws Exception{
         var opts=new HashMap<String,String>();for(int i=0;i<args.length;i+=2){if(i+1>=args.length)throw new IllegalArgumentException("Each option needs a value");opts.put(args[i],args[i+1]);}
         String host=opts.getOrDefault("--server","127.0.0.1");

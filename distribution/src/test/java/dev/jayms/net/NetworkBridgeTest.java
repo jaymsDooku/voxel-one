@@ -35,7 +35,7 @@ class NetworkBridgeTest {
     private MultiplayerServer start(SessionProfile profile, Path save, MultiplayerServer.Streams streams) throws Exception {
         var server = new MultiplayerServer("127.0.0.1",0,save,accounts,tls.context(),
                 Terrain.DEFAULT_SEED,GameConfig.sandbox(),ProductionCatalog.cityGame(),3,streams,profile,
-                profile == SessionProfile.DETAIL ? Subscriptions.Mode.FILTER : Subscriptions.Mode.OFF);
+                profile.detail() ? Subscriptions.Mode.FILTER : Subscriptions.Mode.OFF);
         var listener = new FutureTask<Void>(() -> { server.run(); return null; });
         new Thread(listener).start();
         return server;
@@ -133,7 +133,7 @@ class NetworkBridgeTest {
                 until(() -> a.bridge()!=null && a.bridge().displacement()<0,a,b);
                 // Occupancy pauses settlement while the observer crosses interest boundaries.
                 a.move(spectator(a,15.5f,76,24.5f));
-                until(() -> b.players.get(a.id).y()==76,a,b);
+                until(() -> b.players.containsKey(a.id) && b.players.get(a.id).y()==76,a,b);
                 b.move(spectator(b,48.5f,81,27.5f));
                 until(() -> b.bridge()==null,a,b);
                 assertNotNull(a.bridge());

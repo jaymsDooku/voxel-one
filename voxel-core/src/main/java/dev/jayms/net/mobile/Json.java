@@ -31,7 +31,14 @@ public final class Json {
     }
     public static Map<String,Object> object(String text) {
         if (text.length() > 8192) throw new IllegalArgumentException("Request too large");
-        var parser = new Parser(text); Object value = parser.value(0); parser.space();
+        return decode(text,128);
+    }
+    public static Map<String,Object> response(String text) {
+        if(text.length()>8_000_000)throw new IllegalArgumentException("Response too large");
+        return decode(text,120_000);
+    }
+    private static Map<String,Object> decode(String text,int max) {
+        var parser = new Parser(text,max); Object value = parser.value(0); parser.space();
         if (parser.pos != text.length() || !(value instanceof Map<?,?>)) throw new IllegalArgumentException("Invalid JSON object");
         @SuppressWarnings("unchecked") var result = (Map<String,Object>) value;
         return result;
@@ -50,8 +57,9 @@ public final class Json {
         return (int)n;
     }
     private static final class Parser {
+        private static final java.util.regex.Pattern NUMBER=java.util.regex.Pattern.compile("-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][+-]?[0-9]+)?");
         final String text; int pos;
-        Parser(String text) { this.text=text; }
+        final int max; Parser(String text,int max) { this.text=text; this.max=max; }
         void space() { while(pos<text.length() && " \r\n\t".indexOf(text.charAt(pos))>=0) pos++; }
         char take() { if(pos>=text.length()) throw new IllegalArgumentException("Invalid JSON"); return text.charAt(pos++); }
         boolean accept(char c) { space(); if(pos<text.length() && text.charAt(pos)==c) {pos++;return true;}return false; }
@@ -67,12 +75,12 @@ public final class Json {
             }
             if(c=='[') {
                 pos++;var a=new ArrayList<Object>();if(accept(']'))return a;
-                do {a.add(value(depth+1));if(a.size()>128)throw new IllegalArgumentException("Array too long");}while(accept(','));expect(']');return a;
+                do {a.add(value(depth+1));if(a.size()>max)throw new IllegalArgumentException("Array too long");}while(accept(','));expect(']');return a;
             }
             for(String literal:List.of("true","false","null"))if(text.startsWith(literal,pos)){pos+=literal.length();return literal.equals("null")?null:literal.equals("true");}
             int start=pos;while(pos<text.length() && "-+0123456789.eE".indexOf(text.charAt(pos))>=0)pos++;
             String n=text.substring(start,pos);
-            if(!n.matches("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?"))throw new IllegalArgumentException("Invalid number");
+            if(!NUMBER.matcher(n).matches())throw new IllegalArgumentException("Invalid number");
             double d=Double.parseDouble(n);if(!Double.isFinite(d))throw new IllegalArgumentException("Invalid number");return d;
         }
         String string() {

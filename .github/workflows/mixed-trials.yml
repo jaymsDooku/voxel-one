@@ -1,0 +1,117 @@
+name: Mixed client trials
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [net/13-mixed-gateway]
+    paths: [.github/workflows/mixed-trials.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mixed-trials-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sandbox256:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[mixed-trial]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GAME: sandbox
+      PLAYERS: '256'
+    steps: &trial
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Prepare Maven and Temurin 21
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          test "$(nproc)" -ge 4 || { echo "::error::Four CPUs required"; exit 1; }
+          mkdir "$RUNNER_TEMP/evidence"
+          docker build --quiet -t mixed-trial - <<'DOCKER'
+          FROM maven:3.9.11-eclipse-temurin-21
+          RUN apt-get update && apt-get install -y --no-install-recommends git python3 \
+              && rm -rf /var/lib/apt/lists/*
+          DOCKER
+
+      - name: Run full trial and check evidence
+        timeout-minutes: 165
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The verifier reads cgroup v2 itself. Set real limits on all three JVMs together.
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL \
+            --security-opt no-new-privileges --cpus 4 --memory 16g --memory-swap 16g \
+            --pids-limit 4096 --ulimit nofile=16384:16384 --ulimit nproc=4096:4096 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/source" --workdir /source \
+            --mount "type=bind,src=$RUNNER_TEMP/evidence,dst=/evidence" \
+            --env GAME --env PLAYERS --env HOME=/tmp/home --env MAVEN_OPTS=-Duser.home=/tmp/home \
+            --entrypoint /bin/bash mixed-trial -euo pipefail -c '
+              mkdir -p "$HOME"
+              test "$(cat /sys/fs/cgroup/cpu.max)" = "400000 100000" &&
+              test "$(cat /sys/fs/cgroup/memory.max)" = 17179869184 &&
+              test "$(cat /sys/fs/cgroup/pids.max)" = 4096 &&
+              test "$(ulimit -n)" -ge 16384 &&
+              test "$(ulimit -u)" -ge 4096 ||
+                { echo "::error::Runner cannot supply verified trial limits"; exit 1; }
+              test -z "$(git status --porcelain)"
+              trace="/evidence/$GAME$PLAYERS.jsonl"
+              if ! python3 deploy/mixed/run.py full "$trace" "$GAME" "$PLAYERS" >/tmp/trial.log 2>&1; then
+                if grep -q "state status 503 SNAPSHOT_BUSY" /tmp/trial.log; then
+                  echo "::error::State read refused after bounded snapshot admission."
+                elif grep -q "state status 503 SNAPSHOT_TOO_LARGE" /tmp/trial.log; then
+                  echo "::error::State response exceeded the UTF-8 byte budget."
+                elif grep -q "state status 503 SERVICE_UNAVAILABLE" /tmp/trial.log; then
+                  echo "::error::Gateway reported a game service failure during a state read."
+                elif grep -q "state status 503" /tmp/trial.log; then
+                  echo "::error::Unclassified state read failure (HTTP 503)."
+                elif grep -q "edit convergence timeout" /tmp/trial.log; then
+                  echo "::error::Edit failed the three-second convergence bound."
+                elif grep -q "OutOfMemoryError" /tmp/trial.log; then
+                  echo "::error::JVM allocation or thread creation failed."
+                elif grep -q "AssertionError: lost " /tmp/trial.log; then
+                  echo "::error::Unexpected desktop disconnect."
+                elif test -s "$trace"; then
+                  echo "::error::Trial incomplete. Inspect the last complete JSONL sample."
+                else
+                  echo "::error::Build, focused checks or clean checkout validation failed before trace creation."
+                fi
+                exit 1
+              fi
+              test -z "$(git status --porcelain)"
+              python3 deploy/mixed/verify.py "$trace"
+            '
+
+      - name: Retain complete or partial measurement
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mixed-${{ env.GAME }}${{ env.PLAYERS }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/evidence/${{ env.GAME }}${{ env.PLAYERS }}.jsonl
+          if-no-files-found: warn
+          retention-days: 3
+
+  city128:
+    needs: sandbox256
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GAME: city
+      PLAYERS: '128'
+    steps: *trial
+
+  city256:
+    needs: city128
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GAME: city
+      PLAYERS: '256'
+    steps: *trial
