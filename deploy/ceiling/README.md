@@ -66,3 +66,10 @@ simulation ceiling. This short diagnostic cannot certify capacity.
   convergence deadline, missing wire neighbor, missing playback, offer failure,
   disconnect, session count, relay error, unfinished edit and storage failure.
   Zero means no classified assertion.
+
+After downloading a run, use
+`python3 -B deploy/ceiling/summarize.py RUN_DIRECTORY FULL_GIT_SHA` to recheck
+the individual artifacts and print one summary per completed job. It accepts
+nested `ceiling.json` or flat `ceiling-*.json` files. Window and join arrays
+show p50, p95 and p99 milliseconds. Save overlap groups entire seconds with
+capture or writer completions and cannot by itself establish causality.

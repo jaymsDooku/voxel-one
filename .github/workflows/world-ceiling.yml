@@ -1,3 +1,4 @@
+# The 256-player pilot completed with 76,800 movements in run 49920757135.
 name: Single Sandbox world ceiling
 on:
   workflow_dispatch:
