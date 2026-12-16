@@ -141,6 +141,11 @@ public final class TemporalPost implements AutoCloseable {
         return exposure;
     }
 
+    long historyBytes() {
+        // Two RGBA16F/R32F targets at output resolution, even for scaled scenes.
+        return 2L * width * height * 12;
+    }
+
     public int historyFrames() {
         return frame;
     }

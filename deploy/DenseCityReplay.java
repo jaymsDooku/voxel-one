@@ -26,6 +26,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
     private PrintWriter intervals;
     private java.lang.reflect.Method traceFrame;
     private final Properties metadata=new Properties();
+    private final Properties sceneStats=new Properties();
     private final Schedule schedule;
     private View point;
     private int actionIndex;
@@ -347,6 +348,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
                 RenderPipeline.class.getMethod("stopTrace").invoke(pipeline);
                 if (glGetError()!=GL_NO_ERROR) throw new AssertionError("GL error closing GPU trace");
             }
+            collectSceneStats();
             done=true;
             glfwSetWindowShouldClose(handle,true);
             return;
@@ -523,6 +525,18 @@ public final class DenseCityReplay implements Main.FrameObserver {
         } catch(IOException ignored) { System.out.println(field+" unavailable"); }
     }
 
+    private void collectSceneStats() throws ReflectiveOperationException {
+        boolean requested=Boolean.getBoolean("voxel.directScene");
+        sceneStats.setProperty("direct_requested",""+requested);
+        try {
+            for (String key:List.of("directFinishes","finishBlits","waterBlits","sceneBytes"))
+                sceneStats.setProperty(key,""+RenderPipeline.class.getMethod(key).invoke(pipeline));
+        } catch (NoSuchMethodException previousClient) {
+            // Old clients have no counters. Never infer measurements from flags.
+            if (requested) throw previousClient;
+        }
+    }
+
     private void report() throws Exception {
         if (BACKLOG) {
             System.out.printf("backlog_replaced=%d last_index=%d peak_waiting=%d peak_queued=%d%n",
@@ -551,6 +565,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
 
         // Only publish the completion marker after every functional gate and reload passed.
         var result=new Properties();
+        result.putAll(sceneStats);
         result.setProperty("complete","true");
         if (BACKLOG) {
             result.setProperty("backlog_replaced",""+backlogReplaced);

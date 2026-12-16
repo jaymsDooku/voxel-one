@@ -42,6 +42,30 @@ public class RenderingSmoke {
         clean("Held lighting texture restoration");
     }
 
+    static void checkWaterBindings(RenderPipeline renderer, boolean optics) throws Exception {
+        require(glGetInteger(GL_ACTIVE_TEXTURE)==GL_TEXTURE0, "Water resets active unit");
+        int[] viewport=new int[4];
+        glGetIntegerv(GL_VIEWPORT,viewport);
+        require(viewport[0]==0 && viewport[1]==0 && viewport[2]==renderer.actualWidth()
+                && viewport[3]==renderer.actualHeight(),"Restored water viewport");
+        Object targets=field(renderer,"targets");
+        boolean direct=Boolean.getBoolean("voxel.directScene") && renderer.samples==1;
+        require((boolean)field(targets,"direct")==direct,"Scene path selection");
+        Object resolved=field(targets,"resolved");
+        int draw=direct ? (int)field(resolved,"framebuffer") : (int)field(targets,"framebuffer");
+        require(glGetInteger(GL_DRAW_FRAMEBUFFER_BINDING)==draw && glGetInteger(GL_READ_FRAMEBUFFER_BINDING)==draw,
+                "Restored scene framebuffer");
+        Object snapshot=direct ? field(targets,"water") : resolved;
+        if (optics) require(snapshot!=null && (int)field(snapshot,"framebuffer")!=draw,"Distinct snapshot");
+        for (int unit=1;unit<=2;unit++) {
+            glActiveTexture(GL_TEXTURE0+unit);
+            int texture=glGetInteger(GL_TEXTURE_BINDING_2D);
+            require(texture==(optics ? (int)field(snapshot,unit==1?"color":"depth") : 0),"Water sampler "+unit);
+            if (direct) require(texture!=(int)field(resolved,unit==1?"color":"depth"),"No feedback");
+        }
+        glActiveTexture(GL_TEXTURE0);
+    }
+
     static void checkTargetResize(RenderPipeline renderer) {
         float previousScale = renderer.settings.renderScale;
         try {
@@ -391,9 +415,28 @@ public class RenderingSmoke {
             require(floorVertices>=4&&wallVertices>=4,"Textured submerged floor and wall survive meshing");
             eye.set(8.5f,77,15);view.identity().lookAt(eye,new Vector3f(8.5f,73,11.5f),new Vector3f(0,1,0));rendering.resetHistory();
             rendering.begin(WIDTH,HEIGHT,projection,view,eye,false,shader);camera(shader,projection,view);drawWorld(world,shader,rendering);
-            rendering.water(world,models,projection,view,eye);rendering.finish();glFinish();
+            long oldBlits=rendering.finishBlits(),oldDirect=rendering.directFinishes(),oldWater=rendering.waterBlits();
+            rendering.settings.water=true;
+            rendering.water(world,models,projection,view,eye);
+            checkWaterBindings(rendering,true);
+            rendering.finish();
+            glFinish();
             BufferedImage wet=capture();require(differences(beforeDecal,wet)>20,"Water reflection/refraction changes the scene");
             ImageIO.write(wet,"png",output.resolve("rendering-water.png").toFile());
+            rendering.settings.water=false;
+            rendering.begin(WIDTH,HEIGHT,projection,view,eye,false,shader);
+            camera(shader,projection,view);
+            drawWorld(world,shader,rendering);
+            rendering.water(world,models,projection,view,eye);
+            checkWaterBindings(rendering,false);
+            rendering.finish();
+            rendering.settings.water=true;
+            boolean direct=Boolean.getBoolean("voxel.directScene") && rendering.samples==1;
+            require(rendering.waterBlits()==oldWater+1 && rendering.finishBlits()==oldBlits+(direct?0:2)
+                    && rendering.directFinishes()==oldDirect+(direct?2:0),"Optics toggle blit counts");
+            System.out.printf("Water checks direct=%b samples=%d finishBlits=%d waterBlits=%d sceneBytes=%d%n",
+                    direct,rendering.samples,rendering.finishBlits()-oldBlits,rendering.waterBlits()-oldWater,
+                    rendering.sceneBytes());
             rendering.settings.taa=true;rendering.settings.autoExposure=true;rendering.resetHistory();
             float oldExposure=rendering.exposure();
             for(int i=0;i<12;i++){
