@@ -10,6 +10,7 @@ import static java.lang.System.nanoTime;
 /** Delay ordered, opaque TLS chunks in both directions, without adding a sleep per packet. */
 final class TrialRelay implements AutoCloseable {
     private final long delayNanos;
+    private final boolean drainWrites;
     final Selector selector = Selector.open();
     final int[] ports;
     final int groups;
@@ -22,7 +23,33 @@ final class TrialRelay implements AutoCloseable {
     private final PriorityQueue<Chunk> queue = new PriorityQueue<>(Comparator.comparingLong(Chunk::due));
     private final Deque<ByteBuffer> pool = new ArrayDeque<>();
     private record Chunk(End from, ByteBuffer data, long due) {}
+    // One FIFO per direction for the movement relay. Keep the partially written
+    // head in place, including when successive reads have identical deadlines.
+    static final class Writes {
+        private record Part(long due, ByteBuffer bytes) {}
+        private final Deque<Part> pending = new ArrayDeque<>();
+
+        void add(long due, ByteBuffer bytes) {
+            if (pending.size() >= 128) throw new IllegalStateException("Relay overflow");
+            pending.addLast(new Part(due,bytes));
+        }
+
+        boolean empty() { return pending.isEmpty(); }
+
+        // A short or zero write leaves the channel's advanced position intact.
+        // Return to the existing selector loop so the reverse direction can run.
+        ByteBuffer write(long now, WritableByteChannel channel) throws IOException {
+            var head = pending.peekFirst();
+            if (head == null || now-head.due < 0) return null;
+            if (now-head.due >= 2_000_000_000L) throw new IllegalStateException("Relay write stalled");
+            channel.write(head.bytes);
+            return head.bytes.hasRemaining() ? null : pending.removeFirst().bytes;
+        }
+    }
+
     private static class End {
+        Writes writes;
+        boolean outputClosed;
         SelectionKey key;
         End other;
         boolean blocked, eof;
@@ -35,10 +62,16 @@ final class TrialRelay implements AutoCloseable {
     }
 
     TrialRelay(int target, int count, int groups) throws IOException {
-        this(target,count,groups,25_000_000);
+        // Load trials measure backpressure and must fail immediately on a short write.
+        this(target,count,groups,25_000_000,false);
     }
 
     TrialRelay(int target, int count, int groups, long delayNanos) throws IOException {
+        this(target,count,groups,delayNanos,true);
+    }
+
+    private TrialRelay(int target, int count, int groups, long delayNanos, boolean drainWrites) throws IOException {
+        this.drainWrites = drainWrites;
         this.delayNanos = delayNanos;
         ports = new int[count];
         this.groups = groups;
@@ -56,6 +89,7 @@ final class TrialRelay implements AutoCloseable {
 
     End register(SocketChannel socket) throws IOException {
         var end = new End();
+        if (drainWrites) end.writes = new Writes();
         socket.setOption(StandardSocketOptions.TCP_NODELAY, true);
         end.key = socket.configureBlocking(false).register(selector, SelectionKey.OP_READ, end);
         return end;
@@ -96,12 +130,35 @@ final class TrialRelay implements AutoCloseable {
         if (n < 0) {
             end.eof = true;
             end.key.interestOps(0);
-            if (end.pending == 0) disconnect(end);
+            if (!drainWrites && end.pending == 0) disconnect(end);
             pool.push(data);
         } else if (n == 0) pool.push(data);
+        else if (drainWrites) end.writes.add(nanoTime()+delayNanos,data.flip());
         else {
             end.pending++;
             queue.add(new Chunk(end, data.flip(), nanoTime() + delayNanos));
+        }
+    }
+
+    private void flushMovement() throws IOException {
+        for (var key : selector.keys()) {
+            if (!key.isValid() || !(key.attachment() instanceof End end)) continue;
+            try {
+                ByteBuffer sent;
+                while ((sent=end.writes.write(nanoTime(),end.other.socket())) != null) {
+                    pool.push(sent);
+                    forwarded++;
+                }
+                // A FIN belongs behind every byte from its source. Preserve the
+                // reverse stream until it too has reached EOF and drained.
+                if (end.eof && end.writes.empty() && !end.outputClosed) {
+                    end.other.socket().shutdownOutput();
+                    end.outputClosed = true;
+                    if (end.other.outputClosed) disconnect(end);
+                }
+            } catch (IOException closed) {
+                disconnect(end);
+            }
         }
     }
 
@@ -138,7 +195,8 @@ final class TrialRelay implements AutoCloseable {
                         }
                     }
                     selector.selectedKeys().clear();
-                    flush();
+                    if (drainWrites) flushMovement();
+                    else flush();
                 }
             } finally {
                 for (var key : selector.keys()) key.channel().close();
