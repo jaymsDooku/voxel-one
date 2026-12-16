@@ -155,9 +155,27 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
 
     public MultiplayerClient(String host, int port, String username, char[] password, boolean register,
             String fingerprint, int loginReadTimeoutMillis, SessionProfile gatewayProfile) throws IOException {
+        this(host,port,username,password,register,fingerprint,loginReadTimeoutMillis,gatewayProfile,null,null);
+    }
+
+    public MultiplayerClient(String host, int port, String username, char[] password, boolean register,
+            String fingerprint, int loginReadTimeoutMillis, SessionProfile gatewayProfile,
+            WorldDirectory directory, dev.jayms.GameIdentity game) throws IOException {
         if(loginReadTimeoutMillis<1 || loginReadTimeoutMillis>45000)
             throw new IllegalArgumentException("Invalid login read deadline");
-        Connection connection = authenticate(host, port, username, password, register, fingerprint, loginReadTimeoutMillis,gatewayProfile);
+        var entry = directory == null ? null : directory.endpoint(game,host,port);
+        if (entry != null && (register || !entry.pin().equals(fingerprint)))
+            throw new AuthenticationException("Directory requires a matching pin and existing account");
+        Connection connection;
+        try {
+            connection = authenticate(host,port,username,password,register,fingerprint,
+                    loginReadTimeoutMillis,gatewayProfile,entry);
+        } catch (AuthenticationException refusal) {
+            if (entry == null || !refusal.getMessage().startsWith(WorldDirectory.HOME)) throw refusal;
+            var home = directory.lookup(game, refusal.getMessage().substring(WorldDirectory.HOME.length()));
+            connection = authenticate(home.host(),home.port(),username,password,false,home.pin(),
+                    loginReadTimeoutMillis,gatewayProfile,home);
+        }
         socket = connection.socket();
         in = connection.in();
         out = connection.out();
@@ -260,7 +278,8 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
 
     private static Connection authenticate(
             String host, int port, String username, char[] password, boolean register,
-            String fingerprint, int loginReadTimeoutMillis, SessionProfile gatewayProfile) throws IOException {
+            String fingerprint, int loginReadTimeoutMillis, SessionProfile gatewayProfile,
+            WorldDirectory.Entry entry) throws IOException {
         boolean negotiated = false;
         int requested = gatewayProfile!=null && gatewayProfile.mixed() ? gatewayProfile.version : Protocol.VERSION;
         for (;;) {
@@ -269,15 +288,20 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             try {
                 var in = new DataInputStream(new BufferedInputStream(socket.getInputStream()));
                 var out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
-                out.writeInt(Protocol.MAGIC);
+                int header = entry == null ? Protocol.MAGIC : WorldDirectory.MAGIC;
+                out.writeInt(header);
                 out.writeInt(requested);
+                if (entry != null) {
+                    out.writeUTF(entry.game().key);
+                    out.writeUTF(entry.id());
+                }
                 out.writeByte((register ? Protocol.REGISTER : Protocol.LOGIN) | (negotiated ? MovementWire.LOGIN_FLAG : 0));
                 out.writeUTF(username);
                 out.writeUTF(new String(password));
                 out.flush();
                 int magic = in.readInt();
                 int version = in.readInt();
-                if (magic != Protocol.MAGIC) throw new IOException("Invalid server protocol header");
+                if (magic != header) throw new IOException("Invalid server protocol header");
                 // Protocols 14/15 use frame format 6; reviewed aviation protocol 22 uses format 12.
                 // Reconnect because old servers close on mismatch.
                 if (requested == Protocol.VERSION && version >= Protocol.CITY_BASE_VERSION

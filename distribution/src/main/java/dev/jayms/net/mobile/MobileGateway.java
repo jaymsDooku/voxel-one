@@ -130,7 +130,8 @@ public final class MobileGateway implements AutoCloseable {
                     if(target==null)throw new Failure(400,"Choose a game");
                     String name=Json.text(request,"username");char[] password=Json.text(request,"password").toCharArray();
                     MultiplayerClient client;
-                    try{client=new MultiplayerClient(target.host(),target.port(),name,password,Boolean.TRUE.equals(request.get("register")),target.fingerprint(),45000,profile);}
+                    try{client=new MultiplayerClient(target.host(),target.port(),name,password,Boolean.TRUE.equals(request.get("register")),target.fingerprint(),45000,profile,
+                            WorldDirectory.configured(),dev.jayms.GameIdentity.parse(game));}
                     catch(MultiplayerClient.AuthenticationException e){
                         if(SessionProfile.FULL.equals(e.getMessage()))throw new Failure(503,"Server full");
                         if(SessionProfile.SNAPSHOT_BUSY.equals(e.getMessage()))throw new Failure(503,"Sign-in busy");

@@ -200,6 +200,9 @@ public final class LoginDialog {
                                             explicitPin == null
                                                     ? settings.getProperty(key)
                                                     : explicitPin;
+                                    var directory = dev.jayms.net.WorldDirectory.configured();
+                                    if (directory != null && explicitPin == null)
+                                        pin = directory.endpoint(GameIdentity.of(citySelected),address,number).pin();
                                     if (pin == null) {
                                         String observed = SecureTransport.inspect(address, number);
                                         boolean[] approved = {false};
@@ -243,7 +246,8 @@ public final class LoginDialog {
                                     }
                                     MultiplayerClient client =
                                             new MultiplayerClient(
-                                                    address, number, name, secret, create, pin);
+                                                    address, number, name, secret, create, pin,
+                                                    15000,null,directory,GameIdentity.of(citySelected));
                                     if (client.city.config().city() != citySelected) {
                                         client.close();
                                         throw new IOException("Server runs " + GameIdentity.of(client.city.config().city()).title
