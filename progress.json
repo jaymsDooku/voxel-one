@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T22:49:14+00:00",
+  "updatedAt": "2026-12-16T22:53:32+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9699,11 +9699,21 @@
           "kind": "link",
           "label": "Trial report",
           "url": "https://github.com/jaymsDooku/voxel-one/blob/ab68405957a6cf5cd0be7c798993af5381724566/deploy/ceiling/NET-20.md"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49922762345"
+        },
+        {
+          "kind": "link",
+          "label": "Results and replay",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/3f684ec594d9f6714fecc7e6f8c8b1f1b19b73aa/deploy/ceiling/NET-20.md"
         }
       ],
-      "status": "in_progress",
-      "note": "Reviewer verified all 13 traces and the offline replay. At 20 Hz both 256-player runs stayed within budget, 512 missed latency and CPU targets, and 1,000 hit an edit deadline. Linux and Windows checks are running.",
-      "updatedAt": "2026-12-16T22:43:36+00:00"
+      "status": "complete",
+      "note": "Merged after independent review and passing Linux, Windows and browser checks. Both 256-player diagnostics stayed within budget at 20 Hz. The first breach was at 512. Shared host saturation prevents attributing a 1,000-player limit to simulation.",
+      "updatedAt": "2026-12-16T22:53:32+00:00"
     },
     {
       "id": "alpine-subcell-relief",
