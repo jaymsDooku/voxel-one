@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T15:07:59+00:00",
+  "updatedAt": "2026-12-16T15:17:44+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9414,11 +9414,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/238"
+        },
+        {
+          "kind": "link",
+          "label": "Changes and review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/438"
+        },
+        {
+          "kind": "link",
+          "label": "Hosted pilot",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49830552528"
         }
       ],
       "status": "in_progress",
-      "note": "Planning a two-hour concurrent test across eight independent worlds, followed by drain, replacement, saved-state checks and timed reconnects.",
-      "updatedAt": "2026-12-16T15:06:25+00:00"
+      "note": "Local 125-player restore passed with matching save digests in 47.73 seconds. Independent review and a two-host pilot have started. Full concurrent evidence remains pending.",
+      "updatedAt": "2026-12-16T15:17:44+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
