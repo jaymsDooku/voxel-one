@@ -53,6 +53,63 @@ final class DetailBudget {
         return view;
     }
 
+    /** One workspace per receiver. Reuse the previous order, never previous
+     * distances. Membership is symmetric and can change between two calls. */
+    static final class Ranking {
+        private static final class Entry implements Comparable<Entry> {
+            final Integer id;
+            double distance;
+            boolean selected;
+
+            Entry(Integer id) { this.id = id; }
+
+            public int compareTo(Entry other) {
+                int byDistance = Double.compare(distance, other.distance);
+                return byDistance != 0 ? byDistance : Integer.compare(id, other.id);
+            }
+        }
+
+        private final Map<Integer,Entry> members = new HashMap<>();
+        private Entry[] order = new Entry[0];
+        private int size, near;
+
+        void update(Protocol.Pose observer, Set<Integer> eligible,
+                    java.util.function.Function<Integer,Protocol.Pose> lookup) {
+            if (order.length != eligible.size() || !members.keySet().containsAll(eligible)) {
+                members.clear();
+                order = new Entry[eligible.size()];
+                int i = 0;
+                for (Integer id : eligible) {
+                    var entry = new Entry(id);
+                    order[i++] = entry;
+                    members.put(id, entry);
+                }
+            }
+            boolean sorted = true;
+            int within = 0;
+            Entry previous = null;
+            for (Entry entry : order) {
+                entry.distance = distance(observer, lookup.apply(entry.id));
+                if (entry.distance <= 256) within++;
+                if (sorted && previous != null && previous.compareTo(entry) > 0) sorted = false;
+                previous = entry;
+            }
+            if (!sorted) Arrays.sort(order);
+            near = Math.min(order.length, Math.max(NEAR, within));
+            size = Math.min(order.length, near + FAR);
+            for (int i = 0; i < order.length; i++) order[i].selected = i < size;
+        }
+
+        Integer id(int index) { return order[index].id; }
+        int size() { return size; }
+        int near() { return near; }
+
+        boolean contains(Integer id) {
+            Entry entry = members.get(id);
+            return entry != null && entry.selected;
+        }
+    }
+
     static boolean due(boolean distant, int id, long tick) {
         return !distant || (tick & 3) == (id & 3);
     }

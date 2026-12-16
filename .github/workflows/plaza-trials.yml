@@ -45,7 +45,7 @@ jobs:
               && rm -rf /var/lib/apt/lists/*
           DOCKER
 
-      - name: Run 20 Hz desktop and HTTP market
+      - name: Run 20 Hz market with per-source pose ages
         shell: bash
         run: |
           set -euo pipefail

@@ -25,6 +25,31 @@ class CrowdViewTest {
     }
     static double length(Protocol.Pose p){return Math.sqrt(p.x()*p.x()+p.y()*p.y()+p.z()*p.z());}
 
+    @Test void reusedRankingMatchesFullOrderAcrossMotionAndChurn(){
+        var ranking=new DetailBudget.Ranking();
+        var actors=new LinkedHashMap<Integer,Protocol.Pose>();
+        var random=new Random(236);
+        int id=5000;
+        for(int tick=0;tick<1400;tick++){
+            if(tick%350==0)actors.clear();
+            if(tick%5==4 && actors.size()>0)actors.remove(actors.keySet().iterator().next());
+            for(int j=0;j<3 && actors.size()<255;j++){
+                id+=17;
+                actors.put(id,new Protocol.Pose(id,16,0,0,0,0));
+            }
+            if(tick%4==0)actors.replaceAll((key,old)->new Protocol.Pose(key,
+                    random.nextInt(81)-40,random.nextInt(17)-8,random.nextInt(81)-40,0,0));
+            var observer=tick%6==0?new Protocol.Pose(0,-20,8,3,0,0):eye;
+            var reference=DetailBudget.rank(observer,actors.keySet(),actors::get);
+            ranking.update(observer,actors.keySet(),actors::get);
+            assertEquals(reference.size(),ranking.size());
+            assertEquals(Collections.frequency(reference.values(),false),ranking.near());
+            int pos=0;
+            for(Integer selected:reference.keySet())assertEquals(selected,ranking.id(pos++));
+            for(Integer key:actors.keySet())assertEquals(reference.containsKey(key),ranking.contains(key));
+        }
+    }
+
     @Test void reliableAdmissionMatchesFullRankAtTiesAndOverflow(){
         var roster=new HashMap<Integer,Protocol.Pose>();
         var work=new CrowdWork();

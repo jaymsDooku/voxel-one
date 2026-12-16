@@ -7,7 +7,8 @@ import static dev.jayms.net.AdmissionStage.check;
 /** Central observer, completion time on the generator clock. */
 final class PlazaSight {
     final PlazaMetrics counts=new PlazaMetrics();
-    final Histogram[] ages={new Histogram(),new Histogram()};
+    final Histogram[] ages=tiers(),desktop=tiers(),gateway=tiers();
+    static Histogram[] tiers(){return new Histogram[]{Plaza.longHistogram(),Plaza.longHistogram()};}
     final int[] updates=new int[2],last=new int[256];
     int unmatched,stale;
 
@@ -24,6 +25,7 @@ final class PlazaSight {
         if(a==0 || b==0 || b>end){unmatched++;return;}
         long age=end-a-(long)((b-a)*(seq-lo)/Math.max(1,hi-lo));
         ages[tier].add(age);
+        (trial.phones[i]==null?desktop:gateway)[tier].add(age);
         if(age>500_000_000L)stale++;
         if(lo>last[i])updates[tier]++;
         last[i]=lo;
@@ -55,6 +57,8 @@ final class PlazaSight {
         for(int i=0;i<2;i++){
             String key=i==0?"full":"simple";
             result.put(key+"AgeMs",ages[i].report());
+            result.put(key+"DesktopSourceMs",desktop[i].report());
+            result.put(key+"GatewaySourceMs",gateway[i].report());
             result.put(key+"Changes",updates[i]);
         }
         result.put("unmatched",unmatched);result.put("over500ms",stale);

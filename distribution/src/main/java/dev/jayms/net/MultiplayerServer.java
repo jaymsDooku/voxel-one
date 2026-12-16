@@ -296,7 +296,10 @@ public final class MultiplayerServer implements AutoCloseable {
         if (profile.detail() && !filtering)
             throw new IllegalArgumentException("Detail and mixed sessions require --subscriptions filter");
         subscriptions = mode == Subscriptions.Mode.OFF ? null : new Subscriptions(spatial,
-                id -> peers.containsKey(id) ? peers.get(id).pose : null, drops::get, 32, 40);
+                id -> {
+                    Peer actor = peers.get(id);
+                    return actor == null ? null : actor.pose;
+                }, drops::get, 32, 40);
         city.loadHistory(citySave);
         bridges = new BridgeAuthority(new dev.jayms.BlockRaycaster.View() {
             public Terrain terrain() { return terrain; }
@@ -1137,25 +1140,24 @@ public final class MultiplayerServer implements AutoCloseable {
     private void refresh(Peer receiver, boolean tick) {
         long start = System.nanoTime();
         var eligible = subscriptions.current(receiver.pose.id()).players();
-        var view = DetailBudget.rank(receiver.pose, eligible, id -> peers.get(id).pose);
+        var view = receiver.ranking;
+        view.update(receiver.pose, eligible, id -> peers.get(id).pose);
         spatial.work.ranked += eligible.size();
         spatial.work.rankNanos += System.nanoTime() - start;
         var send = new ArrayList<Packet>(view.size());
         var sent = receiver.sent;
         var it = sent.keySet().iterator();
         while (it.hasNext()) {
-            int id = it.next();
-            if (!view.containsKey(id)) {
+            Integer id = it.next();
+            if (!view.contains(id)) {
                 it.remove();
                 send.add(leaveFrame(peers.get(id)));
             }
         }
-        int near = 0;
-        for (var entry : view.entrySet()) {
-            int id = entry.getKey();
+        for (int i = 0; i < view.size(); i++) {
+            Integer id = view.id(i);
             var actor = peers.get(id);
-            boolean far = entry.getValue();
-            if (!far) near++;
+            boolean far = i >= view.near();
             if (!sent.containsKey(id)) {
                 send.add(joinFrame(actor));
                 sent.put(id, actor.latest);
@@ -1166,7 +1168,7 @@ public final class MultiplayerServer implements AutoCloseable {
         }
         receiver.enqueueDetail(send);
         spatial.work.refreshNanos += System.nanoTime() - start;
-        if (tick) streams.visibility(near, view.size()-near);
+        if (tick) streams.visibility(view.near(), view.size()-view.near());
     }
 
     private void publishPose(Peer peer, boolean replaceable, boolean legacyMove) {
@@ -1175,9 +1177,12 @@ public final class MultiplayerServer implements AutoCloseable {
         if (!filtering && legacyMove) broadcast(move);
         if (subscriptions == null) return;
         int id = peer.pose.id();
+        long startPlan = System.nanoTime();
         var old = subscriptions.current(id);
         var next = plan(peer, old);
         subscriptions.install(id, next);
+        spatial.work.planNanos += System.nanoTime()-startPlan;
+        if (old.players() == next.players()) spatial.work.samePlayers++;
         if (legacyMove) global += peers.size()-1;
         // Mixed readers discard replaceable self poses. Preserve corrections and all legacy echoes.
         if (filtering && legacyMove && (!profile.mixed() || !replaceable)) peer.enqueue(move);
@@ -1188,17 +1193,18 @@ public final class MultiplayerServer implements AutoCloseable {
                 return new Frame(frame.family(), id, replaceable, frame.bytes(), 1, true);
             });
         }
-        for (int other : old.players()) if (!next.players().contains(other)) {
-            proposed += 2;
-            churn += 2;
-            if (filtering) {
-                forget(peers.get(other), leaveFrame(peer));
-                forget(peer, leaveFrame(peers.get(other)));
+        if (old.players() != next.players())
+            for (int other : old.players()) if (!next.players().contains(other)) {
+                proposed += 2;
+                churn += 2;
+                if (filtering) {
+                    forget(peers.get(other), leaveFrame(peer));
+                    forget(peer, leaveFrame(peers.get(other)));
+                }
             }
-        }
-        for (int other : next.players()) {
-            if (profile.detail()) {
-                if (!replaceable) {
+        if (!profile.detail() || !replaceable) {
+            for (int other : next.players()) {
+                if (profile.detail()) {
                     var receiver = peers.get(other);
                     if (!receiver.sent.containsKey(id)) {
                         long start = System.nanoTime();
@@ -1212,16 +1218,16 @@ public final class MultiplayerServer implements AutoCloseable {
                         receiver.enqueue(move);
                         receiver.sent.put(id, move);
                     }
-                }
-            } else if (old.players().contains(other)) {
-                proposed++;
-                if (filtering) peers.get(other).enqueue(move);
-            } else {
-                proposed += 2;
-                churn += 2;
-                if (filtering) {
-                    peers.get(other).enqueue(joinFrame(peer));
-                    peer.enqueue(joinFrame(peers.get(other)));
+                } else if (old.players().contains(other)) {
+                    proposed++;
+                    if (filtering) peers.get(other).enqueue(move);
+                } else {
+                    proposed += 2;
+                    churn += 2;
+                    if (filtering) {
+                        peers.get(other).enqueue(joinFrame(peer));
+                        peer.enqueue(joinFrame(peers.get(other)));
+                    }
                 }
             }
         }
@@ -1715,6 +1721,7 @@ public final class MultiplayerServer implements AutoCloseable {
         MovementAuthority authority = strict ? newAuthority() : null;
         volatile Protocol.Pose pose;
         Packet latest, distant;
+        final DetailBudget.Ranking ranking = profile.detail() ? new DetailBudget.Ranking() : null;
         final Map<Integer,Packet> sent = new HashMap<>();
         float fallTop;
         CityStream.Cursor cityCursor;

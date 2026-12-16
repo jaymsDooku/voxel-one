@@ -13,6 +13,8 @@ final class PlazaMetrics {
         add("busyNs",window.busy());
         add("lateNs",window.late());
         add("skips",window.skipped());
+        add("planNs",sample.planNanos());
+        add("samePlayers",sample.samePlayers());
         add("probed",sample.probed());
         add("probeNs",sample.probeNanos());
         add("queueAgeNs",window.age());

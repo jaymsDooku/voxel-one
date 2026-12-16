@@ -30,7 +30,7 @@ def verify(path):
     require(data["sessions"] == dict(sessions=n, writers=n), "lost connection")
     require(challenge["restored"] == data["final"] == dict(cells=n//4, inventories=n), "authority")
     require(challenge["hiddenBlock"] == (n>64) and data["edits"] == n*seconds//4 and data["pickupsWon"] == data["blocked"] == n*seconds//8, "interaction")
-    for key in ("pickups", "collisions", "editCollisionNs", "pickupNs", "ranked", "rankNs", "refreshNs", "busyNs"):
+    for key in ("planNs", "samePlayers", "pickups", "collisions", "editCollisionNs", "pickupNs", "ranked", "rankNs", "refreshNs", "busyNs"):
         require(data[key]["n"] > 0 and data[key]["sum"] > 0, key)
     reads = data["reads"]
     expected = sum(1 for i in range(3,n,4) if i//4%5 != 4
@@ -52,6 +52,9 @@ def verify(path):
         for tier, size in (("full", 24), ("simple", min(40,n-25))):
             summary = view[tier]
             require(summary["n"] == samples and summary["min"] == summary["max"] == size, tier)
+            sources = [view[tier+source+"SourceMs"] for source in ("Desktop","Gateway")]
+            require(all(x["n"]>0 and x["p95"]>0 for x in sources), "missing source")
+            require(sum(x["n"] for x in sources)==samples*size, "source counts")
             require(view[tier+"AgeMs"]["n"] == samples*size and view[tier+"Changes"] > 0, tier)
     late = data["late"]
     require(late["total"] == sum(late[k] for k in ("break","placement","collision")), "deadline counts")

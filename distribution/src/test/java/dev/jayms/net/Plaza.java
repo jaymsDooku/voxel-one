@@ -19,7 +19,9 @@ public final class Plaza extends MixedTrial {
     // and keep the body at least .05 clear of the target, even after 900 seconds.
     static final int SCALE=Math.min(131072,Integer.highestOneBit(TOTAL*8-1)*2);
     final AtomicLongArray[] times=new AtomicLongArray[256];
-    final Histogram receipt=new Histogram();
+    // Keep individual millisecond bins even if diagnostic settlement takes minutes.
+    static Histogram longHistogram(){return new Histogram(400_000);}
+    final Histogram receipt=longHistogram();
     final long[] issued=new long[256];
     final Histogram lag=new Histogram(),mobileLag=new Histogram(),http=new Histogram();
     int busy,limited,unavailable,busyWarm,observerMiss,reads;

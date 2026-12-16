@@ -11,6 +11,7 @@ import java.util.function.IntFunction;
 final class SpatialIndex {
     private static final class Grid {
         final Map<Integer, ChunkPos> membership = new HashMap<>();
+        final Set<Integer> ids = Collections.unmodifiableSet(membership.keySet());
         final Map<ChunkPos, Set<Integer>> cells = new HashMap<>();
 
         static ChunkPos cell(double x, double y, double z) {
@@ -66,6 +67,10 @@ final class SpatialIndex {
     Set<Integer> drops(Protocol.Pose p, int radius) {
         return drops.query(p.x(), p.y(), p.z(), radius);
     }
+
+    // Owner-only views, never retained in a subscription.
+    Set<Integer> trackedPlayers() { return players.ids; }
+    Set<Integer> trackedDrops() { return drops.ids; }
 
     void track(Protocol.Pose p) { players.move(p.id(), p.x(), p.y(), p.z()); }
     void track(ItemDrop d) { drops.move(d.id(), d.x(), d.y(), d.z()); }
