@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T11:07:43+00:00",
+  "updatedAt": "2026-12-16T11:08:13+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9059,6 +9059,21 @@
       "status": "complete",
       "note": "Merged after independent review and passing Linux and Windows checks. Six replays matched state and recovery, including blocked storage and encoding. Highest p99 was 22.180 ms, independently 23.531 ms. One-client replay only.",
       "updatedAt": "2026-12-16T11:07:43+00:00"
+    },
+    {
+      "id": "net-15",
+      "title": "NET-15 \u00b7 Validate movement and reconcile interactions",
+      "description": "Planning authoritative movement, corrections and ordered interaction checks at 150 ms RTT. Checking shared body identifiers and reconnect rules against the physics work.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/235"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning authoritative movement, corrections and ordered interaction checks at 150 ms RTT. Checking shared body identifiers and reconnect rules against the physics work.",
+      "updatedAt": "2026-12-16T11:08:13+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
