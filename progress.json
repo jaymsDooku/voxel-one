@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T00:06:03+00:00",
+  "updatedAt": "2026-12-16T00:17:12+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8929,11 +8929,36 @@
           "kind": "image",
           "label": "vista winter d6e286cc.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-winter-d6e286cc.png"
+        },
+        {
+          "kind": "link",
+          "label": "Reviewed PR #411",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/411"
+        },
+        {
+          "kind": "image",
+          "label": "vista winter 101f6549.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-winter-101f6549.png"
+        },
+        {
+          "kind": "image",
+          "label": "vista winter d79c8cd8.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-winter-d79c8cd8.png"
+        },
+        {
+          "kind": "image",
+          "label": "vista summer d6e286cc.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-summer-d6e286cc.png"
+        },
+        {
+          "kind": "image",
+          "label": "vista summer d79c8cd8.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-summer-d79c8cd8.png"
         }
       ],
       "status": "in_progress",
-      "note": "Filtered material handoff merged after 109 integration tests, two OpenGL probes and CI. At half a block per pixel, the step 4 to 8 relative difference on grass fell from 2.485% to under 0.001%. Coarse quads cost four more bytes. V6 winter replay on Linux llvmpipe. Seasonal colour and slope shading are next.",
-      "updatedAt": "2026-12-16T00:06:03+00:00"
+      "note": "Independent review passed for seasonal Alpine detail. Matched winter and summer views use Linux Mesa software rendering, seed 748291, year 8. Winter snow-terrace banding fell from 12.25% to 0.32% high-contrast vertical differences in the measured crop. Awaiting CI.",
+      "updatedAt": "2026-12-16T00:17:12+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
