@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T22:43:36+00:00",
+  "updatedAt": "2026-12-16T22:49:14+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9704,6 +9704,21 @@
       "status": "in_progress",
       "note": "Reviewer verified all 13 traces and the offline replay. At 20 Hz both 256-player runs stayed within budget, 512 missed latency and CPU targets, and 1,000 hit an edit deadline. Linux and Windows checks are running.",
       "updatedAt": "2026-12-16T22:43:36+00:00"
+    },
+    {
+      "id": "alpine-subcell-relief",
+      "title": "Keep fine Alpine terrain shape at lower detail",
+      "description": "Measuring winter surface geometry and streaming coverage at fixed settings. Reusing quadrant samples to retain visible slopes, ridge shoulders and saddles where a single column loses shape.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Relief story #443",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/443"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Measuring winter surface geometry and streaming coverage at fixed settings. Reusing quadrant samples to retain visible slopes, ridge shoulders and saddles where a single column loses shape.",
+      "updatedAt": "2026-12-16T22:49:14+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
