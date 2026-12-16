@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T15:05:44+00:00",
+  "updatedAt": "2026-12-16T15:06:25+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9389,6 +9389,21 @@
       "status": "complete",
       "note": "Merged #434. Independent review confirmed startup failures leave the same ID available for provisioning and restart. Linux and Windows CI passed. Directory mode requires preprovisioned accounts and a shared filesystem with reliable locks.",
       "updatedAt": "2026-12-16T15:05:44+00:00"
+    },
+    {
+      "id": "net-18",
+      "title": "NET-18 \u00b7 Certify 1,000 players across worlds",
+      "description": "Planning a two-hour concurrent test across eight independent worlds, followed by drain, replacement, saved-state checks and timed reconnects.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/238"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning a two-hour concurrent test across eight independent worlds, followed by drain, replacement, saved-state checks and timed reconnects.",
+      "updatedAt": "2026-12-16T15:06:25+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
