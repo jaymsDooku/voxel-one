@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T03:06:33+00:00",
+  "updatedAt": "2026-12-16T03:28:57+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8562,8 +8562,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "All three isolated runs passed at 6cf09799. City 256 included 52 mobile sessions, 57,600 edits and 1,440 history requests over two hours. Nearby pose age p95 181 ms. Completing second-host validation before final review.",
-      "updatedAt": "2026-12-16T03:06:33+00:00"
+      "note": "All three hosted scenarios passed. Local repeats passed Sandbox 256 and City 128. Two local City 256 attempts stopped on a scheduled state refresh with HTTP 503. Reproducing snapshot saturation and adding better error diagnostics before signoff.",
+      "updatedAt": "2026-12-16T03:28:57+00:00"
     },
     {
       "id": "perf-09",
