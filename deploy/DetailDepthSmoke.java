@@ -17,6 +17,8 @@ public final class DetailDepthSmoke {
     private static final Matrix4f VIEW=new Matrix4f().lookAt(EYE,new Vector3f(8,136,0),new Vector3f(0,1,0));
     private static final Matrix4f PROJ=new Matrix4f().perspective(1,(float)W/H,.1f,64);
     private static final Set<ChunkPos> MASK=Set.of(new ChunkPos(0,0,0));
+    private static final boolean SHARED=Boolean.getBoolean("voxel.sharedDetail");
+    private static long comparisons;
     private static final int BOTH=GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT;
 
     private static void check(boolean ok,String reason) {
@@ -86,6 +88,8 @@ public final class DetailDepthSmoke {
                 glColorMaski(0,false,true,true,true);
                 fallback(renderer,world,distant,voxel,Boolean.getBoolean("voxel.lateSky"));
                 glColorMaski(0,true,true,true,true);
+                if (active && SHARED) verifyReuse(renderer,world,distant,voxel,near);
+                System.out.println("shared="+SHARED+" compared_values="+comparisons+" "+renderer.detailStats());
             }
             check(glGetError()==GL_NO_ERROR,"GL error");
             System.out.println("PASS detail depth requested="+Boolean.parseBoolean(System.getProperty("voxel.detailDepth","true"))+" "+glGetString(GL_VERSION));
@@ -133,7 +137,31 @@ public final class DetailDepthSmoke {
         var blended=wide?blend(near,v):null;
         glClear(BOTH);
         if (!r.lateSky) drawSky(r,v);
+        var previous=r.detailStats();
         r.worldTerrain(d,w,mask,f,v,c->{});
+        var legacy=r.detailStats();
+        check(legacy.get("sharedFrames").equals(previous.get("sharedFrames")),"General callback path");
+        if (SHARED && active) {
+            var seededReference=read();
+            glClear(BOTH);
+            if (!r.lateSky) drawSky(r,v);
+            var pending=RenderPipeline.class.getDeclaredField("depthPending");
+            pending.setAccessible(true);
+            pending.setBoolean(r,true);
+            r.depthPages=0;
+            r.depthQuads=0;
+            r.stableWorldTerrain(d,w,mask,f,v,c->{});
+            compare(seededReference);
+            var shared=r.detailStats();
+            check(shared.get("sharedFrames")==legacy.get("sharedFrames")+1,"Shared pass inactive");
+            for (var key:java.util.List.of("seedDraws","colourDraws"))
+                check(shared.get(key)-legacy.get(key)==legacy.get(key)-previous.get(key),"Changed "+key);
+            int count=w.getLoadedChunks().size();
+            check(shared.get("detailVisits")-legacy.get("detailVisits")==count
+                    && legacy.get("detailVisits")-previous.get("detailVisits")==2*count,"Map visits");
+            check(shared.get("savedProbes")-legacy.get("savedProbes")
+                    ==w.getLoadedChunks().values().stream().filter(c->c.getMesh()!=null).count(),"Column probes");
+        }
         boolean seeded=active&&!mask.isEmpty();
         check(r.depthPages==(seeded?1:0),"Page count");
         check(r.depthQuads==(seeded?near.installedQuads():0),"Quad count");
@@ -169,7 +197,9 @@ public final class DetailDepthSmoke {
 
     private static void fallback(RenderPipeline r,World w,DistantTerrainRenderer d,ShaderProgram v,boolean expectLate) {
         r.beginWorld(W,H,PROJ,VIEW,EYE,false,v);
-        r.worldTerrain(d,w,MASK,new FrustumIntersection(new Matrix4f(PROJ).mul(VIEW)),v,c->{});
+        long calls=r.detailStats().get("sharedFrames");
+        r.stableWorldTerrain(d,w,MASK,new FrustumIntersection(new Matrix4f(PROJ).mul(VIEW)),v,c->{});
+        check(r.detailStats().get("sharedFrames")==calls,"Unsafe sharing");
         check(r.lateSky==expectLate && r.depthPages==0 && r.submittedDetailQuads>0,"Unsafe state");
         r.completeSky(v);
         r.finish();
@@ -189,9 +219,10 @@ public final class DetailDepthSmoke {
         glBindVertexArray(vao);
         glPolygonOffset(1,2);
         var method=RenderPipeline.class.getDeclaredMethod("seedDepth",World.class,Set.class,
-                FrustumIntersection.class,ShaderProgram.class);
+                FrustumIntersection.class,ShaderProgram.class,Class.forName("dev.jayms.render.SharedDetail"));
         method.setAccessible(true);
-        method.invoke(r,w,MASK,f,v);
+        var work=work(r);
+        method.invoke(r,w,MASK,f,v,work);
         check(!glIsEnabled(GL_POLYGON_OFFSET_FILL) && glGetFloat(GL_POLYGON_OFFSET_FACTOR)==1
                 && glGetFloat(GL_POLYGON_OFFSET_UNITS)==2 && glGetInteger(GL_VERTEX_ARRAY_BINDING)==vao,"GL state");
         glDeleteVertexArrays(vao);
@@ -202,10 +233,110 @@ public final class DetailDepthSmoke {
         check(reference[center-10]<seed[center-10] && seed[center-10]<1 && seed[center+10]==1,
                 "Bias and water hole");
         tie.getMesh().render();
-        r.detail(w,MASK,f,v,c->{});
+        if (work==null) r.detail(w,MASK,f,v,c->{});
+        else try (var ignored=(AutoCloseable)work) {
+            var colour=RenderPipeline.class.getDeclaredMethod("drawSharedDetail",work.getClass(),
+                    ShaderProgram.class,java.util.function.Consumer.class);
+            colour.setAccessible(true);
+            colour.invoke(r,work,v,(java.util.function.Consumer<Chunk>)c->{});
+        }
         compare(reference);
         r.completeSky(v);
         r.finish();
+    }
+
+    private static Object work(RenderPipeline r) throws Exception {
+        var field=RenderPipeline.class.getDeclaredField("sharedDetail");
+        field.setAccessible(true);
+        return field.get(r);
+    }
+
+    private static void verifyReuse(RenderPipeline r, World w, DistantTerrainRenderer d, ShaderProgram v,
+                                    Chunk near) throws Exception {
+        var empty=new Chunk();
+        var pos=new ChunkPos(-1,8,0);
+        var main=new ChunkPos(0,8,0);
+        w.addChunk(pos,empty);
+        var scenery=Chunk.class.getDeclaredField("scenery");
+        scenery.setAccessible(true);
+        var instance=new dev.jayms.net.AlpineScenery.Instance(1,dev.jayms.net.AlpineScenery.Species.TUFT,
+                0,128,0,1,1,1);
+        scenery.set(near,java.util.List.of(instance));
+        scenery.set(empty,java.util.List.of(instance));
+        var mask=new java.util.HashSet<>(Set.of(new ChunkPos(-1,0,0),new ChunkPos(0,0,0)));
+        var wide=new Matrix4f().ortho(-32,32,-20,20,.1f,64);
+        var frustum=new FrustumIntersection(new Matrix4f(wide).mul(VIEW));
+        for (int frame=0;frame<5;frame++) {
+            if (frame==1) near.generateMesh();
+            if (frame==2) {
+                w.unloadChunk(main);
+                var replacement=geometry(Blocks.STONE);
+                w.addChunk(main,replacement);
+                scenery.set(replacement,java.util.List.of(instance));
+            }
+            if (frame==3) mask.remove(new ChunkPos(0,0,0));
+            if (frame==4) w.unloadChunk(pos);
+            var calls=new java.util.ArrayList<Chunk>();
+            var expected=w.getLoadedChunks().entrySet().stream()
+                    .filter(e->mask.contains(new ChunkPos(e.getKey().chunkX(),0,e.getKey().chunkZ())))
+                    .map(java.util.Map.Entry::getValue).toList();
+            r.beginWorld(W,H,wide,VIEW,EYE,true,v);
+            long saved=r.detailStats().get("savedProbes");
+            r.stableWorldTerrain(d,w,mask,frustum,v,c->{
+                calls.add(c);
+                var p=c.position();
+                int program=glGetInteger(GL_CURRENT_PROGRAM);
+                float[] m=new float[16];
+                glGetUniformfv(program,glGetUniformLocation(program,"uModel"),m);
+                check(m[12]==16*p.chunkX() && m[13]==16*p.chunkY() && m[14]==16*p.chunkZ(),"Scenery model");
+            });
+            check(expected.equals(calls),"Scenery order after replacement or removal");
+            check(r.depthPages==(frame<3 ? 1 : 0),"Stale geometry");
+            check(r.detailStats().get("savedProbes")-saved==2,"Meshless column counted");
+            r.completeSky(v);
+            r.finish();
+        }
+
+        mask.add(new ChunkPos(0,0,0));
+        r.beginWorld(W,H,wide,VIEW,EYE,true,v);
+        var failure=new IllegalStateException("scenery failure");
+        try {
+            r.stableWorldTerrain(d,w,mask,frustum,v,c->{throw failure;});
+            throw new AssertionError("Expected callback failure");
+        } catch (IllegalStateException e) {
+            check(e==failure,"Exception propagation");
+        }
+        Object work=work(r);
+        for (var name:java.util.List.of("positions","chunks")) {
+            var field=work.getClass().getDeclaredField(name);
+            field.setAccessible(true);
+            check(Arrays.stream((Object[])field.get(work)).allMatch(java.util.Objects::isNull),"Retained "+name);
+        }
+        r.completeSky(v);
+        r.finish();
+        r.beginWorld(W,H,wide,VIEW,EYE,true,v);
+        long calls=r.detailStats().get("sharedFrames");
+        r.worldTerrain(d,w,mask,frustum,v,c->mask.clear());
+        check(mask.isEmpty() && calls==r.detailStats().get("sharedFrames"),"Mutable callback fallback");
+        r.completeSky(v);
+        r.finish();
+
+        // The capacity guard must fall back before the first draw.
+        var loaded=new java.util.LinkedHashMap<ChunkPos,Chunk>();
+        loaded.put(main,w.getLoadedChunks().get(main));
+        for (int i=0;i<8192;i++) loaded.put(new ChunkPos(3,i,0),empty);
+        try (var large=new World(7) {
+            @Override public java.util.Map<ChunkPos,Chunk> getLoadedChunks() { return loaded; }
+        }) {
+            r.beginWorld(W,H,wide,VIEW,EYE,true,v);
+            var old=r.detailStats();
+            r.stableWorldTerrain(d,large,MASK,frustum,v,c->{});
+            var now=r.detailStats();
+            check(now.get("sharedFrames")==calls && now.get("seedDraws")-old.get("seedDraws")==1
+                    && now.get("colourDraws")-old.get("colourDraws")==1,"Capacity fallback");
+            r.completeSky(v);
+            r.finish();
+        }
     }
 
     private static void drawSky(RenderPipeline r,ShaderProgram voxel) throws Exception {
@@ -229,6 +360,7 @@ public final class DetailDepthSmoke {
     }
 
     private static void compare(float[] reference,float[] actual) {
+        comparisons+=reference.length;
         int mismatch=Arrays.mismatch(reference,actual);
         check(mismatch<0,"HDR/depth mismatch at "+mismatch);
     }

@@ -1414,7 +1414,7 @@ public class Main {
         var detailed=distant.detailMask(world,location.x,location.z,detailBlocks);
         distant.debug(debugVisible() ? renderDebug : RenderDebug.OFF);
         var density = AlpineScenery.Density.valueOf(graphics.transaction.effective().get(GraphicsProfile.Key.SCENERY));
-        rendering.worldTerrain(distant, world, detailed, frustum, shader,
+        rendering.stableWorldTerrain(distant, world, detailed, frustum, shader,
                 c -> scenery.submit(c,location.x,location.z,density));
         rendering.completeSky(shader);
         rendering.beginModels();

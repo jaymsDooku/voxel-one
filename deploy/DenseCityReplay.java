@@ -526,6 +526,14 @@ public final class DenseCityReplay implements Main.FrameObserver {
     }
 
     private void collectSceneStats() throws ReflectiveOperationException {
+        boolean shared=Boolean.getBoolean("voxel.sharedDetail");
+        sceneStats.setProperty("shared_requested",""+shared);
+        try {
+            var stats=(Map<?,?>)RenderPipeline.class.getMethod("detailStats").invoke(pipeline);
+            stats.forEach((key,value)->sceneStats.setProperty(key.toString(),value.toString()));
+        } catch (NoSuchMethodException previousClient) {
+            if (shared) throw previousClient;
+        }
         boolean requested=Boolean.getBoolean("voxel.directScene");
         sceneStats.setProperty("direct_requested",""+requested);
         try {
