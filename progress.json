@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T12:42:10+00:00",
+  "updatedAt": "2026-12-16T12:59:46+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9119,11 +9119,16 @@
           "kind": "video",
           "label": "net 16 avatar only 256 47858951.mp4",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/net-16-avatar-only-256-47858951.mp4"
+        },
+        {
+          "kind": "link",
+          "label": "Measured baseline",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49799003099"
         }
       ],
       "status": "in_progress",
-      "note": "At 256 players the local 30-second pilot missed 2,878 of 2,880 interaction deadlines. Inventory and world state converged after the window. Clip shows only avatar rendering after timing. Isolated trials in progress.",
-      "updatedAt": "2026-12-16T12:42:10+00:00"
+      "note": "Hosted 60-second paced runs completed with no missed interaction deadlines at 64 or 128. At 256, 5,755 of 5,760 decisions were late and 799 HTTP reads failed. Testing a faster visibility calculation against the same workload. No capacity promotion.",
+      "updatedAt": "2026-12-16T12:59:46+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
