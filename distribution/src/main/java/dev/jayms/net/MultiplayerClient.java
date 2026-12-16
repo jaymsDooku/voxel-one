@@ -556,11 +556,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                         catchingUp = waiting;
                         if (update.reset() != null) reset.accept(update.reset());
                         update.edits().forEach(apply);
-                        if (!send(() -> {
-                            out.writeByte(update.request() ? Protocol.CHUNK_REQUEST : Protocol.CHUNK_ACK);
-                            out.writeLong(update.id());
-                            out.flush();
-                        })) close();
+                        acknowledgeChunk(update);
                     };
                 } else if (type == Protocol.CITY_WORLD && chunks != null) {
                     throw new IOException("Unversioned chunk change");
@@ -710,6 +706,41 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                         "Disconnected: "
                                 + (e.getMessage() == null ? "server closed" : e.getMessage());
             close();
+        }
+    }
+
+    private void acknowledgeChunk(ChunkStream.Update update) {
+        if (update.request()) {
+            if (!send(() -> {
+                out.writeByte(Protocol.CHUNK_REQUEST);
+                out.writeLong(update.id());
+                out.flush();
+            })) close();
+        } else if (!enqueue(new ChunkAck(update.id()))) close();
+    }
+
+    // The writer is the only consumer. Group only receipts that are already
+    // adjacent in its FIFO. Never delay a flush waiting for more input or
+    // cross a repair request, model definition or game command.
+    private final class ChunkAck implements Runnable {
+        final long id;
+        ChunkAck(long id) { this.id = id; }
+
+        public void run() {
+            try {
+                ChunkAck ack = this;
+                for (int count = 1; ; count++) {
+                    out.writeByte(Protocol.CHUNK_ACK);
+                    out.writeLong(ack.id);
+                    if (count == ChunkStream.WINDOW || !(outgoing.peek() instanceof ChunkAck next)) break;
+                    outgoing.remove();
+                    ack = next;
+                }
+                out.flush();
+            } catch (IOException failure) {
+                error = "Disconnected: " + failure.getMessage();
+                close();
+            }
         }
     }
 
@@ -909,16 +940,19 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     }
 
     private boolean send(Write write) {
+        return enqueue(() -> {
+            try {
+                write.run();
+            } catch (IOException e) {
+                error = "Disconnected: " + e.getMessage();
+                close();
+            }
+        });
+    }
+
+    private boolean enqueue(Runnable task) {
         if (!connected) return false;
-        if (!outgoing.offer(
-                () -> {
-                    try {
-                        write.run();
-                    } catch (IOException e) {
-                        error = "Disconnected: " + e.getMessage();
-                        close();
-                    }
-                })) {
+        if (!outgoing.offer(task)) {
             error = "Disconnected: outgoing queue full";
             close();
             return false;

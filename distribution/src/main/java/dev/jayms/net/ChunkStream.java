@@ -54,6 +54,25 @@ final class ChunkStream {
         WorldVoxels.remember(index.computeIfAbsent(key(e), ignored -> new WorldVoxels.History()), e);
     }
 
+    // Shared by all views. Keep a short contiguous suffix for recently edited
+    // chunks, so a credit stall need not retransmit an entire dense floor.
+    // No model or wire bytes are cached. A miss always uses a fresh snapshot.
+    private static final int RECENT_CHUNKS = 64, RECENT_EDITS = 32;
+    private final LinkedHashMap<ChunkPos,BrickEdits.Frame> recent = new LinkedHashMap<>();
+
+    private void rememberDelta(ChunkPos p, BrickEdits.Frame frame) {
+        var prior = recent.remove(p);
+        if (frame.edits().size() > RECENT_EDITS) return;
+        if (prior != null && prior.revision() == frame.base()) {
+            var edits = new ArrayList<>(prior.edits());
+            edits.addAll(frame.edits());
+            int start = Math.max(0, edits.size() - RECENT_EDITS);
+            frame = BrickEdits.Frame.delta(generator, prior.base() + start, edits.subList(start, edits.size()));
+        }
+        if (recent.size() == RECENT_CHUNKS) recent.remove(recent.keySet().iterator().next());
+        recent.put(p, frame);
+    }
+
     // Preserve source order, including trusted transactions spanning several chunks.
     void publish(List<Edit> edits, Collection<View> views) {
         for (int i = 0; i < edits.size();) {
@@ -63,7 +82,24 @@ final class ChunkStream {
             while (i < edits.size() && i - start < PAGE && key(edits.get(i)).equals(p));
             long base = index.get(p).revision() - (i - start);
             var frame = BrickEdits.Frame.delta(generator, base, edits.subList(start, i));
+            rememberDelta(p, frame);
             for (var view : views) view.change(p, frame);
+        }
+    }
+
+    // Group only complete, consecutive receipts already in our read buffer.
+    // Do not touch the socket, cross a different command or wait for more credit.
+    static final class Input extends BufferedInputStream {
+        Input(InputStream source) { super(source); }
+
+        int receipts(DataInputStream decoded, long first) throws IOException {
+            int n = 1;
+            while (n < WINDOW && count - pos >= 1 + Long.BYTES && buf[pos] == Protocol.CHUNK_ACK) {
+                decoded.readUnsignedByte();
+                if (decoded.readLong() != first + n) throw new IOException("Invalid chunk receipt");
+                n++;
+            }
+            return n;
         }
     }
 
@@ -184,6 +220,14 @@ final class ChunkStream {
             }
         }
 
+        void acknowledge(long first, int count) throws IOException {
+            // Credits replenished by pump cannot authorize earlier input.
+            if (count < 1 || count > outstanding.size() || first != outstanding.getFirst().id)
+                throw new IOException("Invalid chunk receipt");
+            for (int i = 0; i < count; i++) outstanding.removeFirst();
+            pump();
+        }
+
         void ack(long id, boolean request) throws IOException {
             var delivery = outstanding.poll();
             if (delivery == null || id != delivery.id || request && delivery.kind != DELTA)
@@ -195,6 +239,19 @@ final class ChunkStream {
                 dirty.add(delivery.position);
             }
             pump();
+        }
+
+        private boolean catchUp(ChunkPos p) {
+            var tail = recent.get(p);
+            long base = sent.getOrDefault(p, -1L);
+            if (tail == null || base < tail.base() || base >= tail.revision()) return false;
+            var history = index.get(p);
+            if (history.revision() != tail.revision() || tail.revision() - base >= history.size()) return false;
+            var edits = tail.edits().subList((int)(base - tail.base()), tail.edits().size());
+            var delta = BrickEdits.Frame.delta(generator, base, edits);
+            if (deliver.test(delta)) send(p, DELTA, delta, 0);
+            sent.put(p, delta.revision());
+            return true;
         }
 
         private void pump() {
@@ -223,6 +280,7 @@ final class ChunkStream {
                         if (sent.remove(p) != null) send(p, FORGET, null, 0);
                         continue;
                     }
+                    if (reportCenter && catchUp(p)) continue;
                     active = p;
                     cut = BrickEdits.Frame.snapshot(generator, index.get(p));
                     offset = 0;

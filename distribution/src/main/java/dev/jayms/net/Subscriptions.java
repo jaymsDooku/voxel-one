@@ -1,19 +1,19 @@
 package dev.jayms.net;
 
 import java.util.*;
-import java.util.function.IntFunction;
+import java.util.function.Function;
 
 /** World owner only. Player visibility is symmetric. Drop IDs occupy a separate namespace. */
 final class Subscriptions {
     enum Mode { OFF, SHADOW, FILTER }
     private final SpatialIndex index;
-    private final IntFunction<Protocol.Pose> pose;
-    private final IntFunction<ItemDrop> drop;
+    private final Function<Integer,Protocol.Pose> pose;
+    private final Function<Integer,ItemDrop> drop;
     private final int enter, exit;
     private final Map<Integer, Set<Integer>> neighbors = new HashMap<>();
     private final Map<Integer, Set<Integer>> visible = new HashMap<>(), watchers = new HashMap<>();
 
-    Subscriptions(SpatialIndex index, IntFunction<Protocol.Pose> pose, IntFunction<ItemDrop> drop,
+    Subscriptions(SpatialIndex index, Function<Integer,Protocol.Pose> pose, Function<Integer,ItemDrop> drop,
                   int enter, int exit) {
         this.index = index;
         this.pose = pose;
@@ -41,20 +41,50 @@ final class Subscriptions {
     // Stage without publishing any links until admission wins. Previous links
     // also cover teleports and release of an interaction outside the visual range.
     View plan(Protocol.Pose p, View prior) {
+        return new View(players(p,prior.players), items(p,prior.drops));
+    }
+
+    // Dense views often keep the same links across many successive moves.
+    // Bound the scan by existing fan-out. Check both entering and retained
+    // neighbors, and count survivors so a departed ID cannot stay in the set.
+    private boolean samePlayers(Protocol.Pose p, Set<Integer> prior) {
+        var ids = index.trackedPlayers();
+        if (ids.size() > 3 * prior.size()) return false;
+        int kept = 0;
+        for (Integer id : ids) {
+            if (id == p.id()) continue;
+            var q = pose.apply(id);
+            boolean retained = prior.contains(id);
+            if (retained != (q != null && sees(p,q.x(),q.y(),q.z(),retained,false))) return false;
+            if (retained) kept++;
+        }
+        return kept == prior.size();
+    }
+
+    private Set<Integer> players(Protocol.Pose p, Set<Integer> prior) {
+        if (samePlayers(p,prior)) return prior;
         var players = index.players(p.x(),p.y(),p.z(),Math.max(enter,16));
         players.remove(p.id());
-        players.addAll(prior.players);
+        players.addAll(prior);
         players.removeIf(id -> {
             var q = pose.apply(id);
-            return q == null || !sees(p,q.x(),q.y(),q.z(),prior.players.contains(id),false);
+            return q == null || !sees(p,q.x(),q.y(),q.z(),prior.contains(id),false);
         });
-        var items = index.drops(p,Math.max(enter,3));
-        items.addAll(prior.drops);
+        return players;
+    }
+
+    private Set<Integer> items(Protocol.Pose p, Set<Integer> prior) {
+        var ids = index.trackedDrops();
+        if (ids.isEmpty()) return Set.of();
+        // For small active drop lists the grid visit alone costs more than
+        // checking every drop. Keep the grid path for large item populations.
+        var items = ids.size() <= 16 ? new HashSet<>(ids) : index.drops(p,Math.max(enter,3));
+        items.addAll(prior);
         items.removeIf(id -> {
             var d = drop.apply(id);
-            return d == null || !sees(p,d.x(),d.y(),d.z(),prior.drops.contains(id),true);
+            return d == null || !sees(p,d.x(),d.y(),d.z(),prior.contains(id),true);
         });
-        return new View(players,items);
+        return items;
     }
 
     private static void replace(Map<Integer, Set<Integer>> map, int key, Set<Integer> ids) {
@@ -74,9 +104,11 @@ final class Subscriptions {
 
     void install(int id, View next) {
         var old = current(id);
-        reverse(neighbors,id,old.players,next.players);
+        if (old.players != next.players) {
+            reverse(neighbors,id,old.players,next.players);
+            replace(neighbors,id,next.players);
+        }
         reverse(watchers,id,old.drops,next.drops);
-        replace(neighbors,id,next.players);
         replace(visible,id,next.drops);
     }
 

@@ -314,8 +314,20 @@ public final class MobileGateway implements AutoCloseable {
             result.put("pose",List.of(pose.x(),pose.y(),pose.z(),(float)Math.toRadians(pose.yaw()),(float)Math.toRadians(pose.pitch())));
             result.put("resetPose",respawned);respawned=false;
             result.put("drops",MobileSnapshot.rows(List.copyOf(client.drops.values()),d->Map.of("id",d.id(),"type",d.type(),"x",d.x(),"y",d.y(),"z",d.z())));
-            result.put("players",client.players.values().stream().map(p->Map.of("id",p.id(),"name",client.names.getOrDefault(p.id(),"Player"),"x",p.x(),"y",p.y(),"z",p.z())).toList());
+            var crowd=CrowdView.select(view,client.players.values(),profile.mixed());
+            var players=new ArrayList<Map<String,Object>>();
+            for(var p:crowd.full())players.add(actor(p,false));
+            for(var p:crowd.simple())players.add(actor(p,true));
+            result.put("players",players);
+            if(profile.mixed())result.put("hiddenNear",crowd.hiddenNear());
             return result;
+        }
+        Map<String,Object> actor(Protocol.Pose p,boolean simple){
+            var row=new LinkedHashMap<String,Object>();
+            row.put("id",p.id());row.put("name",client.names.getOrDefault(p.id(),"Player"));
+            row.put("x",p.x());row.put("y",p.y());row.put("z",p.z());
+            if(simple)row.put("simple",true);
+            return row;
         }
         Map<String,Object> action(Map<String,Object> request)throws InterruptedException{
             poll();String kind=Json.text(request,"kind");

@@ -103,7 +103,16 @@ final class VoxelRenderer {
             let head=SCNNode(geometry:SCNSphere(radius:0.23));head.geometry?.firstMaterial?.diffuse.contents=UIColor(red:0.88,green:0.7,blue:0.52,alpha:1);head.position=SCNVector3(x,y+1.6,z);people.addChildNode(head)
         }
         for c in snapshot.city?.citizens ?? [] {avatar(x:c.x,y:c.y,z:c.z,color:.systemOrange,name:c.name)}
-        for p in snapshot.players ?? [] {avatar(x:p.x,y:p.y,z:p.z,color:.systemCyan,name:p.name)}
+        for p in snapshot.players ?? [] {
+            if p.simple == true {
+                let body = SCNNode(geometry: SCNBox(width: 0.5, height: 1.7, length: 0.4, chamferRadius: 0))
+                body.geometry?.firstMaterial?.diffuse.contents = UIColor.systemCyan
+                body.position = SCNVector3(p.x, p.y + 0.85, p.z)
+                people.addChildNode(body)
+            } else {
+                avatar(x:p.x,y:p.y,z:p.z,color:.systemCyan,name:p.name)
+            }
+        }
         for d in snapshot.drops ?? [] {let block=SCNNode(geometry:SCNBox(width:0.2,height:0.2,length:0.2,chamferRadius:0));block.position=SCNVector3(d.x,d.y,d.z);block.geometry?.firstMaterial?.diffuse.contents=UIColor.systemYellow;people.addChildNode(block)}
     }
     func updateCamera(_ world:VoxelWorld) {

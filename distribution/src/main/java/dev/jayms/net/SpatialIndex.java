@@ -11,6 +11,7 @@ import java.util.function.IntFunction;
 final class SpatialIndex {
     private static final class Grid {
         final Map<Integer, ChunkPos> membership = new HashMap<>();
+        final Set<Integer> ids = Collections.unmodifiableSet(membership.keySet());
         final Map<ChunkPos, Set<Integer>> cells = new HashMap<>();
 
         static ChunkPos cell(double x, double y, double z) {
@@ -51,6 +52,7 @@ final class SpatialIndex {
         }
     }
 
+    final CrowdWork work = new CrowdWork();
     private final Grid players = new Grid(), drops = new Grid();
     private final IntFunction<Protocol.Pose> pose;
 
@@ -65,6 +67,10 @@ final class SpatialIndex {
     Set<Integer> drops(Protocol.Pose p, int radius) {
         return drops.query(p.x(), p.y(), p.z(), radius);
     }
+
+    // Owner-only views, never retained in a subscription.
+    Set<Integer> trackedPlayers() { return players.ids; }
+    Set<Integer> trackedDrops() { return drops.ids; }
 
     void track(Protocol.Pose p) { players.move(p.id(), p.x(), p.y(), p.z()); }
     void track(ItemDrop d) { drops.move(d.id(), d.x(), d.y(), d.z()); }
@@ -91,6 +97,7 @@ final class SpatialIndex {
             var nearby = candidates.get(drops.membership.get(d.id()));
             if (nearby == null) return null;
             for (int id : nearby) {
+                work.pickups++;
                 var p = pose.apply(id);
                 double distance =
                         Math.pow(d.x() - p.x(), 2)
@@ -117,6 +124,7 @@ final class SpatialIndex {
 
     boolean occupied(int x, int y, int z, int width, int depth) {
         for (int id : nearby(x, y, z, width, 7, depth)) {
+            work.collisions++;
             var p = pose.apply(id);
             if (p.x() + .3 > x && p.x() - .3 < x + width
                     && p.z() + .3 > z && p.z() - .3 < z + depth
@@ -126,8 +134,10 @@ final class SpatialIndex {
     }
 
     boolean occupied(Protocol.Edit e, ModelLibrary models) {
-        for (int id : nearby(e.x(), e.y(), e.z(), 1, 1, 1))
+        for (int id : nearby(e.x(), e.y(), e.z(), 1, 1, 1)) {
+            work.collisions++;
             if (overlaps(pose.apply(id), e, models)) return true;
+        }
         return false;
     }
 

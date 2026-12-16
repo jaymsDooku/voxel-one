@@ -8,7 +8,9 @@ import static java.lang.System.nanoTime;
 final class TrialStats {
     // Upper edges in integer milliseconds. Never truncate overflows into a passing bucket.
     static final class Histogram {
-        private final long[] bins = new long[10001];
+        private final long[] bins;
+        Histogram() { this(10_000); }
+        Histogram(int maxMs) { bins = new long[maxMs + 1]; }
         long count, max, overflow;
         void add(long nanos) {
             if (nanos < 0) throw new IllegalArgumentException();

@@ -60,6 +60,11 @@ final class MixedPhone implements AutoCloseable {
         };
     }
 
+    static final class BusyRead extends IOException {
+        final int status;
+        BusyRead(int status){super("Snapshot busy "+status);this.status=status;}
+    }
+
     Map<String,Object> post(String path,Map<String,Object> body,int expected)throws IOException{
         var request=new LinkedHashMap<>(body);
         if(!path.equals("move")){
@@ -79,6 +84,9 @@ final class MixedPhone implements AutoCloseable {
         var data=input.readNBytes(size);
         lastBytes=data.length;bytes+=data.length;
         check(data.length==size,"truncated");
+        if(path.equals("state") && expected==200 && (status==503 && reason503(data).equals("SNAPSHOT_BUSY")
+                || status==409 && new String(data,UTF_8).equals("{\"error\":\"Terrain unavailable here. Return to your player.\"}")
+                || status==429 && new String(data,UTF_8).equals("{\"error\":\"Terrain busy\"}")))throw new BusyRead(status);
         if(status!=expected)throw new AssertionError("phone "+index+" "+path+" status "+status
                 +(status==503?" "+reason503(data):""));
         return Json.response(new String(data,UTF_8));

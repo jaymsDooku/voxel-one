@@ -124,8 +124,9 @@ public final class ServerMetrics {
             if (n > 0) bytes += n;
             return n;
         }
-        void complete(Family type) {
-            received.get(type).add(bytes, true);
+        void complete(Family type) { complete(type, 1); }
+        void complete(Family type, int count) {
+            received.get(type).add(bytes, true, count);
             bytes = 0;
             family = null;
         }

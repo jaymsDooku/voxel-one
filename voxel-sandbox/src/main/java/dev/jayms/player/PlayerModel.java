@@ -38,6 +38,18 @@ public class PlayerModel implements AutoCloseable {
         seated = false;
     }
 
+    /** Two boxes, no equipment or joint animation. */
+    public void renderSimple(Protocol.Pose player, boolean riding, ShaderProgram shader) {
+        shader.setInt("uVertexColor", 0);
+        shader.setInt("uInstanced", 0);
+        var root = new Matrix4f().translate(player.x(), player.y(), player.z());
+        float height = riding ? .75f : 1.3f;
+        shirt(shader, -1);
+        box(shader, root, .55f, height, .42f);
+        skin(shader);
+        box(shader, root.translate(0, height, 0), .46f, .46f, .46f);
+    }
+
     public PlayerModel() {
         Chunk source = new Chunk();
         source.setBlock(0, 0, 0, ChunkGenerator.STONE);
