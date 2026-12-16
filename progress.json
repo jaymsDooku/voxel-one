@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T22:15:51+00:00",
+  "updatedAt": "2026-12-16T22:16:23+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9644,6 +9644,21 @@
       "status": "in_progress",
       "note": "The live F2 panel includes all 15 terrain controls. A 240-plan sweep passed, plus 13 in-game frames on Mesa using keyboard, mouse, wheel and both camera modes. Preview, saved comparison, LOD colours, cancel, reset and saving were exercised. Final review and qualification are pending.",
       "updatedAt": "2026-12-16T22:10:41+00:00"
+    },
+    {
+      "id": "net-20",
+      "title": "NET-20 \u00b7 Locate the single-world ceiling",
+      "description": "Planning single-authority capacity measurements, subsystem profiles and a region boundary prototype before deciding whether to distribute ownership.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/240"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning single-authority capacity measurements, subsystem profiles and a region boundary prototype before deciding whether to distribute ownership.",
+      "updatedAt": "2026-12-16T22:16:23+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
