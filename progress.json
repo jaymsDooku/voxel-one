@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T10:14:25+00:00",
+  "updatedAt": "2026-12-16T10:30:22+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8589,11 +8589,21 @@
           "kind": "link",
           "label": "All three results",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49711380049"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49773037284"
+        },
+        {
+          "kind": "link",
+          "label": "Results and traces",
+          "url": "https://github.com/jaymsDooku/voxel-one/tree/af3b5fe158575721128799d73e59f93d88c07ba4/deploy/mixed/evidence"
         }
       ],
-      "status": "in_progress",
-      "note": "All three isolated two-hour runs passed on the revised gateway. City 256 sustained 52 mobile and 204 desktop sessions, 57,600 edits and 120 saves. Two local City 256 repeats failed receipt deadlines. Preparing the traces and limitations for review.",
-      "updatedAt": "2026-12-16T10:14:25+00:00"
+      "status": "complete",
+      "note": "Merged after 36 independent focused tests and passing Linux and Windows CI. Isolated Sandbox 256, City 128 and City 256 passed with 20.3125% headless mobile sessions. Two local City 256 repeats failed receipt deadlines. Production stays at 32.",
+      "updatedAt": "2026-12-16T10:30:22+00:00"
     },
     {
       "id": "perf-09",
