@@ -26,6 +26,7 @@ public final class MultiplayerServer implements AutoCloseable {
 
     // Package-private stream boundary for deterministic backpressure and filesystem tests.
     interface Streams {
+        default boolean regionTrial() { return false; }
         default void phase(DurableStore.Phase phase) throws IOException {}
         default boolean deliverCityDelta(int id, long revision, CityFrame reference) { return true; }
         default boolean deliverChunkDelta(BrickEdits.Frame delta) { return true; }
@@ -58,7 +59,7 @@ public final class MultiplayerServer implements AutoCloseable {
     private final Map<String, Inventory> inventories = new HashMap<>();
     private final Map<String, Integer> health = new HashMap<>();
     private final Map<Integer, ItemDrop> drops = new LinkedHashMap<>();
-    private final SpatialIndex spatial = new SpatialIndex(id -> peers.get(id).pose);
+    private final SpatialIndex spatial;
     private final Subscriptions subscriptions;
     private final boolean filtering;
     private record Participant(Protocol.Pose pose, String name) {}
@@ -219,6 +220,11 @@ public final class MultiplayerServer implements AutoCloseable {
         this.worker = worker;
         this.strict = strict;
         this.profile = Objects.requireNonNull(profile);
+        boolean regions = streams.regionTrial();
+        if (profile.trial() && !regions || regions && (!"127.0.0.1".equals(bind)
+                || mode != Subscriptions.Mode.FILTER || game.city() || !profile.mixed()))
+            throw new IllegalArgumentException("Region trials require explicit loopback Sandbox filtering");
+        spatial = new SpatialIndex(id -> peers.get(id).pose, regions);
         brickSave = profile == SessionProfile.BRICKS;
         this.streams = streams;
         terrain = new Terrain(seed, requestedGenerator);

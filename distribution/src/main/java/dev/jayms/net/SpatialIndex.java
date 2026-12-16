@@ -9,7 +9,23 @@ import java.util.function.IntFunction;
 
 /** Confined to the world owner. Cells contain IDs only, so exact tests always use current poses. */
 final class SpatialIndex {
+    // Column regions are an optional second level of the index. All halo
+    // lookups and membership changes still run on the same owner.
+    private record Region(int x, int z) {
+        static Region of(ChunkPos key) {
+            return new Region(Math.floorDiv(key.chunkX(), 8), Math.floorDiv(key.chunkZ(), 8));
+        }
+    }
+
     private static final class Grid {
+        final Map<Region, Map<ChunkPos, Set<Integer>>> regions;
+
+        Grid(boolean partition) { regions = partition ? new HashMap<>() : null; }
+
+        Map<ChunkPos, Set<Integer>> lookup(ChunkPos key) {
+            return regions == null ? cells : regions.getOrDefault(Region.of(key), Map.of());
+        }
+
         final Map<Integer, ChunkPos> membership = new HashMap<>();
         final Set<Integer> ids = Collections.unmodifiableSet(membership.keySet());
         final Map<ChunkPos, Set<Integer>> cells = new HashMap<>();
@@ -23,22 +39,26 @@ final class SpatialIndex {
             if (next.equals(membership.get(id))) return;
             remove(id);
             membership.put(id, next);
-            cells.computeIfAbsent(next, ignored -> new HashSet<>()).add(id);
+            var target = regions == null ? cells :
+                    regions.computeIfAbsent(Region.of(next), ignored -> new HashMap<>());
+            target.computeIfAbsent(next, ignored -> new HashSet<>()).add(id);
         }
 
         void remove(int id) {
             var old = membership.remove(id);
             if (old == null) return;
-            var bucket = cells.get(old);
+            var source = lookup(old);
+            var bucket = source.get(old);
             bucket.remove(id);
-            if (bucket.isEmpty()) cells.remove(old);
+            if (bucket.isEmpty()) source.remove(old);
+            if (regions != null && source.isEmpty()) regions.remove(Region.of(old));
         }
 
         Set<Integer> query(float x, float y, float z, int radius) {
             var ids = new HashSet<Integer>();
             visit(cell((double)x-radius, (double)y-radius, (double)z-radius),
                     cell((double)x+radius, (double)y+radius, (double)z+radius),
-                    key -> ids.addAll(cells.get(key)));
+                    key -> ids.addAll(lookup(key).get(key)));
             return ids;
         }
 
@@ -47,16 +67,24 @@ final class SpatialIndex {
                 for (int y = min.chunkY(); y <= max.chunkY(); y++)
                     for (int z = min.chunkZ(); z <= max.chunkZ(); z++) {
                         var key = new ChunkPos(x, y, z);
-                        if (cells.containsKey(key)) visit.accept(key);
+                        if (lookup(key).containsKey(key)) visit.accept(key);
                     }
         }
     }
 
     final CrowdWork work = new CrowdWork();
-    private final Grid players = new Grid(), drops = new Grid();
+    private final Grid players, drops;
     private final IntFunction<Protocol.Pose> pose;
 
     SpatialIndex(IntFunction<Protocol.Pose> pose) {
+        this(pose, false);
+    }
+
+    int regionCount() { return players.regions.size() + drops.regions.size(); }
+
+    SpatialIndex(IntFunction<Protocol.Pose> pose, boolean partition) {
+        players = new Grid(partition);
+        drops = new Grid(partition);
         this.pose = pose;
     }
 
@@ -83,7 +111,7 @@ final class SpatialIndex {
         private final Map<ChunkPos, List<Integer>> candidates = new HashMap<>();
 
         Pickups() {
-            if (drops.cells.isEmpty()) return;
+            if (drops.ids.isEmpty()) return;
             for (int id : new TreeSet<>(players.membership.keySet())) {
                 var p = pose.apply(id);
                 drops.visit(Grid.cell(p.x() - 3., p.y() - 2., p.z() - 3.),
@@ -118,7 +146,7 @@ final class SpatialIndex {
         var ids = new ArrayList<Integer>();
         players.visit(Grid.cell(x - 1., y - 2., z - 1.),
                 Grid.cell(x + 1. + width, y + (double) height, z + 1. + depth),
-                key -> ids.addAll(players.cells.get(key)));
+                key -> ids.addAll(players.lookup(key).get(key)));
         return ids;
     }
 

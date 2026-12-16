@@ -16,8 +16,8 @@ import static dev.jayms.net.MixedTrial.*;
 import static java.lang.System.*;
 
 /** One world in a disposable, packed test JVM. */
-public final class ScaleTrial {
-    static final int GROUP = 5, HZ = 8;
+public class ScaleTrial {
+    final int GROUP, HZ, N;
     static final long MS = 1_000_000, SECOND = 1000*MS;
     static final PrintStream evidence = out;
     static final long origin = nanoTime();
@@ -42,15 +42,15 @@ public final class ScaleTrial {
         }
     }
 
-    static int base(int i) { return 100+96*(i/GROUP); }
+    int base(int i) { return 100+96*(i/GROUP); }
 
-    static Protocol.Pose pose(int i,int id,int seq) {
+    Protocol.Pose pose(int i,int id,int seq) {
         float dx=i%GROUP==0?1.1f:2.2f+.1f*(i%GROUP);
         return new Protocol.Pose(id,base(i)+.5f+dx,HEIGHT+.01f,
                 100.5f+.24f*(float)Math.sin(seq*Math.PI/HZ),seq,0);
     }
 
-    static List<Protocol.Edit> fixture() {
+    List<Protocol.Edit> fixture() {
         var edits=new ArrayList<Protocol.Edit>();
         for (int i=0;i<N;i+=GROUP) {
             for (int x=-3;x<=7;x++) for (int z=96;z<=104;z++)
@@ -60,11 +60,10 @@ public final class ScaleTrial {
         return edits;
     }
 
-    static final int N = 250;
     final String password = UUID.randomUUID().toString();
-    final MultiplayerClient[] clients = new MultiplayerClient[N];
-    final int[] cells = new int[N];
-    final long[] attempts = new long[N], interactive = new long[N];
+    final MultiplayerClient[] clients;
+    final int[] cells;
+    final long[] attempts, interactive;
     final Path root = Path.of(".").toAbsolutePath();
     final String id;
     final boolean restore;
@@ -74,8 +73,20 @@ public final class ScaleTrial {
     MultiplayerServer server;
 
     ScaleTrial(int index) {
+        this(index,250,5,8,phase.equals("restore"));
+    }
+
+    ScaleTrial(int index,int players,int group,int hz,boolean restore) {
+        N=players;
+        GROUP=group;
+        HZ=hz;
+        clients=new MultiplayerClient[N];
+        cells=new int[N];
+        attempts=new long[N];
+        interactive=new long[N];
+        wire=new AtomicIntegerArray(N);
         id="scale"+index;
-        restore=phase.equals("restore");
+        this.restore=restore;
         seed=SEED+index;
     }
 
@@ -150,6 +161,10 @@ public final class ScaleTrial {
         } finally { pool.shutdownNow(); }
         active();
         verify(restore);
+        reportAdmission(start);
+    }
+
+    void reportAdmission(long start) {
         record("interactive",Map.of("lookupUs",Arrays.stream(lookup).boxed().toList(),
                 "network",meter.read(),"elapsedMs",(nanoTime()-start)/MS,"attempts",Arrays.stream(attempts).boxed().toList(),
                 "names",Arrays.stream(clients).map(c -> c.username).toList(),
@@ -162,7 +177,7 @@ public final class ScaleTrial {
         check(relay.failure==null && relay.readErrors==0 && relay.writeErrors==0,"network");
     }
 
-    static void inventory(Inventory inv, int i, boolean broken) {
+    void inventory(Inventory inv, int i, boolean broken) {
         int expected=broken && i%GROUP==0 && i<8*GROUP ? 1 : 0;
         check(inv!=null && inv.countType(Blocks.STONE)==expected,"stone "+i);
         for (int j=0;j<Inventory.SIZE;j++)
@@ -213,9 +228,9 @@ public final class ScaleTrial {
         }
     }
 
-    final AtomicIntegerArray wire=new AtomicIntegerArray(N);
+    final AtomicIntegerArray wire;
 
-    static int neighbor(int i) { return i/GROUP*GROUP+(i%GROUP+1)%GROUP; }
+    int neighbor(int i) { return i/GROUP*GROUP+(i%GROUP+1)%GROUP; }
 
     long flushedMoves() {
         return server.metricsSnapshot().sent().get(ServerMetrics.Family.MOVE).messages();
@@ -408,7 +423,7 @@ public final class ScaleTrial {
         try {
             var rows=new ArrayList<String>();
             for (var w:worlds)
-                rows.add("sandbox "+w.id+" "+HOST+" "+w.relay.ports[0]+" "+w.pin+" "+N);
+                rows.add("sandbox "+w.id+" "+HOST+" "+w.relay.ports[0]+" "+w.pin+" "+w.N);
             directory=new WorldDirectory(Files.write(Path.of("routes"),rows));
         } catch (IOException e) { throw new UncheckedIOException(e); }
     }
@@ -425,7 +440,7 @@ public final class ScaleTrial {
         var pool=Executors.newFixedThreadPool(4);
         try {
             var jobs=new ArrayList<Future<?>>();
-            for (var w:worlds) for (int i=0;i<N;i++) {
+            for (var w:worlds) for (int i=0;i<w.N;i++) {
                 String name=w.name(i);
                 jobs.add(pool.submit(() -> {
                     check(accounts.register(name,w.password.toCharArray()),"register");

@@ -28,8 +28,13 @@ class NetworkBridgeTest {
             accounts.register(name,"test-password".toCharArray());
     }
 
+    private SessionProfile trial;
+
     private MultiplayerServer start(SessionProfile profile, Path save) throws Exception {
-        return start(profile,save,new MultiplayerServer.Streams() {});
+        trial = profile.trial() ? profile : null;
+        return start(profile,save,new MultiplayerServer.Streams() {
+            public boolean regionTrial() { return profile.trial(); }
+        });
     }
 
     private MultiplayerServer start(SessionProfile profile, Path save, MultiplayerServer.Streams streams) throws Exception {
@@ -43,7 +48,7 @@ class NetworkBridgeTest {
 
     private MultiplayerClient join(MultiplayerServer server,String name) throws IOException {
         var c = new MultiplayerClient("127.0.0.1",server.port(),name,"test-password".toCharArray(),
-                false,tls.fingerprint());
+                false,tls.fingerprint(),15000,trial);
         observed.put(c.id,new ArrayList<>());
         return c;
     }

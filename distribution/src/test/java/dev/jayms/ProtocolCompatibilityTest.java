@@ -186,7 +186,7 @@ class ProtocolCompatibilityTest {
                         .createServerSocket(0, 2, InetAddress.getLoopbackAddress())) {
                     listener.setSoTimeout(10000);
                     var task = new FutureTask<Void>(() -> {
-                        if (profile != SessionProfile.STANDARD) try (var retry = listener.accept()) {
+                        if (profile != SessionProfile.STANDARD && !profile.trial()) try (var retry = listener.accept()) {
                             retry.setSoTimeout(10000);
                             request(new DataInputStream(retry.getInputStream()), Protocol.VERSION, false);
                             reply(new DataOutputStream(retry.getOutputStream()), profile.version, false,
@@ -239,7 +239,7 @@ class ProtocolCompatibilityTest {
                     thread.setDaemon(true);
                     thread.start();
                     try (var client = new MultiplayerClient("127.0.0.1",listener.getLocalPort(),
-                            "tester","test-password".toCharArray(),false,identity.fingerprint())) {
+                            "tester","test-password".toCharArray(),false,identity.fingerprint(),15000,profile.trial() ? profile : null)) {
                         assertFalse(client.subscribeBridges());
                         assertFalse(client.loadBridge(client.spawn,15,80,24));
                         var replies = new java.util.ArrayList<String>();
