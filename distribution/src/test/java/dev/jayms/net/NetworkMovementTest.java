@@ -175,7 +175,7 @@ class NetworkMovementTest {
     @Test void waterThinLeafAndBareMutation() throws Exception {
         try (var server=start(GameConfig.sandbox());var c=join(server.port(),"walker")) {
             server.applyCityEdits(List.of(new Edit(9,81,24,Blocks.WATER),
-                    new Edit(10,82,24,Blocks.STONE,4,7,0,8)));
+                    new Edit(10,82,24,Blocks.piece(Blocks.STONE,4),4,7,0,8)));
             c.move(new Pose(c.id,9.5f,81,24.5f,0,0));
             ack(c,1);
             Thread.sleep(300);
