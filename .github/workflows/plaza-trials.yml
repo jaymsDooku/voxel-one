@@ -1,0 +1,70 @@
+name: Plaza trials
+
+on:
+  workflow_dispatch:
+    inputs:
+      extended:
+        description: Run three repetitions with ten-minute warm-ups
+        type: boolean
+        default: false
+  push:
+    branches: [net/16-plaza]
+    paths: [.github/workflows/plaza-trials.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plaza-trials-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  market:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[plaza-trial]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 210
+    env:
+      EXTENDED: ${{ inputs.extended || false }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Prepare isolated Mesa, Xvfb and Java 21
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          test "$(nproc)" -ge 4
+          mkdir "$RUNNER_TEMP/evidence"
+          docker build --quiet -t plaza-trial - <<'DOCKER'
+          FROM maven:3.9.11-eclipse-temurin-21
+          RUN apt-get update && apt-get install -y --no-install-recommends git python3 xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 libxrandr2 libxinerama1 libxcursor1 libxi6 libxxf86vm1 \
+              && rm -rf /var/lib/apt/lists/*
+          DOCKER
+
+      - name: Run 20 Hz desktop and HTTP market
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" --cap-drop ALL \
+            --security-opt no-new-privileges --cpus 4 --memory 16g --memory-swap 16g \
+            --pids-limit 4096 --ulimit nofile=16384:16384 --ulimit nproc=4096:4096 \
+            --mount "type=bind,src=$GITHUB_WORKSPACE,dst=/source" --workdir /source \
+            --mount "type=bind,src=$RUNNER_TEMP/evidence,dst=/evidence" \
+            --env EXTENDED --env HOME=/tmp/home --env MAVEN_OPTS=-Duser.home=/tmp/home \
+            --env LIBGL_ALWAYS_SOFTWARE=1 --env LP_NUM_THREADS=2 \
+            --entrypoint /bin/bash plaza-trial deploy/plaza/ci.sh
+
+      - name: Retain only measurement files and the short engine recording
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: plaza-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/evidence/*.jsonl
+            ${{ runner.temp }}/evidence/*.mp4
+          if-no-files-found: warn
+          retention-days: 7
