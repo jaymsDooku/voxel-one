@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T23:05:10+00:00",
+  "updatedAt": "2026-12-16T23:10:20+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9739,11 +9739,16 @@
           "kind": "image",
           "label": "alpine relief 64 after.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-relief-64-after.png"
+        },
+        {
+          "kind": "link",
+          "label": "Revised pull request #444",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/444"
         }
       ],
       "status": "in_progress",
-      "note": "PR #444 is under independent review. 92 focused tests passed. On the winter ridge, height error dropped 15.3%, 16.0% and 11.9% at steps 2, 4 and 8. Six fixed cuts used 14.8% more mesh bytes. Matched 64 MiB captures use the Linux OpenGL distant pass at 12 px, with no missing coverage.",
-      "updatedAt": "2026-12-16T22:59:29+00:00"
+      "note": "The 1,024-block demo showed a cache regression before merge. Initial admission prevented the terrain refinement pass. Revised PR #444 allows one pass when admitted work settles. The same camera now records 75 refinements instead of zero. Rechecking coverage, native views and the revised head independently.",
+      "updatedAt": "2026-12-16T23:10:20+00:00"
     },
     {
       "id": "net-21",
