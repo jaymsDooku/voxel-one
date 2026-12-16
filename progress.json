@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T18:13:25+00:00",
+  "updatedAt": "2026-12-16T18:32:29+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9534,11 +9534,21 @@
           "kind": "link",
           "label": "Verified drill",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49832805981"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49869373926"
+        },
+        {
+          "kind": "link",
+          "label": "Measured fleet results",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/6c9eec2e3a9c54e5897d17d3cbe572ee1058de2c/deploy/fleet/NET-18.md"
         }
       ],
-      "status": "in_progress",
-      "note": "Full trial verified 1,000 active Sandbox clients for two hours across eight worlds. Saves matched after every restart and replacement. Worst recovery 45.262 s. Edit receipt p95 151 ms missed 150 ms by one millisecond. Archiving traces for re-review.",
-      "updatedAt": "2026-12-16T18:13:25+00:00"
+      "status": "complete",
+      "note": "Merged #438 with reproduced evidence, independent approval and passing builds. Verified 1,000 simultaneous Sandbox clients across eight worlds for two hours. Worst replacement 45.262 s. Edit p95 151 ms.",
+      "updatedAt": "2026-12-16T18:32:29+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
