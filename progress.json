@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T20:57:03+00:00",
+  "updatedAt": "2026-12-16T21:22:33+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9599,11 +9599,21 @@
           "kind": "link",
           "label": "On-demand replacement miss",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49892243676"
+        },
+        {
+          "kind": "link",
+          "label": "750-client pilot",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49904309448"
+        },
+        {
+          "kind": "link",
+          "label": "Standby drill",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49908014457"
         }
       ],
       "status": "in_progress",
-      "note": "All 40 initial worlds passed activity checks with 24M moves and 96,000 edits. The replacement started its test 597.529 s after host loss, exceeding the 480 s recovery budget. Testing a standby allocated before failure.",
-      "updatedAt": "2026-12-16T20:57:03+00:00"
+      "note": "Three worlds at 8 Hz passed on hosted hardware with a matching reserve. All 750 clients returned in 139.634 s. Rerunning 40 worlds on 15 active hosts with one allocated standby.",
+      "updatedAt": "2026-12-16T21:22:33+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
