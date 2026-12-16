@@ -93,6 +93,31 @@ request ID, a duplicate HTTP action, an old-life queued swap, corresponding
 corrections, reconnect, thin and custom voxels, water, mount identity, delayed
 and evicted samples, gravity, bursts, headroom and high-bit bridge sequences.
 
+### Windows CI relay regression
+
+Windows run `49787275923` ended the riding login early because the test relay
+aborted on a short nonblocking write. Test-only revision
+`c13d2d995711bb14da816c59f130e96858714ccf` retains each unfinished buffer at
+the head of its direction's queue. The 75 ms deadline on each leg is unchanged.
+Each direction permits 128 buffers of 16 KiB and fails if a buffer remains
+overdue for two seconds. EOF follows the last byte in that direction, leaving
+the reverse direction open to drain. The 25 ms load trials retain their
+original fail-fast behaviour. No game request is retried.
+
+Run the targeted checks with the same Linux environment as above.
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24 +extension GLX' \
+  mvn -pl distribution -am -Dtest='TrialRelayTest,NetworkMovementTest,MovementAuthorityTest,DetailTrialTest,SustainedTrialTest' \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+All 25 checks passed on Linux, including the City riding login. The three relay
+checks force short and zero writes at equal deadlines, verify queue overflow and
+stall failures, and transfer 100,003 bytes in each direction across a half-close.
+A second run of the riding login and three relay checks also passed on Linux.
+Windows verification requires a CI rerun.
+
 ## Limits
 
 The tests use synthetic accounts, loopback TLS and HTTP, and scripted poses.
