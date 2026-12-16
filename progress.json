@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T14:36:13+00:00",
+  "updatedAt": "2026-12-16T14:39:52+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9274,11 +9274,86 @@
           "kind": "report",
           "label": "ft16 traces.zip",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-traces.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 hd comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-hd-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 hd images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-hd-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 hd refs a.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-hd-refs-a.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 hd refs b.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-hd-refs-b.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "#430 merged. #433 direct rendering removed 116 of 116 final copies and halved single-sample attachment estimates without optical water. Paired colour, depth, history and final pixels matched on GL 4.5 and capped 3.3. Collecting wall times.",
-      "updatedAt": "2026-12-16T14:36:13+00:00"
+      "note": "FT-016 removes a full-scene copy and saves an estimated 23.7 MiB at 1080p without optical water. Median warm p95 rose 3.2% on llvmpipe. Keep the direct path opt-in for hardware trials.",
+      "updatedAt": "2026-12-16T14:39:52+00:00"
     },
     {
       "id": "net-17",
