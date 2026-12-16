@@ -1054,48 +1054,57 @@ public final class RenderPipeline implements AutoCloseable {
 
     public void detail(World world, java.util.Set<ChunkPos> detailed, FrustumIntersection frustum,
                        ShaderProgram voxel, java.util.function.Consumer<Chunk> scenery) {
-        var visible = visibility.available() ? new java.util.ArrayList<Chunk>() : null;
+        var deferred = visibility.available() ? new java.util.ArrayList<Chunk>() : null;
         ShaderProgram bound = voxel;
         try {
             for (var entry : world.getLoadedChunks().entrySet()) {
-                ChunkPos p = entry.getKey();
-                if (!selected(p, detailed, frustum)) continue;
-                Chunk c=entry.getValue();
-                if (visible != null) visible.add(c);
-                else {
-                    // Keep the original order, including equal-depth surfaces and page boundaries.
-                    ShaderProgram next = opaqueDetail != null && c.opaqueDetail() ? opaqueDetail : voxel;
-                    if (next != bound) {
-                        next.bind();
-                        bound = next;
-                    }
-                    drawDetail(bound,c,p);
+                ChunkPos position = entry.getKey();
+                if (!selected(position, detailed, frustum)) continue;
+
+                Chunk chunk = entry.getValue();
+                if (deferred == null) {
+                    // Keep draw order for equal-depth surfaces and page boundaries.
+                    bound = bindIfNeeded(bound, detailShader(chunk, voxel));
+                    drawDetail(bound, chunk, position);
+                } else {
+                    deferred.add(chunk);
                 }
-                if (!c.scenery().isEmpty()) {
-                    if (bound != voxel) {
-                        voxel.bind();
-                        bound = voxel;
-                    }
-                    scenery.accept(c);
-                }
+
+                // Scenery still runs during selection, even when geometry is deferred.
+                if (chunk.scenery().isEmpty()) continue;
+                bound = bindIfNeeded(bound, voxel);
+                scenery.accept(chunk);
             }
         } finally {
-            if (bound != voxel) voxel.bind();
+            bindIfNeeded(bound, voxel);
         }
-        if (visible == null) return;
+        if (deferred != null) drawVisibleChunks(deferred, voxel);
+    }
+
+    private ShaderProgram detailShader(Chunk chunk, ShaderProgram voxel) {
+        return opaqueDetail != null && chunk.opaqueDetail() ? opaqueDetail : voxel;
+    }
+
+    private static ShaderProgram bindIfNeeded(ShaderProgram bound, ShaderProgram next) {
+        if (bound != next) next.bind();
+        return next;
+    }
+
+    private void drawVisibleChunks(java.util.List<Chunk> chunks, ShaderProgram voxel) {
         try {
-            visibility.prepare(visible,voxel,actualWidth(),actualHeight(),samples,
-                    projectionForDepth,viewForDepth,jitterXForDepth,jitterYForDepth,eyeForDepth);
-            for (var c : visible) drawDetail(voxel,c,c.position());
-            assistedChunks=visibility.tested();
+            visibility.prepare(chunks, voxel, actualWidth(), actualHeight(), samples,
+                    projectionForDepth, viewForDepth, jitterXForDepth, jitterYForDepth, eyeForDepth);
+            for (Chunk chunk : chunks) drawDetail(voxel, chunk, chunk.position());
+            assistedChunks = visibility.tested();
         } finally {
             visibility.end();
         }
     }
 
-    private void drawDetail(ShaderProgram voxel, Chunk chunk, ChunkPos p) {
-        voxel.setMatrix4("uModel",new Matrix4f().translation(p.chunkX()*16,p.chunkY()*16,p.chunkZ()*16));
-        chunk(chunk,p,voxel == opaqueDetail);
+    private void drawDetail(ShaderProgram voxel, Chunk chunk, ChunkPos position) {
+        voxel.setMatrix4("uModel", new Matrix4f().translation(
+                position.chunkX() * 16, position.chunkY() * 16, position.chunkZ() * 16));
+        chunk(chunk, position, voxel == opaqueDetail);
     }
 
     public void chunk(Chunk chunk, ChunkPos p) {
