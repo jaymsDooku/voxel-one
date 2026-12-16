@@ -52,12 +52,12 @@ class MobileGatewayTest {
             var bad=post(host,"login",null,Map.of("game","city","username","ios_fixture","password","wrong-password-123"));
             assertEquals(401,bad.statusCode());
             java.util.concurrent.CompletableFuture<HttpResponse<String>> pending;
-            synchronized(host.city){
+            try(var stall=new dev.jayms.net.OwnerStall(host.city)){
                 pending=java.util.concurrent.CompletableFuture.supplyAsync(()->{
                     try{return post(host,"login",null,Map.of("game","city","username","ios_fixture","password","fixture-password-123"));}
                     catch(Exception e){throw new java.util.concurrent.CompletionException(e);}
                 });
-                Thread.sleep(20000); // Actual server snapshot lock delay exceeds the old 15-second read limit.
+                Thread.sleep(20000); // Actual server snapshot delay exceeds the old 15-second read limit.
             }
             var login=pending.get(30,java.util.concurrent.TimeUnit.SECONDS);
             assertEquals(200,login.statusCode());
@@ -135,7 +135,7 @@ class MobileGatewayTest {
             var match=java.util.regex.Pattern.compile("\\\"pose\\\":\\[(.*?)\\]").matcher(login.body());assertTrue(match.find());
             var pose=Arrays.stream(match.group(1).split(",")).map(Double::parseDouble).toList();
             int sequence=0;
-            synchronized(host.city){
+            try(var stall=new dev.jayms.net.OwnerStall(host.city)){
                 long end=System.nanoTime()+18_000_000_000L;
                 // A fixed request count tests the burst even on slower CI hosts. Do not require
                 // a minimum HTTP throughput within a wall-clock window.
@@ -147,7 +147,7 @@ class MobileGatewayTest {
                 if(remaining>0)Thread.sleep((remaining+999_999)/1_000_000);
             }
             assertEquals(140,sequence,"Actual phone requests exceed the server burst limit during the stall");
-            Thread.sleep(1500); // Let the actual TLS reader drain after releasing the simulation lock.
+            Thread.sleep(1500); // Let the actual TLS reader drain after resuming simulation.
             assertNull(host.city.transportFailure(),"Coalesced poses must retain the unchanged server rate limit");
             var road=post(host,"action",bearer,Map.of("kind","city","command",1,"value",0,"points",List.of(List.of(40,10),List.of(46,10))));
             assertEquals(200,road.statusCode());assertTrue(road.body().contains("Mayor paid"),"City command must recover after the stalled tick/reader");
@@ -159,7 +159,7 @@ class MobileGatewayTest {
         try(var host=new MobileFixtureHost(temp.resolve("city-stage-profile"))){
             var login=post(host,"login",null,Map.of("game","city","username","ios_fixture","password","fixture-password-123"));
             assertEquals(200,login.statusCode());String bearer=token(login);
-            synchronized(host.city){
+            try(var stall=new dev.jayms.net.OwnerStall(host.city)){
                 var response=java.util.concurrent.CompletableFuture.supplyAsync(()->{
                     try{return post(host,"action",bearer,Map.of("kind","city","command",1,"value",0,"points",List.of(List.of(40,10),List.of(46,10))));}
                     catch(Exception e){throw new java.util.concurrent.CompletionException(e);}
@@ -179,8 +179,8 @@ class MobileGatewayTest {
             var login=post(host,"login",null,Map.of("game","city","username","ios_fixture","password","fixture-password-123"));
             assertEquals(200,login.statusCode());String bearer=token(login);
             java.util.concurrent.CompletableFuture<HttpResponse<String>> request;
-            // The actual server serializes commands and simulation on this monitor.
-            synchronized(host.city){
+            // The actual server runs commands and simulation on the same owner.
+            try(var stall=new dev.jayms.net.OwnerStall(host.city)){
                 request=java.util.concurrent.CompletableFuture.supplyAsync(()->{
                     try{return post(host,"action",bearer,Map.of("kind","city","command",1,"value",0,"points",List.of(List.of(40,10),List.of(46,10))));}
                     catch(Exception e){throw new java.util.concurrent.CompletionException(e);}

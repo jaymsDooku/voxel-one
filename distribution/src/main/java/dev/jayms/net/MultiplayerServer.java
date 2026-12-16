@@ -31,6 +31,8 @@ public final class MultiplayerServer implements AutoCloseable {
         default boolean deliverChunkDelta(BrickEdits.Frame delta) { return true; }
         default void flushed(int id, Frame frame) {}
         default void visibility(int near, int far) {}
+        default long worldNanos() { return System.nanoTime(); }
+        default void window(WorldOwner.Window sample) {}
         default long bridgeNanos() { return System.nanoTime(); }
         default void delivered(int id, long queued, long started, long flushed, boolean last) {}
         default long admissionTimeoutMillis() { return 120_000; }
@@ -75,11 +77,13 @@ public final class MultiplayerServer implements AutoCloseable {
     private final Semaphore pendingLogins = new Semaphore(32), hashing = new Semaphore(4),
             snapshots = new Semaphore(4);
     private final ExecutorService workers = Executors.newCachedThreadPool();
-    private final ScheduledExecutorService saves = Executors.newSingleThreadScheduledExecutor();
+    private final WorldOwner owner;
+    private final WorldEncoder encoder;
     private final DurableStore store;
     private final ExecutorService writer = Executors.newSingleThreadExecutor();
     // One ordinary capture plus a reserved slot for the one possible pending bridge.
     private int inFlight;
+    private CompletableFuture<Void> drained = CompletableFuture.completedFuture(null);
     private final Object closeLock = new Object();
     private IOException shutdownFailure;
     private final Path save;
@@ -300,19 +304,34 @@ public final class MultiplayerServer implements AutoCloseable {
         deadlines.setRemoveOnCancelPolicy(true);
         listener = new ServerSocket();
         listener.bind(new InetSocketAddress(bind, port));
+        encoder = new WorldEncoder();
         deadlines.scheduleWithFixedDelay(() -> {
             long now = System.nanoTime();
+            encoder.checkAge(now);
             for (var peer : writers) peer.checkAge(now);
         }, 100, 100, TimeUnit.MILLISECONDS);
-        // Leave a command-processing window after slow city ticks. Fixed-rate catch-up can
-        // monopolize this server monitor; simulation time already uses actual elapsed time.
-        if (profile.mixed())
-            // Spread 20 Hz detail and 5 Hz City updates over consecutive writer groups.
-            saves.scheduleAtFixedRate(this::sendDetail, 12500, 12500, TimeUnit.MICROSECONDS);
-        else if (profile.detail())
-            saves.scheduleAtFixedRate(this::sendDetail, 50, 50, TimeUnit.MILLISECONDS);
-        saves.scheduleWithFixedDelay(this::tickItems, 100, 100, TimeUnit.MILLISECONDS);
-        saves.scheduleAtFixedRate(this::autosave, 60, 60, TimeUnit.SECONDS);
+        lastTick = streams.worldNanos();
+        owner = new WorldOwner(profile.capacity + 32, profile.mixed(), streams::worldNanos,
+                streams::window, profile.detail() ? guarded(this::sendDetail) : () -> {},
+                guarded(this::tickItems), guarded(this::autosave));
+    }
+
+    // A failed simulation may have partially mutated the world. Stop ingress,
+    // keep the owner alive to settle storage receipts and avoid a final capture.
+    private Runnable guarded(Runnable action) {
+        return () -> {
+            if (!running) return;
+            try { action.run(); }
+            catch (RuntimeException failure) {
+                shutdownFailure = new IOException("Simulation failed", failure);
+                stopWorld();
+            }
+        };
+    }
+
+    <T> T inspect(WorldOwner.Call<T> query) {
+        try { return owner.call(query); }
+        catch (IOException error) { throw new UncheckedIOException(error); }
     }
 
     public int port() {
@@ -352,13 +371,15 @@ public final class MultiplayerServer implements AutoCloseable {
         }
     }
 
-    private synchronized boolean allowAttempt(String address) {
-        long now = System.nanoTime();
-        attempts.entrySet().removeIf(e -> now - e.getValue().start > 300_000_000_000L);
-        if (attempts.size() >= 4096 && !attempts.containsKey(address)) return false;
-        AttemptWindow window = attempts.getOrDefault(address, new AttemptWindow(now, 0));
-        attempts.put(address, new AttemptWindow(window.start, window.count + 1));
-        return window.count < 20;
+    private boolean allowAttempt(String address) {
+        synchronized (attempts) {
+            long now = System.nanoTime();
+            attempts.entrySet().removeIf(e -> now - e.getValue().start > 300_000_000_000L);
+            if (attempts.size() >= 4096 && !attempts.containsKey(address)) return false;
+            AttemptWindow window = attempts.getOrDefault(address, new AttemptWindow(now, 0));
+            attempts.put(address, new AttemptWindow(window.start, window.count + 1));
+            return window.count < 20;
+        }
     }
 
     private void authReply(DataOutputStream out, boolean success, String message)
@@ -389,9 +410,79 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private void handle(Socket transport, ScheduledFuture<?> deadline) {
-        Peer peer = null;
+        class Login {
+            Peer peer;
+            boolean reserved, held;
+            Map<String, Protocol.Edit> snapshot;
+            BrickEdits.Frame baseline = null;
+            List<ChunkStream.Spawn> spawn = null;
+            List<Participant> initialPlayers;
+            Subscriptions.View initialView;
+            Map<Integer, ItemDrop> initialDrops;
+            ModelLibrary initialModels;
+            Inventory initialInventory;
+            int initialHealth;
+            CityFrame initialCity;
+
+            void releaseSnapshot() {
+                snapshot = null;
+                baseline = null;
+                spawn = null;
+                initialPlayers = null;
+                initialView = null;
+                initialDrops = null;
+                initialModels = null;
+                initialInventory = null;
+                initialCity = null;
+            }
+
+            String reserve(String username, ServerMetrics.Output output) throws IOException {
+                if (!running || sessions.size() >= profile.capacity) {
+                    metrics.reject(Rejection.FULL_OR_STOPPING);
+                    return SessionProfile.FULL;
+                }
+                if (sessions.contains(username)) {
+                    metrics.reject(Rejection.DUPLICATE);
+                    return "This account is already playing.";
+                }
+                if (!snapshots.tryAcquire()) {
+                    metrics.reject(Rejection.SNAPSHOT_BUSY);
+                    return SessionProfile.SNAPSHOT_BUSY;
+                }
+                held = true;
+                sessions.add(username);
+                reserved = true;
+                metrics.reserved.incrementAndGet();
+                pendingLogins.release();
+                peer = new Peer(transport, output, username, safeSpawn(ids.incrementAndGet()));
+                metrics.outboxes.add(peer.box);
+                inventories.computeIfAbsent(username, k -> new Inventory());
+                health.putIfAbsent(username, 20);
+                if (chunks != null) {
+                    spawn = peer.view.spawn(peer.pose);
+                    snapshot = Map.of();
+                } else if (profile == SessionProfile.BRICKS) {
+                    baseline = BrickEdits.Frame.snapshot(terrain.version, edits);
+                    joining.add(peer);
+                    snapshot = Map.of();
+                } else snapshot = new LinkedHashMap<>(edits);
+                // Freeze the poses and their model library at the same owner turn.
+                initialView = plan(peer, EMPTY);
+                initialPlayers = new ArrayList<>();
+                var snapshotIds = selected(peer, initialView);
+                for (var player : peers.values())
+                    if (!filtering || snapshotIds.contains(player.pose.id()))
+                        initialPlayers.add(new Participant(player.pose, player.name));
+                initialDrops = visibleDrops(initialView);
+                initialModels = models.copy();
+                initialInventory = inventories.get(username).copy();
+                initialHealth = health.get(username);
+                initialCity = city.frame();
+                return null;
+            }
+        }
+        var login = new Login();
         String username = null;
-        boolean reserved = false, snapshotHeld = false;
         ServerMetrics.Input input = null;
         ServerMetrics.Output output = null;
         boolean handedOff = false;
@@ -446,65 +537,17 @@ public final class MultiplayerServer implements AutoCloseable {
                 return;
             }
             username = AccountStore.normalize(username);
-            Map<String, Protocol.Edit> snapshot;
-            BrickEdits.Frame baseline = null;
-            List<ChunkStream.Spawn> spawn = null;
-            List<Participant> initialPlayers;
-            Subscriptions.View initialView;
-            Map<Integer, ItemDrop> initialDrops;
-            ModelLibrary initialModels;
-            Inventory initialInventory;
-            int initialHealth;
-            CityFrame initialCity;
-            synchronized (this) {
-                if (!running || sessions.size() >= profile.capacity) {
-                    metrics.reject(Rejection.FULL_OR_STOPPING);
-                    authReply(out, false, SessionProfile.FULL);
-                    return;
-                }
-                if (sessions.contains(username)) {
-                    metrics.reject(Rejection.DUPLICATE);
-                    authReply(out, false, "This account is already playing.");
-                    return;
-                }
-                if (!snapshots.tryAcquire()) {
-                    metrics.reject(Rejection.SNAPSHOT_BUSY);
-                    authReply(out, false, SessionProfile.SNAPSHOT_BUSY);
-                    return;
-                }
-                snapshotHeld = true;
-                sessions.add(username);
-                reserved = true;
-                metrics.reserved.incrementAndGet();
-                pendingLogins.release();
-                peer = new Peer(transport, output, username, safeSpawn(ids.incrementAndGet()));
-                metrics.outboxes.add(peer.box);
-                inventories.computeIfAbsent(username, k -> new Inventory());
-                health.putIfAbsent(username, 20);
-                if (chunks != null) {
-                    spawn = peer.view.spawn(peer.pose);
-                    snapshot = Map.of();
-                } else if (profile == SessionProfile.BRICKS) {
-                    baseline = BrickEdits.Frame.snapshot(terrain.version, edits);
-                    joining.add(peer);
-                    snapshot = Map.of();
-                } else snapshot = new LinkedHashMap<>(edits);
-                // Freeze the poses and their model library at the same lock cut.
-                initialView = plan(peer, EMPTY);
-                initialPlayers = new ArrayList<>();
-                var snapshotIds = selected(peer, initialView);
-                for (var player : peers.values())
-                    if (!filtering || snapshotIds.contains(player.pose.id()))
-                        initialPlayers.add(new Participant(player.pose, player.name));
-                initialDrops = visibleDrops(initialView);
-                initialModels = models.copy();
-                initialInventory = inventories.get(username).copy();
-                initialHealth = health.get(username);
-                initialCity = city.frame();
+            var name = username;
+            var sink = output;
+            String rejection = owner.call(() -> login.reserve(name, sink));
+            if (rejection != null) {
+                authReply(out, false, rejection);
+                return;
             }
+            Peer peer = login.peer;
             long started = System.nanoTime();
             peer.box.writing = new Write(started, started);
-            authReply(out, true, initialCity.config().city() ? SessionProfile.roadRepairWelcome(username)
+            authReply(out, true, login.initialCity.config().city() ? SessionProfile.roadRepairWelcome(username)
                     : SessionProfile.bridgeWelcome(username));
             output.family = Family.SNAPSHOT;
             profile.writeCapabilities(out);
@@ -513,25 +556,25 @@ public final class MultiplayerServer implements AutoCloseable {
             out.writeUTF(username);
             out.writeLong(terrain.seed);
             out.writeInt(terrain.version);
-            initialModels.write(out);
-            initialInventory.write(out);
-            out.writeByte(initialHealth);
-            if (spawn != null) ChunkStream.Spawn.write(out,spawn,initialModels);
-            else if (baseline != null) BrickEdits.write(out, baseline, initialModels);
+            login.initialModels.write(out);
+            login.initialInventory.write(out);
+            out.writeByte(login.initialHealth);
+            if (login.spawn != null) ChunkStream.Spawn.write(out,login.spawn,login.initialModels);
+            else if (login.baseline != null) BrickEdits.write(out, login.baseline, login.initialModels);
             else {
-                out.writeInt(snapshot.size());
-                for (var e : snapshot.values()) e.write(out);
+                out.writeInt(login.snapshot.size());
+                for (var e : login.snapshot.values()) e.write(out);
             }
-            out.writeInt(initialPlayers.size());
-            for (var p : initialPlayers) {
+            out.writeInt(login.initialPlayers.size());
+            for (var p : login.initialPlayers) {
                 p.pose.write(out);
                 out.writeUTF(p.name);
             }
-            out.writeInt(initialDrops.size());
-            for (ItemDrop drop : initialDrops.values()) drop.write(out);
+            out.writeInt(login.initialDrops.size());
+            for (ItemDrop drop : login.initialDrops.values()) drop.write(out);
             if (profile.cityStream())
-                CityStream.writeLogin(out,city.history.identity(),initialCity,peer.pose);
-            else initialCity.write(out, 17);
+                CityStream.writeLogin(out,city.history.identity(),login.initialCity,peer.pose);
+            else login.initialCity.write(out, 17);
             out.flush();
             peer.box.writing = null;
             input.family = Family.READY;
@@ -542,24 +585,24 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             input.complete(Family.READY);
             snapshots.release();
-            snapshotHeld = false;
-            synchronized (this) {
-                if (!running || peer.catchupOverflow) return; // No partial admission or READY acknowledgement.
+            login.held = false;
+            handedOff = owner.call(() -> {
+                if (!running || peer.catchupOverflow) return false; // No partial admission or READY acknowledgement.
                 peer.enqueue(new Event(Protocol.READY, null, null, null, 0, false));
                 for (var model : models.entries())
-                    if (initialModels.get(model.id()) == null) peer.enqueue(modelEvent(model));
+                    if (login.initialModels.get(model.id()) == null) peer.enqueue(modelEvent(model));
                 if (chunks != null) peer.view.ready(peer.pose);
                 else if (joining.remove(peer)) {
                     // The current map alone cannot capture a removed child of an unchanged parent.
-                    for (Frame frame : peer.catchup) peer.enqueue(frame);
+                    for (Packet frame : peer.catchup) peer.enqueue(frame);
                     peer.catchup.clear();
                 } else {
                     for (var e : edits.values())
-                        if (!e.equals(snapshot.get(e.key())))
+                        if (!e.equals(login.snapshot.get(e.key())))
                             peer.enqueue(new Event(Protocol.BLOCK, null, e, null, 0, true));
                 }
                 // READY clears the client roster but retains snapshot drops.
-                var ready = plan(peer, initialView);
+                var ready = plan(peer, login.initialView);
                 var readyIds = selected(peer, ready);
                 for (var p : peers.values())
                     if (!filtering || readyIds.contains(p.pose.id())) {
@@ -569,13 +612,13 @@ public final class MultiplayerServer implements AutoCloseable {
                 var readyDrops = filtering ? visibleDrops(ready) : drops;
                 sendInventory(peer);
                 for (ItemDrop drop : readyDrops.values())
-                    if (!drop.equals(initialDrops.get(drop.id()))) peer.enqueue(dropFrame(drop));
-                for (ItemDrop drop : initialDrops.values())
+                    if (!drop.equals(login.initialDrops.get(drop.id()))) peer.enqueue(dropFrame(drop));
+                for (ItemDrop drop : login.initialDrops.values())
                     if (!readyDrops.containsKey(drop.id())) peer.enqueue(removeFrame(drop));
                 var join = joinFrame(peer);
                 peer.enqueue(join);
                 if (profile.cityStream())
-                    peer.publishCity(new CityStream.Publication(++cityRevision,city.frame()),null);
+                    peer.publishCity(new CityCut(++cityRevision,city.frame()),null);
                 else peer.enqueue(cityState());
                 // Only the deadline or the handoff can claim this transport.
                 if (!running || peer.box.stopped() || !admissions.remove(transport))
@@ -588,11 +631,13 @@ public final class MultiplayerServer implements AutoCloseable {
                 spatial.track(peer.pose);
                 if (profile.detail())
                     for (int id : ready.players()) refresh(peers.get(id), false);
-                peer.box.ready = true;
-                handedOff = true;
-                writers.add(peer);
-                peer.startWriter();
-            }
+                // Keep READY behind the entire admission cut. In particular, an
+                // oversized reliable catch-up must fail before any bytes are sent.
+                peer.schedule(256, peer::startWriter);
+                return true;
+            });
+            if (!handedOff) return;
+            login.releaseSnapshot();
             long second = System.nanoTime();
             int messages = 0, repairs = 0;
             while (running) {
@@ -613,18 +658,16 @@ public final class MultiplayerServer implements AutoCloseable {
                     throw new IOException("Message rate exceeded");
                 }
                 if (profile.cityStream() && type == Protocol.CITY_REQUEST) {
-                    synchronized (this) {
+                    command(peer, () -> {
                         // Collapse duplicate requests. Service on a publication tick only.
                         peer.cityRepair = true;
-                    }
+                    });
                     input.complete(Family.CITY_REQUEST);
                     continue;
                 }
                 if (ack || repair) {
                     long id = in.readLong();
-                    synchronized (this) {
-                        peer.view.ack(id, repair);
-                    }
+                    command(peer, () -> peer.view.ack(id, repair));
                     input.complete(input.family);
                     continue;
                 }
@@ -685,25 +728,26 @@ public final class MultiplayerServer implements AutoCloseable {
                     }
                 }
                 if (type == Protocol.CITY_COMMAND) cityCommandStage = CityCommandStage.WAITING;
-                var sample = metrics.new Sample(Operation.COMMAND);
-                synchronized (this) {
-                    try (sample) {
+                try (var sample = metrics.new Sample(Operation.COMMAND)) {
+                    command(peer, () -> {
+                        if (type == Protocol.BRIDGE_SUBSCRIBE || type == Protocol.BRIDGE_LOAD) {
+                            if (type == Protocol.BRIDGE_LOAD) advanceBridges();
+                            if (bridges.committing()) throw new WorldOwner.Deferred();
+                        }
+                        var target = request != null ? request.pose() : craftPose != null ? craftPose : pose;
+                        if (target != null && bridges.enteringLanding(target)) throw new WorldOwner.Deferred();
                         sample.acquired();
-                        if (type == Protocol.BRIDGE_SUBSCRIBE) awaitBridge();
-                        if (!running) return;
                         if (type == Protocol.BRIDGE_SUBSCRIBE) {
                             if (city.config().city() || peer.bridge != null)
                                 throw new IOException("Invalid bridge subscription");
                             peer.bridge = bridges.new Subscription();
-                            peer.enqueue(bridges.ready(peer.name).frame());
+                            peer.enqueue(bridges.ready(peer.name));
                             sendBridge(peer);
                         } else if (type == Protocol.BRIDGE_LOAD) {
                             if (peer.bridge == null) throw new IOException("Missing bridge subscription");
-                            advanceBridges();
-                            awaitBridge();
                             var requester = peer;
                             bridges.request(peer.name,peer.pose,canLoadBridge(peer),load).thenAccept(result -> {
-                                requester.enqueue(result.frame());
+                                requester.enqueue(result);
                                 for (var recipient : peers.values()) sendBridge(recipient);
                             });
                         } else if (type == Protocol.CITY_COMMAND) {
@@ -894,10 +938,11 @@ public final class MultiplayerServer implements AutoCloseable {
                                             accepted));
                         }
                         sample.success();
-                    }
+                    });
                 }
             }
         } catch (IOException e) {
+            Peer peer = login.peer;
             if (input != null && input.family != null && !(e instanceof EOFException)
                     && !(e instanceof SocketException) && !(e instanceof SocketTimeoutException))
                 metrics.reject(Rejection.MALFORMED);
@@ -914,29 +959,45 @@ public final class MultiplayerServer implements AutoCloseable {
         } finally {
             admissions.remove(transport);
             deadline.cancel(false);
-            if (!reserved) pendingLogins.release();
-            if (snapshotHeld) snapshots.release();
+            Peer peer = login.peer;
+            if (!login.reserved) pendingLogins.release();
+            if (login.held) snapshots.release();
             if (input != null) input.fail();
             if (!handedOff && output != null) output.fail();
             if (peer != null) peer.box.stop();
-            synchronized (this) {
-                if (reserved) {
-                    sessions.remove(username);
+            String account = username;
+            if (login.reserved) try {
+                owner.control(() -> {
+                    sessions.remove(account);
                     metrics.reserved.decrementAndGet();
-                }
-                joining.remove(peer);
-                if (peer != null) metrics.outboxes.remove(peer.box);
-                if (peer != null && peers.remove(peer.pose.id()) != null) {
-                    spatial.leave(peer.pose.id());
-                    city.release(peer.pose.id());
-                    var leave = leaveFrame(peer);
-                    if (filtering)
-                        for (int id : subscriptions.current(peer.pose.id()).players()) forget(peers.get(id), leave);
-                    else broadcast(leave);
-                    if (subscriptions != null) subscriptions.install(peer.pose.id(), EMPTY);
-                }
+                    joining.remove(peer);
+                    if (peer != null) metrics.outboxes.remove(peer.box);
+                    if (peer != null && peers.remove(peer.pose.id(), peer)) {
+                        spatial.leave(peer.pose.id());
+                        city.release(peer.pose.id());
+                        var leave = leaveFrame(peer);
+                        if (filtering)
+                            for (int id : subscriptions.current(peer.pose.id()).players()) forget(peers.get(id), leave);
+                        else broadcast(leave);
+                        if (subscriptions != null) subscriptions.install(peer.pose.id(), EMPTY);
+                    }
+                    return null;
+                });
+            } catch (IOException stopped) {
+                if (running) throw new UncheckedIOException(stopped);
             }
         }
+    }
+
+    interface Mutation { void run() throws IOException; }
+
+    private void command(Peer peer, Mutation action) throws IOException {
+        owner.call(() -> {
+            if (!running || peer.box.stopped() || peers.get(peer.pose.id()) != peer)
+                throw new SocketException("Inactive session");
+            action.run();
+            return null;
+        });
     }
 
     private static final Subscriptions.View EMPTY = new Subscriptions.View(Set.of(),Set.of());
@@ -952,26 +1013,26 @@ public final class MultiplayerServer implements AutoCloseable {
         return result;
     }
 
-    private static Frame joinFrame(Peer peer) {
-        return encode(new Event(Protocol.JOIN, peer.pose, null, peer.name, 0, true), false);
+    private static Packet joinFrame(Peer peer) {
+        return packet(new Event(Protocol.JOIN, peer.pose, null, peer.name, 0, true), false);
     }
 
-    private static Frame leaveFrame(Peer peer) {
-        return encode(new Event(Protocol.LEAVE, peer.pose, null, null, 0, true), false);
+    private static Packet leaveFrame(Peer peer) {
+        return packet(new Event(Protocol.LEAVE, peer.pose, null, null, 0, true), false);
     }
 
-    private static Frame dropFrame(ItemDrop drop) {
-        return encode(new Event(Protocol.DROP,null,null,null,0,true,null,drop,0), false);
+    private static Packet dropFrame(ItemDrop drop) {
+        return packet(new Event(Protocol.DROP,null,null,null,0,true,null,drop,0), false);
     }
 
-    private static Frame removeFrame(ItemDrop d) {
+    private static Packet removeFrame(ItemDrop d) {
         return dropFrame(new ItemDrop(d.id(),d.type(),0,d.x(),d.y(),d.z()));
     }
 
     // Live, non-self deliveries only. Count both directions of membership changes.
     record Traffic(long global, long proposed, long churn) {}
     private long global, proposed, churn;
-    synchronized Traffic traffic() { return new Traffic(global, proposed, churn); }
+    Traffic traffic() { return inspect(() -> new Traffic(global, proposed, churn)); }
 
     private long detailTick;
 
@@ -981,16 +1042,34 @@ public final class MultiplayerServer implements AutoCloseable {
                 : view.players();
     }
 
-    private void forget(Peer receiver, Frame leave) {
-        if (!profile.detail() || receiver.sent.keySet().remove(leave.entity()))
+    private void forget(Peer receiver, Packet leave) {
+        if (!profile.detail() || receiver.sent.keySet().remove(leave.entity))
             receiver.enqueue(leave);
     }
 
     private int stripe;
-    private CityStream.Publication publication;
+    private static final class CityCut {
+        final long revision;
+        final CityFrame frame;
+        private CityStream.Publication cached;
+        final WorldEncoder.Shared shared = new WorldEncoder.Shared(4L * CityStream.MAX);
+
+        CityCut(long revision, CityFrame frame) {
+            this.revision = revision;
+            this.frame = frame;
+        }
+
+        CityStream.Publication publication() throws IOException {
+            if (cached == null) cached = new CityStream.Publication(revision,frame);
+            return cached;
+        }
+    }
+
+    private CityCut publication;
     private CityFrame publishedFrame;
 
-    private synchronized void sendDetail() {
+    private void sendDetail() {
+        if (!running) return;
         if ((stripe & 3) == 0) detailTick++;
         for (var receiver : peers.values()) {
             int id = receiver.pose.id();
@@ -998,13 +1077,8 @@ public final class MultiplayerServer implements AutoCloseable {
             // A City burst can otherwise wake all 256 TLS readers at once. A later
             // login already has a newer cut and must never apply the older frame.
             if (publication != null && (id & 7) == stripe
-                    && receiver.cityCursor.revision() < publication.revision()) {
-                try {
-                    receiver.publishCity(publication,publishedFrame);
-                } catch (IOException invalid) {
-                    deadlines.execute(receiver::disconnect);
-                }
-            }
+                    && receiver.cityPlanned < publication.revision)
+                receiver.publishCity(publication,publishedFrame);
         }
         if (profile.mixed()) stripe = (stripe+1) & 7;
     }
@@ -1042,7 +1116,7 @@ public final class MultiplayerServer implements AutoCloseable {
 
     private void publishPose(Peer peer, boolean replaceable, boolean legacyMove) {
         if (!legacyMove && subscriptions == null) return;
-        var move = encode(new Event(Protocol.MOVE, peer.pose, null, null, 0, true), replaceable);
+        var move = packet(new Event(Protocol.MOVE, peer.pose, null, null, 0, true), replaceable);
         if (!filtering && legacyMove) broadcast(move);
         if (subscriptions == null) return;
         int id = peer.pose.id();
@@ -1054,7 +1128,10 @@ public final class MultiplayerServer implements AutoCloseable {
         if (filtering && legacyMove && (!profile.mixed() || !replaceable)) peer.enqueue(move);
         if (profile.detail()) {
             peer.latest = move;
-            peer.distant = new Frame(move.family(), id, replaceable, move.bytes(), 1, true);
+            peer.distant = new Packet(id, 512, () -> {
+                var frame = move.frame();
+                return new Frame(frame.family(), id, replaceable, frame.bytes(), 1, true);
+            });
         }
         for (int other : old.players()) if (!next.players().contains(other)) {
             proposed += 2;
@@ -1131,8 +1208,8 @@ public final class MultiplayerServer implements AutoCloseable {
                         health.get(peer.name)));
     }
 
-    synchronized boolean playerOccupied(Protocol.Edit edit) {
-        return spatial.occupied(edit, models);
+    boolean playerOccupied(Protocol.Edit edit) {
+        return inspect(() -> spatial.occupied(edit, models));
     }
 
     private void addDrop(ItemDrop drop) {
@@ -1180,12 +1257,10 @@ public final class MultiplayerServer implements AutoCloseable {
 
     private void tickItems() {
         var sample = metrics.new Sample(Operation.TICK);
-        synchronized (this) {
-            try (sample) {
-                sample.acquired();
-                tickLocked();
-                sample.success();
-            }
+        try (sample) {
+            sample.acquired();
+            tickWorld();
+            sample.success();
         }
     }
 
@@ -1200,18 +1275,12 @@ public final class MultiplayerServer implements AutoCloseable {
     private void sendBridge(Peer peer) {
         if (peer.bridge == null) return;
         var message = peer.bridge.next(peer.pose);
-        if (message != null) peer.enqueue(message.frame());
+        if (message != null) peer.enqueue(message);
     }
 
-    synchronized BridgeJournal bridgeJournal() { return bridges.journal(List.of(),false); }
+    BridgeJournal bridgeJournal() { return inspect(() -> bridges.journal(List.of(),false)); }
 
-    synchronized Set<Long> bridgeBodies(dev.jayms.ChunkPos chunk) { return bridges.bodiesIn(chunk); }
-
-    // Only the peer handling a conflicting request waits. No command mutation has begun.
-    private void awaitBridge() throws IOException {
-        while (running && bridges.committing()) awaitChange();
-        if (!running) throw new IOException("Server stopped");
-    }
+    Set<Long> bridgeBodies(dev.jayms.ChunkPos chunk) { return inspect(() -> bridges.bodiesIn(chunk)); }
 
     private void advanceBridges() {
         long now=streams.bridgeNanos();
@@ -1220,9 +1289,9 @@ public final class MultiplayerServer implements AutoCloseable {
         for (var peer : peers.values()) sendBridge(peer);
     }
 
-    private void tickLocked() {
+    private void tickWorld() {
         if (!running) return;
-        long now = System.nanoTime();
+        long now = streams.worldNanos();
         if (!city.config().city()) advanceBridges();
         city.advance((now - lastTick) / 1e9);
         lastTick = now;
@@ -1230,16 +1299,11 @@ public final class MultiplayerServer implements AutoCloseable {
             if (!profile.cityStream()) broadcast(cityState());
             else if (!peers.isEmpty()) {
                 var reference = city.frame();
-                try {
-                    var cut = new CityStream.Publication(++cityRevision,reference);
-                    if (profile.mixed()) {
-                        publication = cut;
-                        publishedFrame = reference;
-                    } else for (var peer : peers.values()) peer.publishCity(cut,reference);
-                } catch (IOException invalid) {
-                    // A frame outside the transport budget must not stop scheduled simulation.
-                    for (var peer : peers.values()) deadlines.execute(peer::disconnect);
-                }
+                var cut = new CityCut(++cityRevision,reference);
+                if (profile.mixed()) {
+                    publication = cut;
+                    publishedFrame = reference;
+                } else for (var peer : peers.values()) peer.publishCity(cut,reference);
             }
         }
         if (drops.isEmpty()) return;
@@ -1280,7 +1344,6 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private void checkPose(Peer peer, Protocol.Pose pose) throws IOException {
-        while (running && bridges.enteringLanding(pose)) awaitChange();
         if (!running) throw new IOException("Server stopped");
         if (!pose.validFor(terrain.version) || pose.id() != peer.pose.id() || !models.has(pose.heldItem())) {
             metrics.reject(Rejection.INVALID_MOVEMENT);
@@ -1335,11 +1398,45 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private void broadcast(Event event) {
-        broadcast(encode(event, false));
+        broadcast(packet(event, false));
     }
 
-    private void broadcast(Frame frame) {
-        for (var p : peers.values()) p.enqueue(frame);
+    private void broadcast(Packet packet) {
+        if (peers.isEmpty()) return;
+        var audience = List.copyOf(peers.values());
+        Runnable reject = () -> audience.forEach(Peer::overflow);
+        if (!encoder.offer(packet.charge + 32L * audience.size(), () -> {
+            Frame frame = packet.frame();
+            for (Peer peer : audience) peer.deliver(frame);
+        }, reject)) reject.run();
+    }
+
+    interface Format { Frame encode() throws IOException; }
+
+    // The owner uses identity as a generation. Only the encoder touches the cache.
+    private static final class Packet {
+        final int entity;
+        final long charge;
+        private final Format format;
+        private Frame cached;
+
+        Packet(int entity, long charge, Format format) {
+            this.entity = entity;
+            this.charge = charge;
+            this.format = format;
+        }
+
+        Frame frame() throws IOException {
+            if (cached == null) cached = format.encode();
+            return cached;
+        }
+    }
+
+    private static Packet packet(Event event, boolean replaceable) {
+        long charge = event.state != null || event.model != null ? 1 << 20 :
+                event.inventory != null ? 2048 : 512;
+        if (event.payload != null) charge += event.payload.length;
+        return new Packet(event.pose == null ? 0 : event.pose.id(), charge, () -> encode(event, replaceable));
     }
 
     private static Frame encode(Event e, boolean replaceable) {
@@ -1459,27 +1556,34 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     private final class Peer {
-        final ChunkStream.View view = chunks == null ? null : chunks.new View(this::enqueue,streams::deliverChunkDelta,profile.mixed());
+        final ChunkStream.View view = chunks == null ? null : chunks.new View(this::deliver,streams::deliverChunkDelta,profile.mixed(),
+                (bytes, task) -> schedule(bytes, task::run));
         final Socket transport;
         final String name;
         volatile Protocol.Pose pose;
-        Frame latest, distant;
-        final Map<Integer,Frame> sent = new HashMap<>();
+        Packet latest, distant;
+        final Map<Integer,Packet> sent = new HashMap<>();
         float fallTop;
         CityStream.Cursor cityCursor;
         boolean cityRepair;
         long lastRepair;
 
-        void publishCity(CityStream.Publication publication, CityFrame reference) throws IOException {
+        long cityPlanned;
+
+        void publishCity(CityCut cut, CityFrame reference) {
             if (box.stopped()) return;
             long now = System.nanoTime();
             boolean repair = cityRepair && (lastRepair == 0 || now-lastRepair >= 1_000_000_000L);
-            var update = publication.update(repair ? null : cityCursor, pose);
-            if (cityCursor == null || repair || streams.deliverCityDelta(pose.id(),update.next().revision(),reference)) {
-                enqueue(update.overview());
-                enqueue(update.local());
-            }
-            if (!box.stopped()) cityCursor = update.next();
+            var location = pose;
+            cityPlanned = cut.revision;
+            schedule(1024, cut.shared, () -> {
+                var update = cut.publication().update(repair ? null : cityCursor, location);
+                if (cityCursor == null || repair || streams.deliverCityDelta(location.id(),update.next().revision(),reference)) {
+                    deliver(update.overview());
+                    deliver(update.local());
+                }
+                if (!box.stopped()) cityCursor = update.next();
+            });
             if (repair) {
                 cityRepair = false;
                 lastRepair = now;
@@ -1491,7 +1595,7 @@ public final class MultiplayerServer implements AutoCloseable {
         final java.util.concurrent.atomic.AtomicBoolean historyPending=new java.util.concurrent.atomic.AtomicBoolean();
         int lastCraftRequest;
         // Before READY, retain the same immutable ordered frames sent to live peers.
-        final List<Frame> catchup = new ArrayList<>();
+        final List<Packet> catchup = new ArrayList<>();
         int catchupBytes;
         boolean catchupOverflow;
         final Outbox box = new Outbox(metrics, flushTimers, filtering);
@@ -1505,21 +1609,39 @@ public final class MultiplayerServer implements AutoCloseable {
             fallTop = pose.y();
         }
 
-        void enqueue(Event e) {
-            if (!box.stopped()) enqueue(encode(e, false));
+        void schedule(long charge, WorldEncoder.Encode task) {
+            schedule(charge, null, task);
         }
 
-        void enqueue(Frame frame) {
-            if (!box.offer(frame, System.nanoTime())) {
-                rejectOutput();
-                // Broadcast callers usually hold the world lock.
-                try {
-                    deadlines.execute(this::disconnect);
-                } catch (RejectedExecutionException ignored) {
-                    // Shutdown closes both admissions and active transports.
-                }
-            }
+        void schedule(long charge, WorldEncoder.Shared shared, WorldEncoder.Encode task) {
+            if (!box.stopped() && !encoder.offer(charge, shared, () -> {
+                if (!box.stopped()) task.run();
+            }, this::overflow)) overflow();
         }
+
+        void enqueue(BridgeWire.Message message) {
+            schedule(65536, () -> deliver(message.frame()));
+        }
+
+        void enqueue(Event e) { enqueue(packet(e, false)); }
+
+        void enqueue(Packet packet) {
+            schedule(packet.charge, () -> deliver(packet.frame()));
+        }
+
+        void deliver(Frame frame) {
+            if (!box.stopped() && !box.offer(frame, System.nanoTime())) overflow();
+        }
+
+        void overflow() {
+            if (!failed.compareAndSet(false, true)) return;
+            box.stop();
+            rejectOutput();
+            try { deadlines.execute(this::disconnect); }
+            catch (RejectedExecutionException ignored) { /* shutdown closes transports */ }
+        }
+
+        final java.util.concurrent.atomic.AtomicBoolean failed = new java.util.concurrent.atomic.AtomicBoolean();
 
         void rejectOutput() {
             metrics.reject(Rejection.OUTPUT_QUEUE);
@@ -1536,32 +1658,41 @@ public final class MultiplayerServer implements AutoCloseable {
         }
 
         void startWriter() {
-            workers.submit(() -> {
-                try {
-                    while (true) {
-                        var batch = box.take();
-                        if (batch.isEmpty()) break;
-                        long started = box.writing.started();
-                        output.batch(batch);
-                        long flushed = System.nanoTime();
-                        box.complete();
-                        for (var pending : batch) {
-                            if (pending.frame().family() == Family.HISTORY_REPLY) historyPending.set(false);
-                            streams.flushed(pose.id(), pending.frame());
-                            streams.delivered(pose.id(), pending.queuedAt(), started, flushed,
-                                    pending == batch.get(batch.size() - 1));
-                        }
-                    }
-                } catch (IOException e) {
-                    if (running && !transport.isClosed()) recordTransportFailure(TransportFailure.WRITE_IO);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                } finally {
-                    disconnect();
+            box.ready = true;
+            writers.add(this);
+            try {
+                workers.submit(this::writeLoop);
+            } catch (RejectedExecutionException stopped) {
+                writers.remove(this);
+                if (running) throw stopped;
+            }
+        }
+
+        private void writeLoop() {
+            try {
+                while (true) {
+                    var batch = box.take();
+                    if (batch.isEmpty()) break;
+                    long started = box.writing.started();
+                    output.batch(batch);
+                    long flushed = System.nanoTime();
                     box.complete();
-                    writers.remove(this);
+                    for (var pending : batch) {
+                        if (pending.frame().family() == Family.HISTORY_REPLY) historyPending.set(false);
+                        streams.flushed(pose.id(), pending.frame());
+                        streams.delivered(pose.id(), pending.queuedAt(), started, flushed,
+                                pending == batch.get(batch.size() - 1));
+                    }
                 }
-            });
+            } catch (IOException e) {
+                if (running && !transport.isClosed()) recordTransportFailure(TransportFailure.WRITE_IO);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                disconnect();
+                box.complete();
+                writers.remove(this);
+            }
         }
 
         void disconnect() {
@@ -1574,38 +1705,32 @@ public final class MultiplayerServer implements AutoCloseable {
         }
     }
 
-    private Event cityState() {
-        try {
+    private Packet cityState() {
+        var frame = city.frame();
+        return new Packet(0, 4L * CityStream.MAX, () -> {
             var bytes = new ByteArrayOutputStream();
-            city.frame().write(new DataOutputStream(bytes), 17);
-            return new Event(
-                    Protocol.CITY_STATE,
-                    null,
-                    null,
-                    null,
-                    0,
-                    true,
-                    null,
-                    null,
-                    0,
-                    null,
-                    null,
-                    bytes.toByteArray());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+            bytes.write(Protocol.CITY_STATE);
+            frame.write(new DataOutputStream(bytes), 17);
+            return new Frame(Family.CITY_STATE, 0, false, bytes.toByteArray());
+        });
     }
 
-    // All revision cuts and publication happen under the world owner lock.
-    private void brickDelta(long base, List<Protocol.Edit> changes) throws IOException {
-        var bytes = new ByteArrayOutputStream();
-        bytes.write(Protocol.CITY_WORLD);
-        BrickEdits.write(new DataOutputStream(bytes),
-                BrickEdits.Frame.delta(terrain.version, base, changes), models);
-        var frame = new Frame(Family.CITY_WORLD, 0, false, bytes.toByteArray());
+    private ModelLibrary wireModels;
+
+    private void brickDelta(long base, List<Protocol.Edit> changes) {
+        if (peers.isEmpty() && joining.isEmpty()) return;
+        if (wireModels == null || wireModels.revision() != models.revision()) wireModels = models.copy();
+        var library = wireModels;
+        var delta = BrickEdits.Frame.delta(terrain.version, base, changes);
+        var frame = new Packet(0, 512 + 128L * changes.size(), () -> {
+            var bytes = new ByteArrayOutputStream();
+            bytes.write(Protocol.CITY_WORLD);
+            BrickEdits.write(new DataOutputStream(bytes), delta, library);
+            return new Frame(Family.CITY_WORLD, 0, false, bytes.toByteArray());
+        });
         for (var peer : joining) {
             if (peer.catchupOverflow) continue;
-            peer.catchupBytes += frame.bytes().length;
+            peer.catchupBytes += frame.charge;
             if (peer.catchup.size() >= 256 || peer.catchupBytes > Outbox.MAX_BYTES) {
                 peer.catchupOverflow = true;
                 peer.catchup.clear();
@@ -1616,7 +1741,16 @@ public final class MultiplayerServer implements AutoCloseable {
     }
 
     /** Trusted simulation batches only. Player requests must go through the normal gameplay checks. */
-    synchronized void applyCityEdits(List<Protocol.Edit> batch) {
+    void applyCityEdits(List<Protocol.Edit> batch) {
+        if (owner != null && !owner.current()) {
+            var frozen = List.copyOf(batch);
+            inspect(() -> {
+                if (!running) throw new IOException("Server stopped");
+                applyCityEdits(frozen);
+                return null;
+            });
+            return;
+        }
         // City construction can invoke this callback during server initialization.
         if (bridges != null && !bridges.permits(batch)) throw new IllegalStateException("Bridge reservation");
         publishEdits(batch);
@@ -1647,53 +1781,30 @@ public final class MultiplayerServer implements AutoCloseable {
             return;
         }
         for (int start = 0; start < batch.size(); start += 8192) {
-            try {
+            int end = Math.min(start + 8192, batch.size());
+            if (profile == SessionProfile.BRICKS) {
+                brickDelta(base + start, batch.subList(start, end));
+                continue;
+            }
+            var changes = List.copyOf(batch.subList(start, end));
+            broadcast(new Packet(0, 512 + 128L * changes.size(), () -> {
                 var bytes = new ByteArrayOutputStream();
                 var out = new DataOutputStream(bytes);
-                int end = Math.min(start + 8192, batch.size());
-                if (profile == SessionProfile.BRICKS) {
-                    brickDelta(base + start, batch.subList(start, end));
-                    continue;
-                }
-                out.writeInt(end - start);
-                for (int i = start; i < end; i++) batch.get(i).write(out);
-                broadcast(
-                        new Event(
-                                Protocol.CITY_WORLD,
-                                null,
-                                null,
-                                null,
-                                0,
-                                true,
-                                null,
-                                null,
-                                0,
-                                null,
-                                null,
-                                bytes.toByteArray()));
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
-    }
-
-    private void awaitChange() throws IOException {
-        try { wait(); }
-        catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new InterruptedIOException();
+                out.writeByte(Protocol.CITY_WORLD);
+                out.writeInt(changes.size());
+                for (var edit : changes) edit.write(out);
+                return new Frame(Family.CITY_WORLD, 0, false, bytes.toByteArray());
+            }));
         }
     }
 
     void persist() throws IOException {
         if (save == null) return;
-        CompletableFuture<Boolean> barrier;
-        synchronized (this) {
-            while (running && inFlight != 0) awaitChange();
+        awaitSave(owner.call(() -> {
             if (!running) throw new IOException("Server stopped");
-            barrier = submit(List.of(), false);
-        }
-        awaitSave(barrier);
+            if (inFlight != 0) throw new WorldOwner.Deferred();
+            return submit(List.of(), false);
+        }));
     }
 
     private static void awaitSave(CompletableFuture<Boolean> barrier) throws IOException {
@@ -1701,7 +1812,11 @@ public final class MultiplayerServer implements AutoCloseable {
         catch (CompletionException failure) { throw new IOException("Checkpoint failed", failure.getCause()); }
     }
 
-    synchronized void autosave() {
+    void autosave() {
+        if (!owner.current()) {
+            inspect(() -> { autosave(); return null; });
+            return;
+        }
         if (running && save != null && inFlight == 0)
             submit(List.of(), false).exceptionally(error -> {
                 System.err.println("World save failed: " + error.getMessage());
@@ -1718,7 +1833,7 @@ public final class MultiplayerServer implements AutoCloseable {
         return CompletableFuture.completedFuture(true);
     }
 
-    // Completion and all dependent bridge actions run under this monitor. No disk access here.
+    // Completion and all dependent bridge actions run on the owner. No disk access here.
     private CompletableFuture<Boolean> submit(List<Protocol.Edit> staged, boolean settling) {
         var done = new CompletableFuture<Boolean>();
         Image image;
@@ -1735,7 +1850,7 @@ public final class MultiplayerServer implements AutoCloseable {
             return done;
         }
         var sample = metrics.new Sample(Operation.CHECKPOINT);
-        inFlight++;
+        if (inFlight++ == 0) drained = new CompletableFuture<>();
         writer.execute(() -> {
             Throwable error = null;
             try (sample) {
@@ -1748,30 +1863,45 @@ public final class MultiplayerServer implements AutoCloseable {
             } catch (IOException | RuntimeException failure) {
                 error = failure;
             }
-            synchronized (this) {
-                inFlight--;
-                if (error == null && !staged.isEmpty()) {
-                    try { publishEdits(staged); }
-                    catch (RuntimeException failure) {
-                        // The journal already owns this transition. Restart before any more captures.
-                        error = new DurableStore.Uncertain(failure);
-                    }
-                }
-                if (error instanceof DurableStore.Uncertain uncertain) {
-                    shutdownFailure = uncertain;
-                    // Never send a definitive rejection for an operation that could replay.
-                    System.err.println(error.getMessage());
-                    if (running) stopLocked();
-                    writer.shutdown();
-                }
-                notifyAll();
-                if (error == null) {
-                    done.complete(true);
-                    if (running && settling) for (var recipient : peers.values()) sendBridge(recipient);
-                } else done.completeExceptionally(error);
+            Throwable outcome = error;
+            try {
+                owner.control(() -> {
+                    finish(staged, settling, done, outcome);
+                    return null;
+                });
+            } catch (IOException stopped) {
+                done.completeExceptionally(stopped);
             }
         });
         return done;
+    }
+
+    private void finish(List<Protocol.Edit> staged, boolean settling,
+                        CompletableFuture<Boolean> done, Throwable error) {
+        inFlight--;
+        if (error == null && !staged.isEmpty()) {
+            try { publishEdits(staged); }
+            catch (RuntimeException failure) {
+                // The journal already owns this transition. Restart before any more captures.
+                error = new DurableStore.Uncertain(failure);
+            }
+        }
+        if (error instanceof DurableStore.Uncertain uncertain) {
+            shutdownFailure = uncertain;
+            // Never send a definitive rejection for an operation that could replay.
+            System.err.println(error.getMessage());
+            if (running) stopWorld();
+            writer.shutdown();
+        }
+        try {
+            if (error == null) {
+                done.complete(true);
+                if (running && settling) for (var recipient : peers.values()) sendBridge(recipient);
+            } else done.completeExceptionally(error);
+        } finally {
+            owner.retry();
+            if (inFlight == 0) drained.complete(null);
+        }
     }
 
     // Full-cell writes replace all prior subdivisions in the same order as History.remember.
@@ -1829,18 +1959,26 @@ public final class MultiplayerServer implements AutoCloseable {
         return summary.toString();
     }
 
-    private void stopLocked() {
+    private void stopWorld() {
         running = false;
-        notifyAll();
-        if (subscriptions != null) System.out.println(subscriptionSummary());
-        try { listener.close(); } catch (IOException e) { System.err.println(e.getMessage()); }
-        admissions.forEach(this::abortAdmission);
-        deadlines.shutdownNow();
-        flushTimers.shutdownNow();
-        for (var p : peers.values()) p.disconnect();
-        workers.shutdownNow();
-        saves.shutdownNow();
+        owner.retry();
+        List<Peer> active = List.copyOf(peers.values());
+        String summary = subscriptions == null ? null : subscriptionSummary();
+        var shutdown = new Thread(() -> {
+            if (summary != null) System.out.println(summary);
+            try { listener.close(); } catch (IOException e) { System.err.println(e.getMessage()); }
+            admissions.forEach(this::abortAdmission);
+            deadlines.shutdownNow();
+            flushTimers.shutdownNow();
+            for (var p : active) p.disconnect();
+            workers.shutdownNow();
+        }, "world-transports");
+        transports = shutdown;
+        shutdown.start();
     }
+
+    private Thread transports;
+    private boolean closed;
 
     @Override
     public void close() throws IOException {
@@ -1849,18 +1987,20 @@ public final class MultiplayerServer implements AutoCloseable {
             // must drain every admitted write and wait for the final capture to finish.
             boolean interrupted = Thread.interrupted();
             try {
-                CompletableFuture<Boolean> last;
-                synchronized (this) {
-                    if (running) stopLocked();
-                    while (inFlight != 0) {
-                        try { wait(); }
-                        catch (InterruptedException e) { interrupted = true; }
-                    }
+                if (closed) {
                     if (shutdownFailure != null) throw new IOException("Save shutdown failed", shutdownFailure);
-                    if (writer.isShutdown() || save == null) return;
-                    last = submit(List.of(), false);
+                    return;
                 }
-                awaitSave(last);
+                owner.control(() -> {
+                    if (running) stopWorld();
+                    return drained;
+                }).join();
+                while (transports.isAlive()) {
+                    try { transports.join(); }
+                    catch (InterruptedException e) { interrupted = true; }
+                }
+                if (shutdownFailure != null) throw new IOException("Save shutdown failed", shutdownFailure);
+                if (save != null) awaitSave(owner.control(() -> submit(List.of(), false)));
             } catch (IOException failure) {
                 if (shutdownFailure == null) shutdownFailure = failure;
                 throw failure;
@@ -1870,6 +2010,9 @@ public final class MultiplayerServer implements AutoCloseable {
                     try { writer.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS); }
                     catch (InterruptedException e) { interrupted = true; }
                 }
+                owner.close();
+                encoder.close();
+                closed = true;
                 if (interrupted) Thread.currentThread().interrupt();
             }
         }

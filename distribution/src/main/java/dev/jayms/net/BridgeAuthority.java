@@ -13,7 +13,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 import org.joml.Vector3f;
 
-/** Server monitor only. One compound at a time, with an edit reservation until landing. */
+/** World owner only. One compound at a time, with an edit reservation until landing. */
 final class BridgeAuthority {
     interface Commit {
         CompletableFuture<Boolean> apply(List<Edit> batch, boolean settling);

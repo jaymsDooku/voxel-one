@@ -41,7 +41,7 @@ public final class MixedHost {
         }
         Map<String,Object> inspect(MultiplayerServer server,int i)throws Exception{
             var report=new TreeMap<String,Object>();
-            synchronized(server){
+            server.inspect(() -> {
                 var inventories=(Map<?,?>)field(server,"inventories");
                 var holders=new TreeMap<Integer,Integer>();
                 for(int j=i;j<i+16;j++){
@@ -66,7 +66,8 @@ public final class MixedHost {
                     report.put("inventoryFlushAgeMs",age(inventory.getOrDefault(pose.id(),0L)));
                     report.put("editFlushAgeMs",age(edit.getOrDefault(pose.id(),0L)));
                 }
-            }
+            return null;
+            });
             var stats=server.metricsSnapshot();
             report.put("pendingMs",stats.backlog().oldestPendingNanos()/1e6);
             report.put("tickCount",stats.activity().get(ServerMetrics.Operation.TICK).work().completed());
@@ -111,22 +112,24 @@ public final class MixedHost {
         }
     }
 
-    static Object field(Object server,String name) throws Exception {
+    static Object field(Object server,String name) throws IOException {
+        try {
         var f=server.getClass().getDeclaredField(name);
         f.setAccessible(true);
         return f.get(server);
+        } catch (ReflectiveOperationException e) { throw new IOException(e); }
     }
 
     static void checkWorld(MultiplayerServer server) throws Exception {
-        synchronized(server){
+        out.println(server.inspect(() -> {
             var inv=(Inventory)((Map<?,?>)field(server,"inventories")).get("mixed0");
             var world=(WorldVoxels)field(server,"voxels");
             if(world.type(MixedTrial.base(0),HEIGHT,100)!=0 || inv.countType(Blocks.STONE)!=1
                     || !((Map<?,?>)field(server,"drops")).isEmpty()) throw new AssertionError("authority");
             var slots=new ArrayList<>();
             for(int i=0;i<36;i++)slots.add(List.of(inv.type(i),inv.count(i)));
-            out.println(Json.write(Map.of("slots",slots,"cell",0,"drops",0)));
-        }
+            return Json.write(Map.of("slots",slots,"cell",0,"drops",0));
+        }));
     }
 
     public static void main(String[] args) throws Exception {

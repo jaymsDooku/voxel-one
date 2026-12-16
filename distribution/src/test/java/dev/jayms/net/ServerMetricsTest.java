@@ -100,8 +100,8 @@ class ServerMetricsTest {
             Protocol.Pose.read(in);
             in.readUTF();
             until(() -> server.metricsSnapshot().sent().get(MOVE).messages() == 1);
-            // Freeze periodic broadcasts, then drain any city frames already scheduled.
-            synchronized (server) {
+            // Freeze future simulation turns while pending frames drain.
+            try (var stall = new OwnerStall(server)) {
                 until(() -> {
                     var b = server.metricsSnapshot().backlog();
                     return b.queued() == 0 && b.writing() == 0;
@@ -299,7 +299,7 @@ class ServerMetricsTest {
         var clients = new java.util.ArrayList<Socket>();
         try {
             stallFour(streams, clients);
-            synchronized (server) {
+            try (var stall = new OwnerStall(server)) {
                 assertTrue(streams.exited.await(12, TimeUnit.SECONDS));
             }
             until(() -> server.metricsSnapshot().reservedSessions() == 0);

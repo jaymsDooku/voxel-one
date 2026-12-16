@@ -44,9 +44,10 @@ final class DetailHost implements MultiplayerServer.Streams {
 
     void report(MultiplayerServer server, SustainedHost monitor, PrintStream out) {
         var result=monitor.report();
-        synchronized (server) {
+        server.inspect(() -> {
             result.put("visibility",List.of(phase.views,phase.near,phase.far,phase.overflow));
-        }
+            return null;
+        });
         var rows=new TreeMap<Integer,List<Long>>();
         for (int i=1;i<=128;i++) rows.put(i,phase.recipients[i].report());
         result.put("delivered",rows);
@@ -88,10 +89,10 @@ final class DetailHost implements MultiplayerServer.Streams {
                 switch (command) {
                     case "stop" -> { return; }
                     case "measure" -> {
-                        synchronized (server) {
+                        monitor=server.inspect(() -> {
                             probe.phase=new Phase();
-                            monitor=new SustainedHost(server);
-                        }
+                            return new SustainedHost(server);
+                        });
                         saveAt=System.nanoTime()+2_000_000_000L;
                         out.println("ok");
                     }

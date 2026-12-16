@@ -7,7 +7,7 @@ import java.io.*;
 import java.util.*;
 import java.util.function.Consumer;
 
-/** Sparse, generator-relative subscriptions. Server methods run under the world lock. */
+/** Sparse, generator-relative subscriptions. The owner assigns credits and freezes pages. Only encoding runs on the output worker. */
 final class ChunkStream {
     static final int WINDOW = 8, RADIUS = 4, PAGE = BrickEdits.BATCH;
     private static final int DIAMETER = 2 * RADIUS + 1;
@@ -69,7 +69,16 @@ final class ChunkStream {
 
     record Delivery(long id, ChunkPos position, int kind) {}
 
+    interface Dispatch { void send(long charge, Runnable task); }
+
+    private ModelLibrary snapshot;
+    private ModelLibrary snapshot() {
+        if (snapshot == null || snapshot.revision() != models.revision()) snapshot = models.copy();
+        return snapshot;
+    }
+
     final class View {
+        private final Dispatch dispatch;
         private final Consumer<Outbox.Frame> output;
         private final java.util.function.Predicate<BrickEdits.Frame> deliver;
         // The ordered TLS channel makes sent state the base for later queued deltas.
@@ -89,6 +98,12 @@ final class ChunkStream {
         private ChunkPos reported;
 
         View(Consumer<Outbox.Frame> output, java.util.function.Predicate<BrickEdits.Frame> deliver, boolean reportCenter) {
+            this(output, deliver, reportCenter, (charge, task) -> task.run());
+        }
+
+        View(Consumer<Outbox.Frame> output, java.util.function.Predicate<BrickEdits.Frame> deliver,
+             boolean reportCenter, Dispatch dispatch) {
+            this.dispatch = dispatch;
             this.reportCenter = reportCenter;
             this.output = output;
             this.deliver = deliver;
@@ -132,7 +147,7 @@ final class ChunkStream {
             if (reportCenter && reported != null) {
                 var data = java.nio.ByteBuffer.allocate(9);
                 data.put((byte)Protocol.CHUNK_CENTER).putInt(Integer.MAX_VALUE).putInt(Integer.MAX_VALUE);
-                output.accept(new Outbox.Frame(ServerMetrics.Family.CHUNK_PAGE,0,false,data.array()));
+                dispatch.send(256, () -> output.accept(new Outbox.Frame(ServerMetrics.Family.CHUNK_PAGE,0,false,data.array())));
                 reported = null;
             }
         }
@@ -191,7 +206,7 @@ final class ChunkStream {
                         if (reportCenter && !center.equals(reported)) {
                             var data = java.nio.ByteBuffer.allocate(9);
                             data.put((byte)Protocol.CHUNK_CENTER).putInt(center.chunkX()).putInt(center.chunkZ());
-                            output.accept(new Outbox.Frame(ServerMetrics.Family.CHUNK_PAGE,0,false,data.array()));
+                            dispatch.send(256, () -> output.accept(new Outbox.Frame(ServerMetrics.Family.CHUNK_PAGE,0,false,data.array())));
                             reported = center;
                         }
                         return;
@@ -222,19 +237,28 @@ final class ChunkStream {
         }
 
         private void send(ChunkPos p, int kind, BrickEdits.Frame frame, int total) {
+            long id = ++sequence;
+            int start = offset;
+            var library = snapshot();
+            outstanding.add(new Delivery(id,p,kind));
+            dispatch.send(512L + (frame == null ? 0 : frame.edits().size() * 128L),
+                    () -> encode(id,p,kind,frame,total,start,library));
+        }
+
+        private void encode(long id, ChunkPos p, int kind, BrickEdits.Frame frame, int total,
+                            int offset, ModelLibrary library) {
             try {
                 var bytes = new ByteArrayOutputStream();
                 var out = new DataOutputStream(bytes);
                 out.writeByte(Protocol.CHUNK_PAGE);
-                out.writeLong(++sequence);
+                out.writeLong(id);
                 address(out,p);
                 out.writeByte(kind);
                 if (kind == REPLACE) {
                     out.writeInt(offset);
                     out.writeInt(total);
                 }
-                if (frame != null) BrickEdits.write(out,frame,models);
-                outstanding.add(new Delivery(sequence,p,kind));
+                if (frame != null) BrickEdits.write(out,frame,library);
                 output.accept(new Outbox.Frame(ServerMetrics.Family.CHUNK_PAGE,0,false,bytes.toByteArray()));
             } catch (IOException ex) {
                 throw new UncheckedIOException(ex);

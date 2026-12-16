@@ -3,7 +3,7 @@ package dev.jayms.net;
 import java.util.*;
 import java.util.function.IntFunction;
 
-/** Directed view of symmetric Sandbox subscriptions. Only accessed under the world lock. */
+/** Directed view of symmetric Sandbox subscriptions. Only accessed by the world owner. */
 final class DetailBudget {
     static final int NEAR = 24, FAR = 40;
     private record Candidate(int id, double distanceSquared) {}

@@ -3,7 +3,7 @@ package dev.jayms.net;
 import java.util.*;
 import java.util.function.IntFunction;
 
-/** Server monitor only. Player visibility is symmetric. Drop IDs occupy a separate namespace. */
+/** World owner only. Player visibility is symmetric. Drop IDs occupy a separate namespace. */
 final class Subscriptions {
     enum Mode { OFF, SHADOW, FILTER }
     private final SpatialIndex index;

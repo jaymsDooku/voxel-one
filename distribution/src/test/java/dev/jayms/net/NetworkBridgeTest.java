@@ -395,6 +395,55 @@ class NetworkBridgeTest {
         }
     }
 
+    @Test void pausedSettlementDefersOnlyLandingAndRevalidatesDisconnectedPeer() throws Exception {
+        var settling = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var deferred = new CountDownLatch(1);
+        var streams = new MultiplayerServer.Streams() {
+            volatile long time;
+            int checkpoints;
+            public long bridgeNanos() { return time; }
+            public void window(WorldOwner.Window window) {
+                if (window.deferred() > 0) deferred.countDown();
+            }
+            public OutputStream checkpoint(Path file) throws IOException {
+                if (++checkpoints == 2) {
+                    settling.countDown();
+                    try {
+                        if (!release.await(10,TimeUnit.SECONDS)) throw new IOException("Settlement gate timeout");
+                    } catch (InterruptedException e) { throw new IOException(e); }
+                }
+                return Files.newOutputStream(file);
+            }
+        };
+        var file = directory.resolve("settling.dat");
+        try (var server = start(SessionProfile.STANDARD,file,streams)) {
+            server.applyCityEdits(fixture());
+            try (var a = join(server,"alice"); var b = join(server,"bob")) {
+                assertTrue(a.subscribeBridges());
+                until(a::bridgeReady,a,b);
+                assertTrue(a.loadBridge(aim(a,15),15,80,24));
+                until(() -> a.bridgeResult()!=null && a.bridge()!=null,a,b);
+                streams.time = 1_000_000_000L;
+                assertTrue(settling.await(5,TimeUnit.SECONDS));
+                b.move(spectator(b,15.5f,70,24.5f));
+                assertTrue(deferred.await(2,TimeUnit.SECONDS));
+                var unrelated = spectator(a,22,81,27);
+                a.move(unrelated);
+                until(() -> unrelated.equals(b.players.get(a.id)),a,b);
+                var stale = server.inspect(() -> {
+                    var peer = ((Map<?,?>)MixedHost.field(server,"peers")).get(b.id);
+                    ((Outbox)MixedHost.field(peer,"box")).stop();
+                    return peer;
+                });
+                release.countDown();
+                AdmissionStage.await(server,1);
+                assertNotEquals(70,((Pose)MixedHost.field(stale,"pose")).y());
+                assertTrue(server.bridgeJournal().bodies().get(0).sleeping());
+            } finally { release.countDown(); }
+        }
+    }
+
     @Test void receiptSurvivesLostCheckpointAndCannotLeakBeforeCommit() throws Exception {
         var live = directory.resolve("committing.dat");
         var crash = directory.resolve("crash.dat");
