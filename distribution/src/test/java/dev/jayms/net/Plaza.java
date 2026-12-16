@@ -26,7 +26,8 @@ public final class Plaza extends MixedTrial {
     final PlazaSight held=new PlazaSight();
     final PlazaSight phoneView=new PlazaSight(),glView=new PlazaSight();
     final int[] builder=new int[64],pending=new int[256];
-    static final int HEIGHT=80, OBSERVER=2, DESKTOP_HZ=Integer.getInteger("plaza.hz",20);
+    static final boolean STRESS="1".equals(System.getenv("PLAZA_STRESS"));
+    static final int HEIGHT=STRESS?84:80, OBSERVER=2, DESKTOP_HZ=Integer.getInteger("plaza.hz",20);
     final int[] nextAction=new int[256];
     final Histogram observerLag=new Histogram();
     int edits,blocked,pickups,late,lateBreak,lateCollision,latePlacement;
@@ -191,7 +192,7 @@ public final class Plaza extends MixedTrial {
         int ordinal=nextAction[i];
         if(ordinal>=SECONDS/2*3 || pending[i]!=0)return;
         int phase=switch(ordinal%3){case 0->0;case 1->12;default->20;};
-        int target=WARM*20+(i/4)%20+ordinal/3*40+phase;
+        int target=WARM*20+(i/4)%(STRESS?8:20)+ordinal/3*40+phase;
         if(tick<target)return;
         nextAction[i]++;
         long due=start+target*50_000_000L;
@@ -331,7 +332,7 @@ public final class Plaza extends MixedTrial {
 
     void run()throws Exception{
         log("run",Map.of("n",n,"mobile",mobiles.size(),"seed",SEED,"warm",WARM,"seconds",SECONDS,
-                "jdk",Runtime.version().toString(),"rttMs",50));
+                "jdk",Runtime.version().toString(),"rttMs",50,"stress",STRESS));
         try(var host=server=new Host(game,"plaza"+n)){
             var info=host.read().split(" ");
             pin=info[1];

@@ -18,7 +18,9 @@ def main():
     parser.add_argument("--warm", type=int, default=10)
     parser.add_argument("--seconds", type=int, default=30)
     parser.add_argument("--desktop-hz", type=int, choices=[10,20], default=20)
+    parser.add_argument("--stress", action="store_true", help="8-tick bursts with floor in edit chunks")
     args = parser.parse_args()
+    os.environ["PLAZA_STRESS"] = "1" if args.stress else "0"
     report = ROOT / "target/surefire-reports/TEST-dev.jayms.net.DetailTrialTest.xml"
     properties = ET.parse(report).find("properties")
     classpath = properties.find("property[@name='java.class.path']").get("value")

@@ -33,8 +33,8 @@ final class PlazaRender implements AutoCloseable {
         var eye=Plaza.pose(Plaza.OBSERVER,client.id,tick+1);
         float angle=recorder==null?0:tick*.018f;
         view.shader.setMatrix4("uView",new Matrix4f().lookAt(
-                eye.x()+17*(float)Math.sin(angle),95,eye.z()+17*(float)Math.cos(angle),
-                eye.x(),85,eye.z(),0,1,0));
+                eye.x()+17*(float)Math.sin(angle),Plaza.HEIGHT+11,eye.z()+17*(float)Math.cos(angle),
+                eye.x(),Plaza.HEIGHT+1,eye.z(),0,1,0));
         var crowd=CrowdView.draw(client,eye,begin,p->false,view.rig,view.shader,view.models);
         if(tick==60 && recorder==null){
             var data=BufferUtils.createByteBuffer(W*H*3);
