@@ -36,6 +36,7 @@ public final class Plaza extends MixedTrial {
     volatile int driverTicks,observerTicks;
     String stage="admission";
     long desktopEnd;
+    int confirmedAtDriverEnd;
     long start;
 
     Plaza(String count)throws IOException{
@@ -165,11 +166,12 @@ public final class Plaza extends MixedTrial {
         if(!collision){
             int count=pending[i]==1?1:0;
             if(cells[i]!=(count==1?0:Blocks.STONE) || c.inventory.countType(Blocks.STONE)!=count)return;
-            receipt.add(nanoTime()-issued[i]);
             edits++;pickups+=count;
         }else blocked++;
+        long observed=nanoTime();
+        if(!collision)receipt.add(observed-issued[i]);
         int budget=switch(pending[i]){case 1->12;case 3->8;default->20;};
-        if(nanoTime()>issued[i]+budget*50_000_000L){
+        if(observed>issued[i]+budget*50_000_000L){
             late++;
             if(pending[i]==1)lateBreak++;
             else if(collision)lateCollision++;
@@ -212,6 +214,7 @@ public final class Plaza extends MixedTrial {
     // late. A heartbeat repeats the final pose and never replays an edit.
     void keepAlive(int i,boolean heartbeat){
         poll(i);
+        checkReceipt(i);
         if(heartbeat)check(desktop[i].offerMove(pose(i,desktop[i].id,TOTAL)),"heartbeat");
     }
 
@@ -233,6 +236,7 @@ public final class Plaza extends MixedTrial {
                 driverTicks=tick+1;
             }
             desktopEnd=nanoTime();
+            confirmedAtDriverEnd=edits+blocked;
             long heartbeat=desktopEnd+1_000_000_000L;
             while(rendering.get() || jobs.stream().anyMatch(job->!job.isDone())){
                 boolean send=nanoTime()>=heartbeat;
@@ -270,9 +274,16 @@ public final class Plaza extends MixedTrial {
         until(start+TOTAL*50_000_000L);
         for(var job:jobs)job.get();
         stage="window";
+        // All drivers have stopped. Observe the final responses before the
+        // server report, without dispatching deferred actions until settlement.
+        for(int i:desks)keepAlive(i,false);
+        long observedEnd=nanoTime();
         var data=server.command("work");
         data.put("desktopHz",DESKTOP_HZ);
         data.put("driverMs",(desktopEnd-start-WARM*1_000_000_000L)/1e6);
+        data.put("confirmedAtDriverEnd",confirmedAtDriverEnd);
+        data.put("confirmedWhileWaiting",edits+blocked-confirmedAtDriverEnd);
+        data.put("receiptCutoffMs",(observedEnd-start-WARM*1_000_000_000L)/1e6);
         data.put("outstanding",n/4*SECONDS*3/2-edits-blocked);
         data.put("observerLagMs",observerLag.report());
         data.put("receiptMs",receipt.report());

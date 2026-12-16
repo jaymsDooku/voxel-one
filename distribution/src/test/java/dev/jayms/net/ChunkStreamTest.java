@@ -358,6 +358,30 @@ class ChunkStreamTest {
         }
     }
 
+    @Test void plazaKeepaliveObservesDelayedDecisionExactlyOnceWithoutDispatch() throws Exception {
+        var trial = new Plaza("64");
+        try (var server = start(new MultiplayerServer.Streams() {}); var c = join(server)) {
+            trial.desktop[0] = c;
+            // With no item to spend this placement must be rejected.
+            trial.pending[0] = 3;
+            trial.issued[0] = System.nanoTime();
+            assertTrue(c.edit(PARENT,c.spawn));
+            until(() -> {
+                trial.keepAlive(0,false);
+                return trial.pending[0] == 0;
+            });
+            trial.keepAlive(0,true);
+            trial.keepAlive(0,false);
+            assertEquals(1,trial.blocked);
+            assertEquals(0,trial.nextAction[0]);
+            assertFalse(c.editPending());
+            assertEquals(1,server.metricsSnapshot().received().get(BLOCK).messages());
+        } finally {
+            trial.pool.shutdownNow();
+            java.nio.file.Files.delete(trial.root);
+        }
+    }
+
     @Test void playerResultsResolveRequestsWithoutReplayingUnversionedCells() throws Exception {
         try (var server = start(new MultiplayerServer.Streams() {}); var c = join(server);
                 var world = new World(c.seed,c.models,c.generatorVersion)) {

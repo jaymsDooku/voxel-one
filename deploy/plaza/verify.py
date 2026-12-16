@@ -26,6 +26,10 @@ def verify(path):
     require(run["rttMs"] == 50 and run["seed"] == 42 and phones == (n+4)//5, "fixture")
     require(data["phonesDrained"] == phones, "phone drain")
     diagnostic = data["diagnostic"]
+    require(data["driverMs"] <= data["receiptCutoffMs"] <= data["elapsedMs"], "receipt timing")
+    require(data["confirmedAtDriverEnd"] >= 0 and data["confirmedWhileWaiting"] >= 0
+            and data["confirmedAtDriverEnd"] + data["confirmedWhileWaiting"] == diagnostic["completed"],
+            "receipt cutoff counts")
     require(diagnostic["completed"]+data["outstanding"] == n*seconds*3//8, "outstanding count")
     require(data["outstanding"] == diagnostic["notSent"]+sum(diagnostic["pending"].values()), "unsent count")
     require(admit["desktopMs"]["n"] == n-phones and admit["mobileMs"]["n"] == phones, "admissions")
