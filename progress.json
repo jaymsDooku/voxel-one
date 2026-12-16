@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T22:16:23+00:00",
+  "updatedAt": "2026-12-16T22:28:58+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9639,11 +9639,41 @@
           "kind": "link",
           "label": "HUD story #440",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/440"
+        },
+        {
+          "kind": "link",
+          "label": "Merged PR #441",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/441"
+        },
+        {
+          "kind": "image",
+          "label": "lod hud 12px.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/lod-hud-12px.png"
+        },
+        {
+          "kind": "image",
+          "label": "lod hud fine.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/lod-hud-fine.png"
+        },
+        {
+          "kind": "image",
+          "label": "lod hud colours.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/lod-hud-colours.png"
+        },
+        {
+          "kind": "image",
+          "label": "lod hud compact.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/lod-hud-compact.png"
+        },
+        {
+          "kind": "video",
+          "label": "lod hud walkthrough.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/lod-hud-walkthrough.mp4"
         }
       ],
-      "status": "in_progress",
-      "note": "The live F2 panel includes all 15 terrain controls. A 240-plan sweep passed, plus 13 in-game frames on Mesa using keyboard, mouse, wheel and both camera modes. Preview, saved comparison, LOD colours, cancel, reset and saving were exercised. Final review and qualification are pending.",
-      "updatedAt": "2026-12-16T22:10:41+00:00"
+      "status": "complete",
+      "note": "Merged PR #441 after independent review and green CI. F2 opens 15 live terrain controls in desktop Sandbox and City. F previews Fine, C shows LOD colours, Tab compares and Enter saves. Native tests covered 640\u00d7480 controls and a winter Alpine view on Linux Mesa. The walkthrough uses 20 original engine frames replayed at 2 fps. Software rendering paused during capture. Target-GPU speed remains unverified.",
+      "updatedAt": "2026-12-16T22:28:58+00:00"
     },
     {
       "id": "net-20",
