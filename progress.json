@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T00:54:04+00:00",
+  "updatedAt": "2026-12-16T01:09:22+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8959,11 +8959,26 @@
           "kind": "image",
           "label": "vista summer d79c8cd8.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-summer-d79c8cd8.png"
+        },
+        {
+          "kind": "link",
+          "label": "Reviewed PR #414",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/414"
+        },
+        {
+          "kind": "video",
+          "label": "vista handoff before.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-handoff-before.mp4"
+        },
+        {
+          "kind": "video",
+          "label": "vista handoff after.mp4",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-handoff-after.mp4"
         }
       ],
-      "status": "in_progress",
-      "note": "Five of six changes merged, including Alpine ridge geometry and seasonal lighting. PR #414 now includes the concurrent draw-loop refactor. Independent review and CI are running again on 08dbbfa6 alongside the winter approach and retreat replay.",
-      "updatedAt": "2026-12-16T00:53:47+00:00"
+      "status": "complete",
+      "note": "All six changes merged after independent review and CI. Alpine winter step-32 skyline error along Z fell 26%. The final handoff passed 126 tests and two OpenGL probes. Both 36-frame winter approach and retreat recordings stayed within 128 MiB with no missing streaming coverage. Linux Mesa software OpenGL, 640\u00d7400, engine captures replayed at 15 fps. Hardware performance remains unmeasured.",
+      "updatedAt": "2026-12-16T01:09:22+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
