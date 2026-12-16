@@ -62,4 +62,20 @@ class GraphicsProfileTest {
   assertThrows(IllegalArgumentException.class, () -> base.with(Key.EXPOSURE, "4.01"));
   assertThrows(IllegalArgumentException.class, () -> base.with(Key.ANISOTROPY, "3"));
  }
+ @Test void simultaneousFallbacksPreserveRequestedSettingsAndReasonOrder() {
+  var requested = preset(Preset.ULTRA).with(Key.AA, "MSAA4").with(Key.DYNAMIC, "ON")
+          .with(Key.DISPLAY_MODE, "FULLSCREEN");
+  var result = requested.effective(new Capabilities(1, 511, 7.5f, List.of()));
+
+  assertEquals("MSAA4", requested.get(Key.AA));
+  assertEquals("TAA", result.profile().get(Key.AA));
+  assertEquals("OFF", result.profile().get(Key.SHADOWS));
+  assertEquals("4", result.profile().get(Key.ANISOTROPY));
+  assertEquals("WINDOWED", result.profile().get(Key.DISPLAY_MODE));
+  assertEquals(List.of(
+          "MSAA uses TAA with fractional scale or dynamic resolution.",
+          "Shadow texture size exceeds the device limit.",
+          "Anisotropy is limited by this device.",
+          "Requested fullscreen mode is not supported; using windowed."), result.reasons());
+ }
 }

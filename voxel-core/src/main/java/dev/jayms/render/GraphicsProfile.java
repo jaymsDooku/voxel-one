@@ -136,15 +136,50 @@ public final class GraphicsProfile {
         if (!supported) throw new IllegalArgumentException("Unsupported " + key.label);
     }
 
-    public Effective effective(Capabilities c){
-        GraphicsProfile p=this;var reasons=new ArrayList<String>();String aa=get(Key.AA);int samples=aa.equals("MSAA4")?4:aa.equals("MSAA2")?2:1;
-        if(samples>1&&(number(Key.SCALE)<1||on(Key.DYNAMIC))){p=p.effectiveWith(Key.AA,"TAA");reasons.add("MSAA uses TAA with fractional scale or dynamic resolution.");}
-        else if(samples>c.maxSamples){String fallback=c.maxSamples>=2?"MSAA2":"OFF";p=p.effectiveWith(Key.AA,fallback);reasons.add("Requested MSAA exceeds this device's sample limit.");}
-        int shadow=shadowSize();if(shadow>c.maxTextureSize){String fallback=c.maxTextureSize>=2048?"HIGH":c.maxTextureSize>=1024?"MEDIUM":c.maxTextureSize>=512?"LOW":"OFF";p=p.effectiveWith(Key.SHADOWS,fallback);reasons.add("Shadow texture size exceeds the device limit.");}
-        if(number(Key.ANISOTROPY)>c.maxAnisotropy){int a=1;for(int n:new int[]{2,4,8,16})if(n<=c.maxAnisotropy)a=n;p=p.effectiveWith(Key.ANISOTROPY,Integer.toString(a));reasons.add("Anisotropy is limited by this device.");}
-        if(get(Key.DISPLAY_MODE).equals("FULLSCREEN")&&!c.videoModes.contains(get(Key.RESOLUTION))){p=p.effectiveWith(Key.DISPLAY_MODE,"WINDOWED");reasons.add("Requested fullscreen mode is not supported; using windowed.");}
-        return new Effective(p,List.copyOf(reasons));
+    public Effective effective(Capabilities device) {
+        GraphicsProfile profile = this;
+        var reasons = new ArrayList<String>();
+
+        // Scaling rules take precedence even when the device also lacks enough samples.
+        int requestedSamples = samples();
+        if (requestedSamples > 1 && (number(Key.SCALE) < 1 || on(Key.DYNAMIC))) {
+            profile = profile.effectiveWith(Key.AA, "TAA");
+            reasons.add("MSAA uses TAA with fractional scale or dynamic resolution.");
+        } else if (requestedSamples > device.maxSamples()) {
+            String fallback = device.maxSamples() >= 2 ? "MSAA2" : "OFF";
+            profile = profile.effectiveWith(Key.AA, fallback);
+            reasons.add("Requested MSAA exceeds this device's sample limit.");
+        }
+
+        if (shadowSize() > device.maxTextureSize()) {
+            profile = profile.effectiveWith(Key.SHADOWS, shadowFallback(device.maxTextureSize()));
+            reasons.add("Shadow texture size exceeds the device limit.");
+        }
+        if (number(Key.ANISOTROPY) > device.maxAnisotropy()) {
+            profile = profile.effectiveWith(Key.ANISOTROPY, anisotropyFallback(device.maxAnisotropy()));
+            reasons.add("Anisotropy is limited by this device.");
+        }
+        if (get(Key.DISPLAY_MODE).equals("FULLSCREEN") && !device.videoModes().contains(get(Key.RESOLUTION))) {
+            profile = profile.effectiveWith(Key.DISPLAY_MODE, "WINDOWED");
+            reasons.add("Requested fullscreen mode is not supported; using windowed.");
+        }
+        return new Effective(profile, List.copyOf(reasons));
     }
+
+    private static String shadowFallback(int maxTextureSize) {
+        if (maxTextureSize >= 2048) return "HIGH";
+        if (maxTextureSize >= 1024) return "MEDIUM";
+        if (maxTextureSize >= 512) return "LOW";
+        return "OFF";
+    }
+
+    private static String anisotropyFallback(float limit) {
+        if (limit >= 8) return "8";
+        if (limit >= 4) return "4";
+        if (limit >= 2) return "2";
+        return "1";
+    }
+
     public int samples(){return switch(get(Key.AA)){case "MSAA2"->2;case "MSAA4"->4;default->1;};}
     public int shadowSize(){return switch(get(Key.SHADOWS)){case "LOW"->512;case "MEDIUM"->1024;case "HIGH"->2048;case "ULTRA"->4096;default->512;};}
     public Properties properties(){var p=new Properties();p.setProperty("version","2");p.setProperty("preset",preset.name());values.forEach((k,v)->p.setProperty(k.name(),v));return p;}
