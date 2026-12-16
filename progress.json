@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T10:54:16+00:00",
+  "updatedAt": "2026-12-16T11:07:43+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9044,11 +9044,21 @@
           "kind": "link",
           "label": "Measured runs",
           "url": "https://github.com/jaymsDooku/voxel-one/tree/61898acca1735b00ed1dea5aa460ad6ad172b4d9/deploy/world-owner"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49779804373"
+        },
+        {
+          "kind": "link",
+          "label": "Reproduction and results",
+          "url": "https://github.com/jaymsDooku/voxel-one/tree/2c32bab704c03b4a2ffb2860ed93a8510c6ce363/deploy/world-owner"
         }
       ],
-      "status": "in_progress",
-      "note": "Moved chunk center and invalidation encoding off the simulation thread after review. Revised build passed 56 focused tests and six dedicated replays with the same state hash and a maximum per-run p99 of 22.180 ms. Earlier timing misses are recorded.",
-      "updatedAt": "2026-12-16T10:54:16+00:00"
+      "status": "complete",
+      "note": "Merged after independent review and passing Linux and Windows checks. Six replays matched state and recovery, including blocked storage and encoding. Highest p99 was 22.180 ms, independently 23.531 ms. One-client replay only.",
+      "updatedAt": "2026-12-16T11:07:43+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
