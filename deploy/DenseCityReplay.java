@@ -270,7 +270,10 @@ public final class DenseCityReplay implements Main.FrameObserver {
         if (PROFILE) {
             // Preserve source compatibility with clients predating pass capture for ordinary comparisons.
             traceFrame=RenderPipeline.class.getMethod("traceFrame",boolean.class,int.class,int.class);
-            int bits=(int)RenderPipeline.class.getMethod("startTrace",PrintWriter.class).invoke(pipeline,intervals);
+            var runId=UUID.randomUUID();
+            metadata.setProperty("run_id",runId.toString());
+            int bits=(int)RenderPipeline.class.getMethod("startTrace",PrintWriter.class,UUID.class)
+                    .invoke(pipeline,intervals,runId);
             metadata.setProperty("timestamp_bits",""+bits);
             metadata.setProperty("detail_depth",""+depthRequested);
             metadata.setProperty("voxel.skipEmptyClouds",System.getProperty("voxel.skipEmptyClouds","true"));
@@ -555,7 +558,7 @@ public final class DenseCityReplay implements Main.FrameObserver {
             result.setProperty("backlog_peak_waiting",""+peakWaiting);
             result.setProperty("backlog_peak_queued",""+peakQueued);
         }
-        result.setProperty("run_id",UUID.randomUUID().toString());
+        result.setProperty("run_id",PROFILE ? metadata.getProperty("run_id") : UUID.randomUUID().toString());
         result.setProperty("seam_samples",""+seams);
         result.setProperty("collision_samples",""+collisions);
         result.setProperty("warm_frames",""+durations.size());

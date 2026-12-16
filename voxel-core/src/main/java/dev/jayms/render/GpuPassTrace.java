@@ -8,6 +8,7 @@ final class GpuPassTrace implements AutoCloseable {
     private static final Pass[] PASSES = Pass.values();
     static final int DEPTH = 8;
 
+    private final java.util.UUID runId;
     private final FrameQueries queries;
     private final PrintWriter output;
     private final Pair[][] slots;
@@ -21,10 +22,11 @@ final class GpuPassTrace implements AutoCloseable {
         boolean warm, finished;
     }
 
-    GpuPassTrace(FrameQueries queries, int bits, PrintWriter output) {
+    GpuPassTrace(FrameQueries queries, int bits, PrintWriter output, java.util.UUID runId) {
+        this.runId = runId;
         this.queries = queries;
         this.output = output;
-        output.println("phase,frame,segment,pass,status,delay_frames,start_ns,end_ns,elapsed_ns");
+        output.println("run_id,phase,frame,segment,pass,status,delay_frames,start_ns,end_ns,elapsed_ns");
         slots = new Pair[PASSES.length][bits > 0 ? DEPTH : 0];
         try {
             for (Pair[] pool : slots) {
@@ -126,7 +128,7 @@ final class GpuPassTrace implements AutoCloseable {
     }
 
     private void write(boolean warm, int frame, int segment, Pass pass, String status, int delay, String values) {
-        output.println((warm ? "warm" : "cold") + "," + frame + "," + segment + "," + pass
+        output.println(runId + "," + (warm ? "warm" : "cold") + "," + frame + "," + segment + "," + pass
                 + "," + status + "," + delay + "," + values);
     }
 

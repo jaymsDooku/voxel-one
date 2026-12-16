@@ -48,6 +48,7 @@ def interval(row, bits, remaining):
 
 def summarize(directory):
     revision, meta, _, _, stats, _ = validate_run(directory, "gpu", set())
+    require(meta["run_id"] == stats["run_id"], "mismatched run metadata")
     bits = int(meta["timestamp_bits"])
     require(0 <= bits <= 64, "invalid timestamp precision")
     frames = list(rows(directory/"frames.csv"))
@@ -58,6 +59,7 @@ def summarize(directory):
     delays = {key: [] for key in counts}
     samples = {key: [] for key in counts}
     for row in rows(directory/"gpu.csv"):
+        require(row["run_id"] == stats["run_id"], "foreign GPU sample")
         phase, name = row["phase"], row["pass"]
         segment, remaining, unseen = expected[phase, row["frame"]]
         require(row["segment"] == segment and name in unseen, "wrong segment, duplicate or unknown pass")

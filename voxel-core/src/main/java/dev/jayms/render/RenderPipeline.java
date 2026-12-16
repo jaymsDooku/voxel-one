@@ -593,10 +593,10 @@ public final class RenderPipeline implements AutoCloseable {
     /** Start before lighting uploads, shadows and probes. begin() remains a fallback for isolated renderers. */
     private GpuPassTrace trace;
 
-    public int startTrace(java.io.PrintWriter output) {
+    public int startTrace(java.io.PrintWriter output, java.util.UUID runId) {
         if (trace != null) throw new IllegalStateException("Trace already active");
         int bits = glGetQueryi(GL_TIMESTAMP, GL_QUERY_COUNTER_BITS);
-        trace = new GpuPassTrace(FrameQueries.OPEN_GL, bits, output);
+        trace = new GpuPassTrace(FrameQueries.OPEN_GL, bits, output, runId);
         return bits;
     }
 

@@ -13,7 +13,7 @@ class GpuPassTraceTest {
     private final StringWriter csv = new StringWriter();
 
     private GpuPassTrace trace() {
-        return new GpuPassTrace(gpu, 64, new PrintWriter(csv));
+        return new GpuPassTrace(gpu, 64, new PrintWriter(csv),UUID.randomUUID());
     }
 
     private void draw(GpuPassTrace trace, int frame) {
@@ -73,7 +73,7 @@ class GpuPassTraceTest {
     }
 
     @Test void unsupportedDoesNoGpuWork() {
-        try (var trace = new GpuPassTrace(gpu,0,new PrintWriter(csv))) {
+        try (var trace = new GpuPassTrace(gpu,0,new PrintWriter(csv),UUID.randomUUID())) {
             draw(trace,1);
         }
         assertEquals(0,gpu.created);
