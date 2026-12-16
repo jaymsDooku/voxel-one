@@ -52,7 +52,7 @@ final class TrialRelay implements AutoCloseable {
 
     private static class End {
         Writes writes;
-        boolean outputClosed;
+        boolean outputClosed, upstream;
         SelectionKey key;
         End other;
         boolean blocked, eof;
@@ -110,6 +110,7 @@ final class TrialRelay implements AutoCloseable {
         socket.connect(new InetSocketAddress("127.0.0.1", target));
         var server = register(socket);
         server.blocked = index == 63;
+        client.upstream = true;
         client.other = server;
         server.other = client;
     }
@@ -170,6 +171,9 @@ final class TrialRelay implements AutoCloseable {
         }
     }
 
+    interface Meter { void sent(boolean upstream, int bytes, long lag); }
+    volatile Meter meter;
+
     void flush() throws IOException {
         while (!queue.isEmpty() && queue.peek().due <= nanoTime()) {
             var chunk = queue.remove();
@@ -181,11 +185,13 @@ final class TrialRelay implements AutoCloseable {
                 var current = delay;
                 synchronized (current) { current.add(lag); }
                 try {
-                    end.other.socket().write(chunk.data);
+                    int bytes = end.other.socket().write(chunk.data);
+                    var currentMeter = meter;
+                    if (currentMeter != null) currentMeter.sent(end.upstream, bytes, lag);
                     if (chunk.data.hasRemaining()) throw new IllegalStateException("Relay backpressure");
                     forwarded++;
                     if (end.eof && end.pending == 0) disconnect(end);
-                } catch (IOException e) { disconnect(end); }
+                } catch (IOException e) { writeErrors++; disconnect(end); }
             }
             pool.push(chunk.data);
         }
