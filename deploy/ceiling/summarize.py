@@ -1,5 +1,6 @@
 """Recheck downloaded JSON and compare cadence, save overlap and owner headroom."""
 from collections import Counter
+import gzip
 import json
 from pathlib import Path
 import sys
@@ -52,8 +53,19 @@ def analyze(report):
     return actual
 
 
+def load(directory, sha):
+    paths = sorted(directory.rglob('ceiling*.json')) + sorted(directory.rglob('ceiling*.json.gz'))
+    require(paths, 'missing artifacts')
+    for path in paths:
+        data = path.read_bytes()
+        if path.suffix == '.gz':
+            data = gzip.decompress(data)
+        result = json.loads(data)
+        require(result['sha'] == sha, 'wrong revision')
+        name = path.name.removesuffix('.gz').removesuffix('.json')
+        yield path.parent.name if name == 'ceiling' else name, result
+
+
 if __name__ == '__main__':
-    for path in sorted(Path(sys.argv[1]).rglob('ceiling*.json')):
-        result = json.loads(path.read_text())
-        require(result['sha'] == sys.argv[2], 'wrong revision')
-        print(path.parent.name if path.name == 'ceiling.json' else path.stem, json.dumps(analyze(result)))
+    for label, result in load(Path(sys.argv[1]), sys.argv[2]):
+        print(label, json.dumps(analyze(result)))
