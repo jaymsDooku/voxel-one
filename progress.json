@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T23:10:20+00:00",
+  "updatedAt": "2026-12-16T23:18:25+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9774,11 +9774,26 @@
           "kind": "link",
           "label": "Trial and limitations",
           "url": "https://github.com/jaymsDooku/voxel-one/blob/db4758a71ccccdb77e9f0cdae582354bd3432b41/deploy/ceiling/NET-21.md"
+        },
+        {
+          "kind": "link",
+          "label": "CI results",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49927236256"
+        },
+        {
+          "kind": "link",
+          "label": "Results and limitations",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/353288a2f3b254c0b7c2794a7d7f5b9225e6473b/deploy/ceiling/NET-21.md"
+        },
+        {
+          "kind": "link",
+          "label": "Next open story",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/242"
         }
       ],
-      "status": "in_progress",
-      "note": "Independent review approved the submitted revision after a second 1,000-crossing TLS run. Both runs passed 41 tests, including interrupted transfers and a reconnect during bridge collapse. Awaiting Linux and Windows CI.",
-      "updatedAt": "2026-12-16T23:05:10+00:00"
+      "status": "complete",
+      "note": "Merged after independent review, two 1,000-crossing runs and passing Linux, Windows and browser checks. The single-owner trial covered 12 interruption points and a bridge reconnect. Roadmap paused here with NET-22 through NET-24 open.",
+      "updatedAt": "2026-12-16T23:18:25+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
