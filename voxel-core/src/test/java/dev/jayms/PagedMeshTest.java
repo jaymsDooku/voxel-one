@@ -14,10 +14,13 @@ class PagedMeshTest {
             source.apply(new Protocol.Edit(3, 4, 5, Blocks.piece(Blocks.WOOD, 4), 4, 0, 1, 0));
             source.apply(new Protocol.Edit(3, 4, 5, Blocks.piece(Blocks.LED, 4), 4, 0, 0, 1));
             source.apply(new Protocol.Edit(3, 4, 5, Blocks.piece(Blocks.STONE, 4), 4, 15, 0, 0));
+            source.apply(new Protocol.Edit(7, 4, 5, Blocks.piece(Blocks.WOOD, 4), 4, 0, 1, 0));
+            source.apply(new Protocol.Edit(7, 4, 5, Blocks.piece(Blocks.LED, 4), 4, 0, 0, 1));
             source.setBlock(2, 4, 5, Blocks.WATER);
             try (var proxy = MeshDataGenerator.coarse(source)) {
                 assertEquals(source.terrainVersion, proxy.terrainVersion);
                 assertEquals(Blocks.STONE, proxy.getBlock(3, 4, 5));
+                assertEquals(Blocks.LED, proxy.getBlock(7, 4, 5));
                 assertEquals(Blocks.WATER, proxy.getBlock(2, 4, 5));
                 assertEquals(Blocks.AIR, proxy.getBlock(4, 4, 5));
             }
