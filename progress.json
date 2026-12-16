@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T11:21:48+00:00",
+  "updatedAt": "2026-12-16T11:29:54+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9069,11 +9069,16 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/235"
+        },
+        {
+          "kind": "link",
+          "label": "Changes and review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/421"
         }
       ],
       "status": "in_progress",
-      "note": "Initial TLS tests at 150 ms RTT passed for walking, flight, riding, respawn and observer correction. Added an independent action sequence check to reject repeated mobile requests. Verifying actual click positions and compatibility.",
-      "updatedAt": "2026-12-16T11:21:48+00:00"
+      "note": "Independent review reproduced false corrections when stepping off a ledge and during long falls at the mobile client\u2019s descent rate. Returned both cases for fixes and regression tests.",
+      "updatedAt": "2026-12-16T11:29:54+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
