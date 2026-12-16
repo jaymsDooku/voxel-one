@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T12:05:49+00:00",
+  "updatedAt": "2026-12-16T12:06:18+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9094,6 +9094,21 @@
       "status": "complete",
       "note": "Merged after independent review, 99 selected tests and successful Linux and Windows builds. Strict movement is opt-in. Delay probes measured 152\u2013154 ms. Verified late clicks, stale command rejection, gateway actions and fall recovery.",
       "updatedAt": "2026-12-16T12:05:49+00:00"
+    },
+    {
+      "id": "net-16",
+      "title": "NET-16 \u00b7 Qualify a 256-person plaza",
+      "description": "Planning a market across chunk boundaries with 64, 128 and 256 participants. Separating desktop rendering cost from mobile gateway delivery and checking which actors remain visible and interactive.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/236"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning a market across chunk boundaries with 64, 128 and 256 participants. Separating desktop rendering cost from mobile gateway delivery and checking which actors remain visible and interactive.",
+      "updatedAt": "2026-12-16T12:06:18+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
