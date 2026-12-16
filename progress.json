@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T14:31:02+00:00",
+  "updatedAt": "2026-12-16T14:36:13+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9259,11 +9259,26 @@
           "kind": "report",
           "label": "ft15 results.md",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-results.md"
+        },
+        {
+          "kind": "link",
+          "label": "FT-016 \u00b7 Render directly to sampleable single-sample scene targets",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/433"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 smoke.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-smoke.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft16 traces.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft16-traces.zip"
         }
       ],
       "status": "in_progress",
-      "note": "FT-015 adds opt-in per-frame GPU timestamps. All seven active passes had full warm coverage on llvmpipe. No repeatable warm speedup. Full 1080p replays flagged slower startup, which did not reproduce in isolated startup checks.",
-      "updatedAt": "2026-12-16T14:21:40+00:00"
+      "note": "#430 merged. #433 direct rendering removed 116 of 116 final copies and halved single-sample attachment estimates without optical water. Paired colour, depth, history and final pixels matched on GL 4.5 and capped 3.3. Collecting wall times.",
+      "updatedAt": "2026-12-16T14:36:13+00:00"
     },
     {
       "id": "net-17",
