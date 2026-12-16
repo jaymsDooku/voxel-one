@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-15T23:45:29+00:00",
+  "updatedAt": "2026-12-16T00:06:03+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -8919,11 +8919,21 @@
           "kind": "image",
           "label": "vista winter 4e829588.png",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-winter-4e829588.png"
+        },
+        {
+          "kind": "link",
+          "label": "Reviewed PR #409",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/409"
+        },
+        {
+          "kind": "image",
+          "label": "vista winter d6e286cc.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/vista-winter-d6e286cc.png"
         }
       ],
       "status": "in_progress",
-      "note": "Alpine ridge refinement merged. The independent reviewer ran 74 tests with the concurrent scheduling refactor. Year-8 winter V6 views from the same camera on Linux llvmpipe. Step 32 skyline error along Z fell from 10.40 to 7.69 blocks. Cache pressure deferred 24 extra tiles. Material continuity is next.",
-      "updatedAt": "2026-12-15T23:42:49+00:00"
+      "note": "Filtered material handoff merged after 109 integration tests, two OpenGL probes and CI. At half a block per pixel, the step 4 to 8 relative difference on grass fell from 2.485% to under 0.001%. Coarse quads cost four more bytes. V6 winter replay on Linux llvmpipe. Seasonal colour and slope shading are next.",
+      "updatedAt": "2026-12-16T00:06:03+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
