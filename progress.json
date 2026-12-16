@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T23:18:25+00:00",
+  "updatedAt": "2026-12-16T23:24:41+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9744,11 +9744,51 @@
           "kind": "link",
           "label": "Revised pull request #444",
           "url": "https://github.com/jaymsDooku/voxel-one/pull/444"
+        },
+        {
+          "kind": "link",
+          "label": "Merged PR #444",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/444"
+        },
+        {
+          "kind": "link",
+          "label": "Build and test",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49928553986"
+        },
+        {
+          "kind": "image",
+          "label": "alpine demo original.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-demo-original.png"
+        },
+        {
+          "kind": "image",
+          "label": "alpine demo updated.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-demo-updated.png"
+        },
+        {
+          "kind": "image",
+          "label": "alpine demo fine.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-demo-fine.png"
+        },
+        {
+          "kind": "image",
+          "label": "alpine relief 64 final.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-relief-64-final.png"
+        },
+        {
+          "kind": "image",
+          "label": "alpine relief 128 before.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-relief-128-before.png"
+        },
+        {
+          "kind": "image",
+          "label": "alpine relief 128 final.png",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/alpine-relief-128-final.png"
         }
       ],
-      "status": "in_progress",
-      "note": "The 1,024-block demo showed a cache regression before merge. Initial admission prevented the terrain refinement pass. Revised PR #444 allows one pass when admitted work settles. The same camera now records 75 refinements instead of zero. Rechecking coverage, native views and the revised head independently.",
-      "updatedAt": "2026-12-16T23:10:20+00:00"
+      "status": "complete",
+      "note": "Merged #444 after independent approval, 104 integration tests and green CI. Winter ridge height error fell 15.3%, 16.0% and 11.9% at steps 2, 4 and 8. Six cuts used 14.8% more mesh bytes. The settled pass restores refinement under pressure. Linux OpenGL distant pass at 1,024 blocks compares original and updated 12 px / 128 MiB with Fine at 3 px / 384 MiB. Final 2,048-block runs at 64 and 128 MiB also kept full coverage. Earlier 64-after image predates the cache correction.",
+      "updatedAt": "2026-12-16T23:24:41+00:00"
     },
     {
       "id": "net-21",
