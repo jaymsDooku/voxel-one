@@ -610,11 +610,43 @@ public final class DistantTerrainRenderer implements AutoCloseable {
 
     public void render(ShaderProgram shader, FrustumIntersection frustum, Set<ChunkPos> detailed) {
         int ox = Math.floorDiv(centerX, 16) - 7, oz = Math.floorDiv(centerZ, 16) - 7;
+        int[] rows = detailRows(detailed, ox, oz);
+        bindTerrain(shader, rows, ox, oz);
+        rendered = parentDraws = 0;
+        Arrays.fill(lodDraws, 0);
+        selectTiles();
+
+        boolean detailedTerrain = Terrain.detailedVersion(terrain.version);
+        long now = (long) (org.lwjgl.glfw.GLFW.glfwGetTime() * 1_000_000_000L);
+        transitions.begin(selectedSet, this::currentMesh,
+                tile -> inView(frustum, tile) && canFade(tile, rows, ox, oz), now);
+        for (var tile : drawOrder()) {
+            if (!inView(frustum, tile)) continue;
+            int count = detailedTerrain
+                    ? visibleIndices(tile, ranges.get(tile), rows, ox, oz, selectedSet, transitions.parents())
+                    : meshes.get(tile).indexCount();
+            if (count == 0) continue;
+            drawTile(shader, tile, count);
+            if (tile.step() > 1 && currentMesh(tile) && canFade(tile, rows, ox, oz))
+                transitions.submitted(tile);
+        }
+
+        if (debug == RenderDebug.LOD) shader.setVector3("uDebugTint", 0, 0, 0);
+        shader.setInt("uDistantTerrain", 0);
+        shader.setFloat("uLodFade", 1);
+        shader.setInt("uLodParent", 0);
+    }
+
+    private static int[] detailRows(Set<ChunkPos> detailed, int ox, int oz) {
         int[] rows = new int[16];
         for (ChunkPos column : detailed) {
             int x = column.chunkX() - ox, z = column.chunkZ() - oz;
             if (x >= 0 && x < 16 && z >= 0 && z < 16) rows[z] |= 1 << x;
         }
+        return rows;
+    }
+
+    private void bindTerrain(ShaderProgram shader, int[] rows, int ox, int oz) {
         shader.setVector3("uTerrainMinimum", bounds().minX(), 0, bounds().minZ());
         shader.setVector3("uTerrainMaximum", bounds().maxX(), 0, bounds().maxZ());
         shader.setVector3("uDetailOrigin", ox, 0, oz);
@@ -622,46 +654,30 @@ public final class DistantTerrainRenderer implements AutoCloseable {
         shader.setInt("uDistantTerrain", 1);
         shader.setInt("uVertexColor", 1);
         shader.setInt("uInstanced", 0);
-        rendered = parentDraws = 0;
-        Arrays.fill(lodDraws, 0);
-        selectTiles();
-        var selected=selectedSet;
-        long now=(long)(org.lwjgl.glfw.GLFW.glfwGetTime()*1_000_000_000L);
-        transitions.begin(selected,this::currentMesh,
-                tile -> inView(frustum,tile) && canFade(tile,rows,ox,oz),now);
-        var fading=transitions.parents();
-        List<DistantTerrainPlan.Tile> draws=selectedCache;
+    }
+
+    private Iterable<DistantTerrainPlan.Tile> drawOrder() {
         transitionDraws.clear();
-        if (!fading.isEmpty()) {
-            transitionDraws.addAll(selectedCache);
-            transitions.appendExtras(transitionDraws);
-            draws=transitionDraws;
+        if (transitions.parents().isEmpty()) return selectedCache;
+        transitionDraws.addAll(selectedCache);
+        transitions.appendExtras(transitionDraws);
+        return transitionDraws;
+    }
+
+    private void drawTile(ShaderProgram shader, DistantTerrainPlan.Tile tile, int count) {
+        shader.setMatrix4("uModel", modelScratch.translation(tile.x(), 0, tile.z()));
+        boolean parent = transitions.parents().contains(tile);
+        shader.setFloat("uLodFade", transitions.threshold(tile));
+        shader.setInt("uLodParent", parent ? 1 : 0);
+        int level = Integer.numberOfTrailingZeros(tile.step());
+        if (parent) parentDraws++;
+        else lodDraws[level]++;
+        if (debug == RenderDebug.LOD) {
+            var colour = RenderDebug.PALETTE.get(level);
+            shader.setVector3("uDebugTint", colour.r(), colour.g(), colour.b());
         }
-        for (var tile : draws) {
-            if (!inView(frustum,tile)) continue;
-            int count = Terrain.detailedVersion(terrain.version)
-                    ? visibleIndices(tile,ranges.get(tile),rows,ox,oz,selected,fading)
-                    : meshes.get(tile).indexCount();
-            if (count == 0) continue;
-            shader.setMatrix4("uModel", modelScratch.translation(tile.x(), 0, tile.z()));
-            boolean parent=fading.contains(tile);
-            shader.setFloat("uLodFade",transitions.threshold(tile));
-            shader.setInt("uLodParent",parent ? 1 : 0);
-            int level = Integer.numberOfTrailingZeros(tile.step());
-            if (parent) parentDraws++;
-            else lodDraws[level]++;
-            if (debug == RenderDebug.LOD) {
-                var colour = RenderDebug.PALETTE.get(level);
-                shader.setVector3("uDebugTint", colour.r(), colour.g(), colour.b());
-            }
-            meshes.get(tile).renderPrefix(count);
-            if (tile.step()>1 && currentMesh(tile) && canFade(tile,rows,ox,oz))
-                transitions.submitted(tile);
-            rendered++;
-        }
-        if (debug == RenderDebug.LOD) shader.setVector3("uDebugTint", 0, 0, 0);
-        shader.setInt("uDistantTerrain", 0);
-        shader.setFloat("uLodFade",1);shader.setInt("uLodParent",0);
+        meshes.get(tile).renderPrefix(count);
+        rendered++;
     }
 
     @Override
