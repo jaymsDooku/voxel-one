@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T14:30:29+00:00",
+  "updatedAt": "2026-12-16T14:31:02+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9264,6 +9264,21 @@
       "status": "in_progress",
       "note": "FT-015 adds opt-in per-frame GPU timestamps. All seven active passes had full warm coverage on llvmpipe. No repeatable warm speedup. Full 1080p replays flagged slower startup, which did not reproduce in isolated startup checks.",
       "updatedAt": "2026-12-16T14:21:40+00:00"
+    },
+    {
+      "id": "net-17",
+      "title": "NET-17 \u00b7 Route players to persistent worlds",
+      "description": "Planning save ownership and capacity-aware routing. Verification will cover worker contention, restart and an unavailable world.",
+      "evidence": [
+        {
+          "kind": "link",
+          "label": "Acceptance criteria",
+          "url": "https://github.com/jaymsDooku/voxel-one/issues/237"
+        }
+      ],
+      "status": "in_progress",
+      "note": "Planning save ownership and capacity-aware routing. Verification will cover worker contention, restart and an unavailable world.",
+      "updatedAt": "2026-12-16T14:31:02+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
