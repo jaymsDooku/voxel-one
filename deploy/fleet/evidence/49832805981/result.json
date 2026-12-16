@@ -1,0 +1,264 @@
+{
+  "worstRecoveryMs": 45262,
+  "mode": "trial",
+  "epoch": 1797436036000,
+  "run": "49832805981",
+  "attempt": "1",
+  "head": "8dd4cfb044ada7d46e3cc8ecb3f6cef4dda051b1",
+  "players": 1000,
+  "steadyPlayerHours": 2000.0,
+  "recovery": [
+    {
+      "world": 0,
+      "recoveryMs": 45262,
+      "drainMs": 60,
+      "handoffMs": 5485,
+      "checksum": "3854c2c1170d0a49159c7e87ba3eb589876e8bb120a9dd140a0d662b8f95f95c",
+      "interactiveMs": {
+        "p50": 360,
+        "p95": 380,
+        "p99": 417,
+        "maximum": 538
+      },
+      "dispatchMs": {
+        "max": 7.584102,
+        "overflow": 0,
+        "p95": 1,
+        "n": 20800000,
+        "p50": 1,
+        "p99": 1
+      },
+      "receiptMs": {
+        "max": 200.756953,
+        "overflow": 0,
+        "p95": 151,
+        "n": 66536,
+        "p50": 101,
+        "p99": 151
+      },
+      "joinSpanMs": 22086
+    },
+    {
+      "world": 1,
+      "recoveryMs": 39779,
+      "drainMs": 64,
+      "handoffMs": 6,
+      "checksum": "2ebc9b691d2766b3acaf00c982aeaf568ef14e5a3c6dfd6b9341de47759e8f7a",
+      "interactiveMs": {
+        "p50": 362,
+        "p95": 379,
+        "p99": 430,
+        "maximum": 588
+      },
+      "dispatchMs": {
+        "max": 10.282237,
+        "overflow": 0,
+        "p95": 1,
+        "n": 21225000,
+        "p50": 1,
+        "p99": 1
+      },
+      "receiptMs": {
+        "max": 156.52601,
+        "overflow": 0,
+        "p95": 151,
+        "n": 67896,
+        "p50": 101,
+        "p99": 151
+      },
+      "joinSpanMs": 22167
+    },
+    {
+      "world": 2,
+      "recoveryMs": 37027,
+      "drainMs": 76,
+      "handoffMs": 4,
+      "checksum": "3a7a2b9e982d2b6deec1dc1eb4a24d1e74b0d4d5d573ee0facba116af5f84878",
+      "interactiveMs": {
+        "p50": 337,
+        "p95": 365,
+        "p99": 485,
+        "maximum": 534
+      },
+      "dispatchMs": {
+        "p95": 1,
+        "overflow": 0,
+        "max": 9.495193,
+        "p99": 1,
+        "p50": 1,
+        "n": 21700000
+      },
+      "receiptMs": {
+        "p95": 151,
+        "overflow": 0,
+        "max": 156.160324,
+        "p99": 151,
+        "p50": 101,
+        "n": 69416
+      },
+      "joinSpanMs": 22189
+    },
+    {
+      "world": 3,
+      "recoveryMs": 41116,
+      "drainMs": 97,
+      "handoffMs": 6,
+      "checksum": "34b03eba8f8f1eeff957579a1d9459374d00dfdfaa27c39ce0c6e0cb6019c337",
+      "interactiveMs": {
+        "p50": 373,
+        "p95": 402,
+        "p99": 543,
+        "maximum": 641
+      },
+      "dispatchMs": {
+        "p50": 1,
+        "n": 22000000,
+        "p95": 1,
+        "overflow": 0,
+        "max": 8.852937,
+        "p99": 1
+      },
+      "receiptMs": {
+        "p50": 101,
+        "n": 70376,
+        "p95": 151,
+        "overflow": 0,
+        "max": 200.596541,
+        "p99": 151
+      },
+      "joinSpanMs": 22136
+    },
+    {
+      "world": 4,
+      "recoveryMs": 39952,
+      "drainMs": 72,
+      "handoffMs": 5,
+      "checksum": "a64952929448b864571f5d710c30320e59bdaf6a482bca839c0bbaaeb97ab545",
+      "interactiveMs": {
+        "p50": 361,
+        "p95": 378,
+        "p99": 457,
+        "maximum": 576
+      },
+      "dispatchMs": {
+        "max": 9.678869,
+        "overflow": 0,
+        "p95": 1,
+        "n": 22525000,
+        "p50": 1,
+        "p99": 1
+      },
+      "receiptMs": {
+        "max": 155.817135,
+        "overflow": 0,
+        "p95": 151,
+        "n": 72056,
+        "p50": 101,
+        "p99": 151
+      },
+      "joinSpanMs": 22126
+    },
+    {
+      "world": 5,
+      "recoveryMs": 40306,
+      "drainMs": 126,
+      "handoffMs": 6,
+      "checksum": "1b4861aaf76b631fe6a49ab73a4fdfb004fff5f9ed88488abd813e1973fe5504",
+      "interactiveMs": {
+        "p50": 361,
+        "p95": 379,
+        "p99": 420,
+        "maximum": 590
+      },
+      "dispatchMs": {
+        "max": 14.595599,
+        "overflow": 0,
+        "p95": 1,
+        "n": 23025000,
+        "p50": 1,
+        "p99": 1
+      },
+      "receiptMs": {
+        "max": 156.446052,
+        "overflow": 0,
+        "p95": 151,
+        "n": 73656,
+        "p50": 101,
+        "p99": 151
+      },
+      "joinSpanMs": 22188
+    },
+    {
+      "world": 6,
+      "recoveryMs": 39799,
+      "drainMs": 79,
+      "handoffMs": 5,
+      "checksum": "e63350f536bf9b15eb3b228ba290917dcf90940ad96c869635f90ca7ecba3e31",
+      "interactiveMs": {
+        "p50": 360,
+        "p95": 387,
+        "p99": 441,
+        "maximum": 571
+      },
+      "dispatchMs": {
+        "p50": 1,
+        "p99": 1,
+        "max": 16.325605,
+        "overflow": 0,
+        "p95": 1,
+        "n": 23450000
+      },
+      "receiptMs": {
+        "p50": 101,
+        "p99": 151,
+        "max": 200.783082,
+        "overflow": 0,
+        "p95": 151,
+        "n": 75016
+      },
+      "joinSpanMs": 22075
+    },
+    {
+      "world": 7,
+      "recoveryMs": 43700,
+      "drainMs": 78,
+      "handoffMs": 7,
+      "checksum": "d7dbb1d1e998cdf6820bb042c446a7a8f9bd61f6fa74e5d608b4b890649f311b",
+      "interactiveMs": {
+        "p50": 394,
+        "p95": 458,
+        "p99": 538,
+        "maximum": 705
+      },
+      "dispatchMs": {
+        "overflow": 0,
+        "max": 9.723748,
+        "p99": 2,
+        "p50": 1,
+        "n": 23900000,
+        "p95": 1
+      },
+      "receiptMs": {
+        "overflow": 0,
+        "max": 201.296865,
+        "p99": 151,
+        "p50": 101,
+        "n": 76456,
+        "p95": 151
+      },
+      "joinSpanMs": 22249
+    }
+  ],
+  "measuredRunnerMinutes": {
+    "standby": 164.18,
+    "0": 140.05,
+    "1": 164.19,
+    "2": 164.12,
+    "3": 164.11,
+    "4": 164.08,
+    "5": 164.15,
+    "6": 164.04,
+    "7": 164.13
+  },
+  "publicStandardComputeUSDPerActivePlayerHour": 0
+}

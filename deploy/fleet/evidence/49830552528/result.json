@@ -1,0 +1,47 @@
+{
+  "worstRecoveryMs": 60835,
+  "mode": "smoke",
+  "epoch": 1797434530000,
+  "run": "49830552528",
+  "attempt": "1",
+  "head": "9debe832e0b51440dc183bba3191f3acc353248e",
+  "players": 125,
+  "steadyPlayerHours": 1.0416666666666667,
+  "recovery": [
+    {
+      "world": 0,
+      "recoveryMs": 60835,
+      "drainMs": 93,
+      "handoffMs": 17987,
+      "checksum": "481c73e2f238ac2dc2d75f7457703d58408e4ff03c7a73345a3f1b673e58cb87",
+      "interactiveMs": {
+        "p50": 388,
+        "p95": 430,
+        "p99": 567,
+        "maximum": 691
+      },
+      "dispatchMs": {
+        "p99": 2,
+        "max": 8.558971,
+        "overflow": 0,
+        "p95": 2,
+        "n": 600000,
+        "p50": 1
+      },
+      "receiptMs": {
+        "p99": 152,
+        "max": 156.190914,
+        "overflow": 0,
+        "p95": 151,
+        "n": 1896,
+        "p50": 101
+      },
+      "joinSpanMs": 22096
+    }
+  ],
+  "measuredRunnerMinutes": {
+    "standby": 8.66,
+    "0": 5.66
+  },
+  "publicStandardComputeUSDPerActivePlayerHour": 0
+}
