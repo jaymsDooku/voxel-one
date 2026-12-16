@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T18:49:25+00:00",
+  "updatedAt": "2026-12-16T19:00:47+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9559,11 +9559,21 @@
           "kind": "link",
           "label": "Acceptance criteria",
           "url": "https://github.com/jaymsDooku/voxel-one/issues/239"
+        },
+        {
+          "kind": "link",
+          "label": "Changes and review",
+          "url": "https://github.com/jaymsDooku/voxel-one/pull/439"
+        },
+        {
+          "kind": "link",
+          "label": "Pilot",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49878789189"
         }
       ],
       "status": "in_progress",
-      "note": "Local 3 \u00d7 250 clients on four shared cores missed edit deadlines at 20 Hz and peer freshness at 8 Hz. A single 250-player world passed at 8 Hz. Testing staggered movement to separate burst effects from steady load.",
-      "updatedAt": "2026-12-16T18:49:25+00:00"
+      "note": "Two colocated 250-session worlds passed at 8 Hz over 30 seconds. Testing hosted replacement and saved state before increasing the number of worlds. Independent harness review started.",
+      "updatedAt": "2026-12-16T19:00:47+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
