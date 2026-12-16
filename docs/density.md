@@ -659,3 +659,48 @@ and reflection shaders, checks sampler and framebuffer bindings, toggles optics
 and checks blit counts. It also exercises dynamic scale, rejected resize,
 exposure and temporal processing. Both checks include synchronous reads and
 are unsuitable for measuring gameplay frame times.
+
+### Reusing detail selection within one submission (#429)
+
+Use `-Dvoxel.sharedDetail=true` for the main view's depth and colour passes.
+The default selects independently. Sharing requires the depth seed, its normal
+single-sample state and shader guards, the main thread's submit-only scenery
+callback and at most 8,192 loaded entries. The general `worldTerrain` callback
+remains unrestricted. The stable call requires an unchanged world, mask,
+frustum, visibility and page installation until it returns.
+
+Each opted-in renderer owns two arrays of 8,192 references, one boolean array
+of that length and a reusable model matrix. The arrays preserve map iteration
+order and the original positions, including meshless scenery. Both passes read
+live page lists. The renderer clears borrowed references on return or exception.
+Nothing is reused across frames except storage. This avoids a second map scan,
+some temporary column keys, repeated visibility tests and per-chunk colour
+matrices. The remaining selection still constructs a column key per entry.
+
+Run the paired and separate reference procedures above with the flag on the
+candidate only. In report.properties, `shared_requested` records the flag and
+`sharedFrames` counts completed shared submissions. `detailVisits` counts loaded
+entries visited, `detailProbes` counts column mask lookups, and `savedVisits`
+and `savedProbes` count the respective work avoided. For N loaded entries and
+M installed meshes the original passes visit 2N entries and probe N+M columns.
+Sharing visits and probes N. `seedDraws` and `colourDraws` count individual mesh
+page submissions on the standard indexed path. Counts include settling frames.
+Compare them with the frame-level quads, depth pages, bytes and total draws.
+Older clients omit unavailable counters.
+
+Run `mvn -pl voxel-core -Dtest=SharedDetailTest test` for ordering, boundaries,
+replacement, removal, mask changes, exceptions and capacity. After building
+the client, run both checks below. Repeat without the flag and with
+`-Dvoxel.detailDepth=false` to exercise fallback.
+
+```sh
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+java -Dvoxel.sharedDetail=true -cp "$JAR" deploy/DetailDepthSmoke.java
+MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 \
+  java -Dvoxel.gl33=true -Dvoxel.sharedDetail=true -cp "$JAR" deploy/DetailDepthSmoke.java
+```
+
+The smoke test compares HDR and depth within each prepared frame, including
+far-plane ties, water holes, blending and jitter. It checks callback order,
+mesh replacement, meshless transforms, cleanup after a throwing callback and
+oversized fallback. These readbacks are separate from performance trials.

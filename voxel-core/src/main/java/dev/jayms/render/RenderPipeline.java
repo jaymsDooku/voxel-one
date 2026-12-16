@@ -655,6 +655,17 @@ public final class RenderPipeline implements AutoCloseable {
     private final double[] depthRange = new double[2];
     public final boolean detailDepth = Boolean.parseBoolean(System.getProperty("voxel.detailDepth", "true"));
     private boolean depthPending;
+    private final SharedDetail sharedDetail = Boolean.getBoolean("voxel.sharedDetail") ? new SharedDetail() : null;
+    private long sharedFrames, detailVisits, detailProbes, seedDraws, colourDraws;
+
+    public java.util.Map<String,Long> detailStats() {
+        return java.util.Map.of("sharedFrames", sharedFrames,
+                "detailVisits", detailVisits, "detailProbes", detailProbes,
+                "savedVisits", sharedDetail == null ? 0L : sharedDetail.savedVisits,
+                "savedProbes", sharedDetail == null ? 0L : sharedDetail.savedProbes,
+                "seedDraws", seedDraws, "colourDraws", colourDraws);
+    }
+
     public int depthPages;
     public long depthQuads;
     private boolean skyPending;
@@ -898,22 +909,48 @@ public final class RenderPipeline implements AutoCloseable {
     public void worldTerrain(DistantTerrainRenderer renderer, World world, java.util.Set<ChunkPos> detailed,
                              FrustumIntersection frustum, ShaderProgram voxel,
                              java.util.function.Consumer<Chunk> scenery) {
+        renderTerrain(renderer, world, detailed, frustum, voxel, scenery, null);
+    }
+
+    /**
+     * Main render thread only. Mask, frustum, world and mesh installation must stay stable
+     * through submission. Scenery may only enqueue instances. Use worldTerrain for other callbacks.
+     */
+    public void stableWorldTerrain(DistantTerrainRenderer renderer, World world, java.util.Set<ChunkPos> detailed,
+                                   FrustumIntersection frustum, ShaderProgram voxel,
+                                   java.util.function.Consumer<Chunk> scenery) {
+        // depthPending includes the single-sample and shader/backend guards from beginWorld.
+        if (sharedDetail == null || !depthPending || voxel != sharedVoxel
+                || !sharedDetail.fits(world.getLoadedChunks().size())) {
+            worldTerrain(renderer, world, detailed, frustum, voxel, scenery);
+            return;
+        }
+        try (var work = sharedDetail) {
+            renderTerrain(renderer, world, detailed, frustum, voxel, scenery, work);
+            sharedFrames++;
+        }
+    }
+
+    private void renderTerrain(DistantTerrainRenderer renderer, World world, java.util.Set<ChunkPos> detailed,
+                               FrustumIntersection frustum, ShaderProgram voxel,
+                               java.util.function.Consumer<Chunk> scenery, SharedDetail work) {
         if (depthPending && voxel == sharedVoxel) {
             depthPending = false;
             if (trace != null) trace.begin(SEED);
-            seedDepth(world, detailed, frustum, voxel);
+            seedDepth(world, detailed, frustum, voxel, work);
             if (trace != null) trace.end(SEED);
         }
         if (trace != null) trace.begin(FAR);
         distant(renderer, frustum, detailed, voxel);
         if (trace != null) trace.end(FAR);
         if (trace != null) trace.begin(DETAIL);
-        detail(world, detailed, frustum, voxel, scenery);
+        if (work == null) detail(world, detailed, frustum, voxel, scenery);
+        else drawSharedDetail(work, voxel, scenery);
         if (trace != null) trace.end(DETAIL);
     }
 
     private void seedDepth(World world, java.util.Set<ChunkPos> detailed,
-                           FrustumIntersection frustum, ShaderProgram voxel) {
+                           FrustumIntersection frustum, ShaderProgram voxel, SharedDetail work) {
         int vao = glGetInteger(GL_VERTEX_ARRAY_BINDING);
         float factor = glGetFloat(GL_POLYGON_OFFSET_FACTOR), units = glGetFloat(GL_POLYGON_OFFSET_UNITS);
         int program = glGetInteger(GL_CURRENT_PROGRAM);
@@ -928,19 +965,24 @@ public final class RenderPipeline implements AutoCloseable {
             glEnable(GL_POLYGON_OFFSET_FILL);
             // Same program and jitter. The water discard precedes the unlit return.
             voxel.setInt("uLightingEnabled", 0);
-            Matrix4f transform = new Matrix4f();
-            for (var entry : world.getLoadedChunks().entrySet()) {
-                Chunk c = entry.getValue();
-                ChunkPos p = entry.getKey();
-                if (c.getMesh() == null || !selected(p, detailed, frustum)) continue;
-                float x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
-                if (!hiZ.visible(viewProjection,x,y,z)) continue;
-                voxel.setMatrix4("uModel", transform.translation(x,y,z));
-                for (var page : c.meshPages()) {
-                    page.render();
-                    depthPages++;
+            var loaded = world.getLoadedChunks();
+            detailVisits += loaded.size();
+            if (work == null) {
+                var transform = new Matrix4f();
+                for (var entry : loaded.entrySet()) {
+                    Chunk c = entry.getValue();
+                    if (c.getMesh() == null) continue;
+                    detailProbes++;
+                    if (SharedDetail.selected(entry.getKey(), detailed, frustum))
+                        seedChunk(c, entry.getKey(), voxel, transform);
                 }
-                depthQuads += c.installedQuads();
+            } else {
+                work.collect(loaded, detailed, frustum);
+                detailProbes += loaded.size();
+                for (int i=0; i<work.size; i++) {
+                    if (work.chunks[i].getMesh() != null)
+                        work.visible[i] = seedChunk(work.chunks[i], work.positions[i], voxel, work.transform);
+                }
             }
         } finally {
             glDisable(GL_POLYGON_OFFSET_FILL);
@@ -949,6 +991,35 @@ public final class RenderPipeline implements AutoCloseable {
             glBindVertexArray(vao);
             glUniformMatrix4fv(model, false, previous);
             voxel.setInt("uLightingEnabled", 1);
+        }
+    }
+
+    private boolean seedChunk(Chunk c, ChunkPos p, ShaderProgram voxel, Matrix4f transform) {
+        float x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
+        if (!hiZ.visible(viewProjection,x,y,z)) return false;
+        voxel.setMatrix4("uModel", transform.translation(x,y,z));
+        for (var page : c.meshPages()) {
+            page.render();
+            depthPages++;
+            seedDraws++;
+        }
+        depthQuads += c.installedQuads();
+        return true;
+    }
+
+    private void drawSharedDetail(SharedDetail work, ShaderProgram voxel,
+                                  java.util.function.Consumer<Chunk> scenery) {
+        for (int i=0; i<work.size; i++) {
+            Chunk c = work.chunks[i];
+            ChunkPos p = work.positions[i];
+            float x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
+            // Preserve the model seen by scenery, including meshless and occluded chunks.
+            voxel.setMatrix4("uModel", work.transform.translation(x,y,z));
+            if (c.getMesh()!=null) {
+                if (work.visible[i]) drawVisible(c, x, y, z, false);
+                else occludedChunks++;
+            }
+            if (!c.scenery().isEmpty()) scenery.accept(c);
         }
     }
 
@@ -1100,21 +1171,17 @@ public final class RenderPipeline implements AutoCloseable {
 
     public boolean gpuDriven() { return gpuDraw.enabled(); }
 
-    /** The depth source and colour pass share this frame's exact selection, in draw order. */
-    private static boolean selected(ChunkPos p, java.util.Set<ChunkPos> detailed, FrustumIntersection frustum) {
-        if (!detailed.contains(new ChunkPos(p.chunkX(), 0, p.chunkZ()))) return false;
-        int x=p.chunkX()*16, y=p.chunkY()*16, z=p.chunkZ()*16;
-        return frustum.testAab(x,y,z,x+16,y+16,z+16);
-    }
-
     public void detail(World world, java.util.Set<ChunkPos> detailed, FrustumIntersection frustum,
                        ShaderProgram voxel, java.util.function.Consumer<Chunk> scenery) {
         var deferred = visibility.available() ? new java.util.ArrayList<Chunk>() : null;
         ShaderProgram bound = voxel;
         try {
-            for (var entry : world.getLoadedChunks().entrySet()) {
+            var loaded = world.getLoadedChunks();
+            detailVisits += loaded.size();
+            detailProbes += loaded.size();
+            for (var entry : loaded.entrySet()) {
                 ChunkPos position = entry.getKey();
-                if (!selected(position, detailed, frustum)) continue;
+                if (!SharedDetail.selected(position, detailed, frustum)) continue;
 
                 Chunk chunk = entry.getValue();
                 if (deferred == null) {
@@ -1170,14 +1237,22 @@ public final class RenderPipeline implements AutoCloseable {
         if (chunk.getMesh() == null) return;
         float x=p.chunkX()*16,y=p.chunkY()*16,z=p.chunkZ()*16;
         if (!hiZ.visible(viewProjection,x,y,z)) { occludedChunks++; return; }
+        drawVisible(chunk, x, y, z, opaque);
+    }
+
+    private void drawVisible(Chunk chunk, float x, float y, float z, boolean opaque) {
         visibleChunks++;
         if (brickPass != null && chunk.brickTexture() != null) {
             brickPass.draw(chunk.brickTexture(),x,y,z);
             traversedChunks++;
             return;
         }
-        if (!visibility.draw(chunk))
-            for (var page : chunk.meshPages()) gpuDraw.draw(page,viewProjection,x,y,z);
+        if (!visibility.draw(chunk)) {
+            for (var page : chunk.meshPages()) {
+                gpuDraw.draw(page,viewProjection,x,y,z);
+                colourDraws++;
+            }
+        }
         if (opaque) {
             opaqueDetailChunks++;
             opaqueDetailQuads += chunk.installedQuads();
