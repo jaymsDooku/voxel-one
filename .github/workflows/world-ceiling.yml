@@ -1,0 +1,71 @@
+# The 256-player pilot completed with 76,800 movements in run 49920757135.
+name: Single Sandbox world ceiling
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        default: pilot
+        options: [pilot, trial]
+  push:
+    branches: [net/20-world-ceiling]
+    paths: [.github/workflows/world-ceiling.yml]
+
+permissions:
+  contents: read
+concurrency:
+  group: world-ceiling
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    if: >-
+      github.event.repository.private == false &&
+      (github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[ceiling-pilot]') ||
+      contains(github.event.head_commit.message, '[ceiling-trial]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        players: ${{ fromJSON((inputs.mode == 'trial' || contains(github.event.head_commit.message, '[ceiling-trial]')) && '[256,512,1000]' || '[256]') }}
+        hz: ${{ fromJSON((inputs.mode == 'trial' || contains(github.event.head_commit.message, '[ceiling-trial]')) && '[8,20]' || '[20]') }}
+        repeat: ${{ fromJSON((inputs.mode == 'trial' || contains(github.event.head_commit.message, '[ceiling-trial]')) && '[1,2]' || '[1]') }}
+    env:
+      PLAYERS: ${{ matrix.players }}
+      RATE: ${{ matrix.hz }}
+      DURATION: ${{ (inputs.mode == 'trial' || contains(github.event.head_commit.message, '[ceiling-trial]')) && '60' || '15' }}
+      PYTHONDONTWRITEBYTECODE: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Gate diagnostics
+        run: |
+          python3 -m unittest discover -s deploy/ceiling
+          PYTHONPATH=deploy/scale python3 - <<'PY'
+          from pathlib import Path
+          import build, os
+          build.compile_tests(['CeilingTest','SpatialIndexTest','MixedReceiptTest','TrialRelayTest'],
+                              Path(os.environ['RUNNER_TEMP'])/'build.log')
+          PY
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+      - name: Measure and verify
+        run: |
+          ulimit -n 16384
+          python3 deploy/ceiling/run.py "$PLAYERS" "$RATE" "$RUNNER_TEMP/ceiling.json" "$DURATION"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ceiling-${{ github.run_attempt }}-${{ matrix.players }}-${{ matrix.hz }}-${{ matrix.repeat }}
+          path: ${{ runner.temp }}/ceiling.json
+          if-no-files-found: error
+          retention-days: 14

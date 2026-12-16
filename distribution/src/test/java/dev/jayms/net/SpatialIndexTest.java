@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 class SpatialIndexTest {
     private final Map<Integer, Protocol.Pose> poses = new TreeMap<>();
-    private final SpatialIndex index = new SpatialIndex(poses::get);
+    private SpatialIndex index = new SpatialIndex(poses::get);
     private final ModelLibrary models = new ModelLibrary();
 
     private Protocol.Pose move(int id, float x, float y, float z) {
@@ -26,6 +26,18 @@ class SpatialIndexTest {
             case 2 -> Math.nextUp(face);
             default -> face + random.nextFloat() * 16;
         };
+    }
+
+    @Test void regionsMatchExhaustiveScansAndPruneEmptyColumns() {
+        index = new SpatialIndex(poses::get,true);
+        indexedQueriesMatchExhaustiveScans();
+        for (int id:poses.keySet()) index.leave(id);
+        index.collected(1);
+        assertEquals(0,index.regionCount());
+        move(1,-.01f,0,-128);
+        move(2,0,0,-128.01f);
+        assertEquals(2,index.regionCount());
+        assertEquals(Set.of(1,2),index.players(0,0,-128,1));
     }
 
     @Test void indexedQueriesMatchExhaustiveScans() {

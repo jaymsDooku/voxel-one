@@ -11,12 +11,17 @@ public enum SessionProfile {
     CHUNKS(0x425202, 32),
     CITY(0x425203, 32),
     MIXED128(0x425204, 128),
-    MIXED256(0x425205, 256);
+    MIXED256(0x425205, 256),
+    TRIAL512(0x425206, 512),
+    TRIAL1000(0x425207, 1000);
 
-    public boolean mixed() { return this == MIXED128 || this == MIXED256; }
+    public boolean trial() { return trial(version); }
+    public static boolean trial(int v) { return v == TRIAL512.version || v == TRIAL1000.version; }
+
+    public boolean mixed() { return this == MIXED128 || this == MIXED256 || trial(); }
     public boolean detail() { return this == DETAIL || mixed(); }
     public boolean cityStream() { return this == CITY || mixed(); }
-    public static boolean mixed(int v) { return v == MIXED128.version || v == MIXED256.version; }
+    public static boolean mixed(int v) { return v == MIXED128.version || v == MIXED256.version || trial(v); }
     private int capabilities() { return mixed() ? 15 : this == DETAIL ? 3 : EXTENDED_ROSTER; }
 
     // Stable refusals also understood by the gateway. Never forward arbitrary auth text.
@@ -59,10 +64,12 @@ public enum SessionProfile {
 
     public static int readCapacity(DataInput in, int version) throws IOException {
         if (version <= Protocol.VERSION || version == BRICKS.version || version == CHUNKS.version || version == CITY.version) return STANDARD.capacity;
-        var profile = version == MIXED128.version ? MIXED128 : version == MIXED256.version ? MIXED256 : version == DETAIL.version ? DETAIL : STAGING;
-        if (version != profile.version || in.readInt() != profile.capabilities()
-                || in.readInt() != profile.capacity)
-            throw new IOException("Invalid roster capabilities");
-        return profile.capacity;
+        for (var profile : values()) {
+            if (version != profile.version) continue;
+            if (in.readInt() == profile.capabilities() && in.readInt() == profile.capacity)
+                return profile.capacity;
+            break;
+        }
+        throw new IOException("Invalid roster capabilities");
     }
 }

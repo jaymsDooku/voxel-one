@@ -304,7 +304,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 if (magic != header) throw new IOException("Invalid server protocol header");
                 // Protocols 14/15 use frame format 6; reviewed aviation protocol 22 uses format 12.
                 // Reconnect because old servers close on mismatch.
-                if (requested == Protocol.VERSION && version >= Protocol.CITY_BASE_VERSION
+                if (requested == Protocol.VERSION && !SessionProfile.trial(version) && version >= Protocol.CITY_BASE_VERSION
                         && (version <= Protocol.SPECIAL_BUILDINGS_VERSION || version == 22 || version == 29
                                 || version == SessionProfile.DETAIL.version || version == SessionProfile.STAGING.version || version == SessionProfile.BRICKS.version
                                 || version == SessionProfile.CHUNKS.version || version == SessionProfile.CITY.version || SessionProfile.mixed(version))) {
