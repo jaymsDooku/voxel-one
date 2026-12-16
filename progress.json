@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T17:48:50+00:00",
+  "updatedAt": "2026-12-16T18:13:25+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9529,11 +9529,16 @@
           "kind": "link",
           "label": "Fleet drill",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49832805981"
+        },
+        {
+          "kind": "link",
+          "label": "Verified drill",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49832805981"
         }
       ],
       "status": "in_progress",
-      "note": "The scheduled two-hour interval has ended. The first worker verified all 125 inventories, drained and handed its save to the standby. Rolling restarts and full overlap verification remain in progress.",
-      "updatedAt": "2026-12-16T17:48:50+00:00"
+      "note": "Full trial verified 1,000 active Sandbox clients for two hours across eight worlds. Saves matched after every restart and replacement. Worst recovery 45.262 s. Edit receipt p95 151 ms missed 150 ms by one millisecond. Archiving traces for re-review.",
+      "updatedAt": "2026-12-16T18:13:25+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
