@@ -221,43 +221,60 @@ public final class DetailedMeshScheduler implements AutoCloseable {
             Job j = jobs.values().iterator().next();
             boolean done = j.future.isDone();
             var page = j.stream.peek();
-            if (page == null && !done) break;
             if (page == null) {
+                if (!done) break;
                 finish(world, j);
                 continue;
             }
             try {
-                if (upload == null) {
-                    if (page.coarse() && !coarse) {
-                        clearStage();
-                        coarse = true;
-                    }
-                    if (staged == null) staged = new DetailMesh.Stage();
-                    staged.check(page.data());
-                    upload = new Mesh.Upload(page.data());
-                }
-                uploadBytes += upload.pump(bytesBudget - (int) uploadBytes, deadline);
-                if (!upload.ready()) break;
-                if (page.bricks() != null) {
-                    if (staged.bricks == null) staged.bricks = new BrickTexture(page.bricks());
-                    uploadBytes += staged.bricks.pump(page.bricks(), bytesBudget - (int) uploadBytes, deadline);
-                    if (staged.bricks.bytes() < page.bricks().bytes()) break;
-                }
-                staged.add(upload.take(), page.data());
-                upload.close();
-                upload = null;
+                if (!uploadPage(page, bytesBudget, deadline)) break;
                 j.stream.release();
             } catch (RuntimeException e) {
-                clearStage();
-                discard(j);
-                jobs.remove(j.pos);
-                if (!valid(world, j) || e instanceof CancellationException) rejected++;
-                else fail(world, j.chunk, e instanceof MeshDataGenerator.BudgetExceeded ? Stage.BUDGET : Stage.UPLOAD);
+                abortUpload(world, j, e);
                 continue;
             }
             // A completed single-page job still publishes in one update.
             if (j.future.isDone() && j.stream.peek() == null) finish(world, j);
             if (uploadBytes >= bytesBudget) break;
+        }
+    }
+
+    // Keep the page slot until both the geometry and any brick texture are staged.
+    private boolean uploadPage(PageStream.Page page, int bytesBudget, long deadline) {
+        if (upload == null) beginPage(page);
+        uploadBytes += upload.pump(bytesBudget - (int) uploadBytes, deadline);
+        if (!upload.ready()) return false;
+
+        BrickData bricks = page.bricks();
+        if (bricks != null) {
+            if (staged.bricks == null) staged.bricks = new BrickTexture(bricks);
+            uploadBytes += staged.bricks.pump(bricks, bytesBudget - (int) uploadBytes, deadline);
+            if (staged.bricks.bytes() < bricks.bytes()) return false;
+        }
+        staged.add(upload.take(), page.data());
+        upload.close();
+        upload = null;
+        return true;
+    }
+
+    private void beginPage(PageStream.Page page) {
+        if (page.coarse() && !coarse) {
+            clearStage();
+            coarse = true;
+        }
+        if (staged == null) staged = new DetailMesh.Stage();
+        staged.check(page.data());
+        upload = new Mesh.Upload(page.data());
+    }
+
+    private void abortUpload(World world, Job job, RuntimeException cause) {
+        clearStage();
+        discard(job);
+        jobs.remove(job.pos);
+        if (!valid(world, job) || cause instanceof CancellationException) {
+            rejected++;
+        } else {
+            fail(world, job.chunk, cause instanceof MeshDataGenerator.BudgetExceeded ? Stage.BUDGET : Stage.UPLOAD);
         }
     }
 
