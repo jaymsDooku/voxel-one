@@ -118,7 +118,7 @@ public final class MeshDataGenerator {
         }
         if (chunk.hasFractional()) appendFractionalBlocks(chunk, out);
         for (Face face : FACES) {
-            int axis = face.dx() != 0 ? 0 : face.dy() != 0 ? 1 : 2;
+            int axis = faceAxis(face);
             for (int slice = 0; slice < SIDE; slice++) {
                 if (Thread.currentThread().isInterrupted()) throw new CancellationException();
                 fillMask(chunk, face, axis, slice, out);
@@ -256,65 +256,117 @@ public final class MeshDataGenerator {
         }
     }
 
-    /**
-     * Emit one block's exposed strips. Interior planes use the compact quarter stacks.
-     * Only a boundary touching an edited shape needs the sixteen-sample mask.
-     */
+    private static int faceAxis(Face face) {
+        if (face.dx() != 0) return 0;
+        return face.dy() != 0 ? 1 : 2;
+    }
+
+    private enum StripSampling {
+        EDITED, QUARTER, FLAT;
+
+        int stride(int axis) {
+            if (this == EDITED) return 1;
+            // A flat stack still has four distinct heights along Y.
+            return this == FLAT && axis != 1 ? CELLS_PER_BLOCK : 4;
+        }
+    }
+
+    /** Emit one block's exposed quarter planes in face order. */
     private static void strips(Scratch out, Chunk chunk, int x, int y, int z,
                                TerrainCell own, Face face, int neighbor) {
-        int dx = face.dx(), dy = face.dy(), dz = face.dz();
-        int axis = dx != 0 ? 0 : dy != 0 ? 1 : 2;
-        int sign = dx + dy + dz;
-        int u = (axis+1)%3, v = (axis+2)%3;
-        out.block[0] = x;
-        out.block[1] = y;
-        out.block[2] = z;
+        int axis = faceAxis(face);
+        StripMask mask = out.stripMask;
+        mask.block[0] = x;
+        mask.block[1] = y;
+        mask.block[2] = z;
+        mask.u = (axis + 1) % 3;
+        mask.v = (axis + 2) % 3;
         TerrainCell other = neighbor == Blocks.PARTIAL
-                ? chunk.generatedAt(x+dx,y+dy,z+dz) : null;
-        int boundary = sign > 0 ? 3 : 0;
+                ? chunk.generatedAt(x + face.dx(), y + face.dy(), z + face.dz()) : null;
+        int boundary = face.dx() + face.dy() + face.dz() > 0 ? 3 : 0;
         for (int plane = 0; plane < 4; plane++) {
             boolean edge = plane == boundary;
-            if (!edge && (own.type() != Blocks.PARTIAL || own.flat() && dy == 0)) continue;
-            if (edge && isFullBlock(neighbor) && neighbor != Blocks.WATER) continue;
-            boolean edited = edge && neighbor == Blocks.PARTIAL && other == null;
-            boolean flat = !edited && own.flat() && (!edge || other == null || other.flat());
-            int du = edited ? 1 : flat && u != 1 ? 16 : 4;
-            int dv = edited ? 1 : flat && v != 1 ? 16 : 4;
-            int width = 16/du, height = 16/dv;
-            int[] p = out.local;
-            p[axis] = plane*4 + (sign > 0 ? 3 : 0);
-            for (int row = 0; row < height; row++) {
-                p[v] = row*dv;
-                for (int col = 0; col < width; col++) {
-                    p[u] = col*du;
-                    int type = own.material(p[0],p[1],p[2]);
-                    int adjacent;
-                    if (!edge) adjacent = own.material(p[0]+dx,p[1]+dy,p[2]+dz);
-                    else if (other != null) adjacent = other.material((p[0]+dx)&15,(p[1]+dy)&15,(p[2]+dz)&15);
-                    else if (edited) adjacent = WorldVoxels.decode(chunk.value(
-                            x*16+p[0]+dx, y*16+p[1]+dy, z*16+p[2]+dz));
-                    else adjacent = neighbor;
-                    out.strips[row*width+col] = isFullBlock(adjacent)
-                            && !(adjacent == Blocks.WATER && type != Blocks.WATER) ? 0 : type;
+            if (edge) {
+                if (isFullBlock(neighbor) && neighbor != Blocks.WATER) continue;
+            } else if (own.type() != Blocks.PARTIAL || (own.flat() && face.dy() == 0)) {
+                continue;
+            }
+
+            StripSampling sampling = stripSampling(own, other, neighbor, edge);
+            mask.du = sampling.stride(mask.u);
+            mask.dv = sampling.stride(mask.v);
+            mask.local[axis] = plane * 4 + boundary;
+            mask.fill(chunk, own, face, edge, other, neighbor);
+            out.origin[axis] = mask.block[axis] + plane * .25f;
+            out.scale[axis] = .25f;
+            mask.merge(out, face);
+        }
+    }
+
+    private static StripSampling stripSampling(TerrainCell own, TerrainCell other, int neighbor, boolean edge) {
+        if (edge && neighbor == Blocks.PARTIAL && other == null) return StripSampling.EDITED;
+        if (own.flat() && (!edge || other == null || other.flat())) return StripSampling.FLAT;
+        return StripSampling.QUARTER;
+    }
+
+    /** Thread-local workspace for one plane. Only the active rectangle is read after fill. */
+    private static final class StripMask {
+        final int[] materials = new int[CELLS_PER_BLOCK * CELLS_PER_BLOCK];
+        final int[] local = new int[3];
+        final int[] block = new int[3];
+        int u, v, du, dv;
+
+        void fill(Chunk chunk, TerrainCell own, Face face, boolean edge, TerrainCell other, int neighbor) {
+            int[] p = local;
+            int index = 0;
+            for (int row = 0; row < CELLS_PER_BLOCK; row += dv) {
+                p[v] = row;
+                for (int col = 0; col < CELLS_PER_BLOCK; col += du) {
+                    p[u] = col;
+                    int type = own.material(p[0], p[1], p[2]);
+                    int adjacent = adjacentMaterial(chunk, own, face, edge, other, neighbor);
+                    boolean blocked = isFullBlock(adjacent) && (adjacent != Blocks.WATER || type == Blocks.WATER);
+                    materials[index++] = blocked ? 0 : type;
                 }
             }
-            out.origin[axis] = out.block[axis] + plane*.25f;
-            out.scale[axis] = .25f;
+        }
+
+        private int adjacentMaterial(Chunk chunk, TerrainCell own, Face face,
+                                            boolean edge, TerrainCell other, int neighbor) {
+            int x = local[0] + face.dx();
+            int y = local[1] + face.dy();
+            int z = local[2] + face.dz();
+            if (!edge) return own.material(x, y, z);
+            if (other != null) return other.material(x & 15, y & 15, z & 15);
+            if (neighbor != Blocks.PARTIAL) return neighbor;
+
+            // Edited neighbours have no compact stack. Sample their actual sub-block geometry.
+            return WorldVoxels.decode(chunk.value(block[0] * 16 + x,
+                    block[1] * 16 + y, block[2] * 16 + z));
+        }
+
+        void merge(Scratch out, Face face) {
+            int width = CELLS_PER_BLOCK / du, height = CELLS_PER_BLOCK / dv;
             for (int row = 0; row < height; row++) {
-                for (int col = 0; col < width;) {
-                    int start = row*width+col, type = out.strips[start];
-                    if (type == 0) { col++; continue; }
+                for (int col = 0; col < width; ) {
+                    int start = row * width + col;
+                    int type = materials[start];
+                    if (type == 0) {
+                        col++;
+                        continue;
+                    }
                     int w = 1, h = 1;
-                    while (col+w < width && out.strips[start+w] == type) w++;
-                    while (row+h < height && matchesRow(out.strips,start+h*width,w,type)) {
-                        Arrays.fill(out.strips, start+h*width, start+h*width+w, 0);
+                    while (col + w < width && materials[start + w] == type) w++;
+                    while (row + h < height && matchesRow(materials, start + h * width, w, type)) {
+                        int next = start + h * width;
+                        Arrays.fill(materials, next, next + w, 0);
                         h++;
                     }
-                    out.origin[u] = out.block[u] + col*du/16f;
-                    out.origin[v] = out.block[v] + row*dv/16f;
-                    out.scale[u] = w*du/16f;
-                    out.scale[v] = h*dv/16f;
-                    appendQuad(out,face,type);
+                    out.origin[u] = block[u] + col * du / 16f;
+                    out.origin[v] = block[v] + row * dv / 16f;
+                    out.scale[u] = w * du / 16f;
+                    out.scale[v] = h * dv / 16f;
+                    appendQuad(out, face, type);
                     col += w;
                 }
             }
@@ -441,7 +493,7 @@ public final class MeshDataGenerator {
         }
 
         final int[] types = new int[4096];
-        final int[] strips = new int[256], local = new int[3], block = new int[3];
+        final StripMask stripMask = new StripMask();
         final int[] mask = new int[SIDE * SIDE];
         final float[] origin = new float[3];
         final float[] scale = new float[3];
