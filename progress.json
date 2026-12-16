@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T22:29:57+00:00",
+  "updatedAt": "2026-12-16T22:43:36+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9694,11 +9694,16 @@
           "kind": "link",
           "label": "Pilot",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49920757135"
+        },
+        {
+          "kind": "link",
+          "label": "Trial report",
+          "url": "https://github.com/jaymsDooku/voxel-one/blob/ab68405957a6cf5cd0be7c798993af5381724566/deploy/ceiling/NET-20.md"
         }
       ],
       "status": "in_progress",
-      "note": "Hosted 256-player pilot received all 76,800 movements and 88 edits. Running repeated single-world profiles and checking the region index independently.",
-      "updatedAt": "2026-12-16T22:29:57+00:00"
+      "note": "Reviewer verified all 13 traces and the offline replay. At 20 Hz both 256-player runs stayed within budget, 512 missed latency and CPU targets, and 1,000 hit an edit deadline. Linux and Windows checks are running.",
+      "updatedAt": "2026-12-16T22:43:36+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
