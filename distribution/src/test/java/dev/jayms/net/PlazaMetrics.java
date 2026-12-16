@@ -28,6 +28,7 @@ final class PlazaMetrics {
         Collections.sort(values);
         int count=values.size();
         return Map.of("n",(long)count,"min",values.get(0),"max",values.get(count-1),
+                "p50",values.get((count-1)/2),"p99",values.get((99*count-1)/100),
                 "p95",values.get((95*count-1)/100),"sum",values.stream().mapToLong(Long::longValue).sum());
     }
 

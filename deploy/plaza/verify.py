@@ -24,7 +24,7 @@ def verify(path):
     require(data["hiddenBlock"] == (n>64) and data["edits"] == n*seconds//4 and data["pickupsWon"] == data["blocked"] == n*seconds//8, "interaction")
     for key in ("pickups", "collisions", "editCollisionNs", "pickupNs", "ranked", "rankNs", "refreshNs", "busyNs"):
         require(data[key]["n"] > 0 and data[key]["sum"] > 0, key)
-    for key, samples in (("stateMs", 2*seconds*phones), ("desktopLagMs", 20*seconds*(n-phones)), ("phoneLagMs", 10*seconds*phones)):
+    for key, samples in (("receiptMs", n*seconds//4), ("stateMs", 2*seconds*phones), ("desktopLagMs", 20*seconds*(n-phones)), ("phoneLagMs", 10*seconds*phones)):
         require(data[key]["n"] == samples, key)
     graphics = data["graphics"]
     require(graphics["pixels"] > 0 and graphics["renderer"], "blank")

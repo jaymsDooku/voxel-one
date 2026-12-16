@@ -19,6 +19,8 @@ public final class Plaza extends MixedTrial {
     // and keep the body at least .05 clear of the target, even after 900 seconds.
     static final int SCALE=Math.min(131072,Integer.highestOneBit(TOTAL*8-1)*2);
     final AtomicLongArray[] times=new AtomicLongArray[256];
+    final Histogram receipt=new Histogram();
+    final long[] issued=new long[256];
     final Histogram lag=new Histogram(),mobileLag=new Histogram(),http=new Histogram();
     final PlazaSight phoneView=new PlazaSight(),glView=new PlazaSight();
     final int[] builder=new int[64],pending=new int[256];
@@ -68,10 +70,13 @@ public final class Plaza extends MixedTrial {
             return Map.of("cells",n/4,"inventories",n);
         });
     }
+    void apply(int i,Protocol.Edit e){
+        if(e.x()==x(i) && e.y()==HEIGHT && e.z()==z(i))cells[i]=e.type();
+    }
     void poll(int i){
         var c=desktop[i];
         c.poll(p->{if(p.chunkX()==x(i)>>4 && p.chunkZ()==z(i)>>4 && p.chunkY()==HEIGHT>>4)cells[i]=-1;},
-                e->{if(e.x()==x(i) && e.y()==HEIGHT && e.z()==z(i))cells[i]=e.type();});
+                e->apply(i,e));
         check(c.connected(),"lost "+i+" "+c.status());
     }
     void join(int i,boolean register)throws Exception{
@@ -85,10 +90,12 @@ public final class Plaza extends MixedTrial {
         }else{
             var c=desktop[i]=new MultiplayerClient(HOST,relay.ports[i],"mixed"+i,password.toCharArray(),true,pin);
             check(c.sessionLimit==capacity(),"wrong capacity");
+            // The westernmost stalls can already be covered by the login baseline.
+            c.initialEdits.forEach(e->apply(i,e));
             c.move(pose(i,c.id,0));
             while(!c.covers(x(i),z(i)) || cells[i]!=Blocks.STONE){
                 poll(i);Thread.sleep(5);
-                check(nanoTime()-before<15_000_000_000L,"spawn "+i);
+                check(nanoTime()-before<15_000_000_000L,"spawn "+i+" cell "+cells[i]+" covered "+c.covers(x(i),z(i)));
             }
             synchronized(loginD){loginD.add(nanoTime()-before);}
         }
@@ -130,6 +137,7 @@ public final class Plaza extends MixedTrial {
         if(!collision){
             int count=pending[i]==1?1:0;
             if(cells[i]!=(count==1?0:Blocks.STONE) || c.inventory.countType(Blocks.STONE)!=count)return;
+            receipt.add(nanoTime()-issued[i]);
             edits++;pickups+=count;
         }else blocked++;
         pending[i]=0;
@@ -151,6 +159,7 @@ public final class Plaza extends MixedTrial {
         if(phase==12){
             check(desktop[i^1].inventory.countType(Blocks.STONE)==0,"double pickup");
         }
+        issued[i]=due;
         pending[i]=phase==0?1:phase==12?3:2;
         int dx=phase==12?(i%4==0?1:-1):0;
         check(c.edit(new Protocol.Edit(x(i)+dx,HEIGHT,z(i),phase==0?0:Blocks.STONE),pose,0),"edit");
@@ -183,6 +192,7 @@ public final class Plaza extends MixedTrial {
         check(edits==n/4*SECONDS && blocked==edits/2 && pickups==blocked,"accounting");
         data.put("final",server.command("final"));
         data.put("sessions",server.command("count"));
+        data.put("receiptMs",receipt.report());
         data.put("edits",edits);data.put("blocked",blocked);data.put("pickupsWon",pickups);
         data.put("desktopLagMs",lag.report());data.put("phoneLagMs",mobileLag.report());
         data.put("stateMs",http.report());data.put("relayLagMs",relay.delay.report());
@@ -214,12 +224,12 @@ public final class Plaza extends MixedTrial {
         int i=builder[0],other=i^1;
         var c=desktop[i];
         var eye=pose(i,c.id,TOTAL);
-        int target=x(i)+(i==0?-5:5);
+        int target=x(i)+(i==0?-3:3), targetZ=z(i)+3;
         check(c.edit(new Protocol.Edit(x(i),HEIGHT,z(i),0),eye,0),"fund");
         waitEdit(i,true,1);
-        var occupied=new Protocol.Edit(target,HEIGHT,z(i),Blocks.STONE);
+        var occupied=new Protocol.Edit(target,HEIGHT,targetZ,Blocks.STONE);
         var blocker=desktop[other];
-        blocker.move(new Protocol.Pose(blocker.id,target+.5f,HEIGHT+.01f,z(i)+.5f,0,0));
+        blocker.move(new Protocol.Pose(blocker.id,target+.5f,HEIGHT+.01f,targetZ+.5f,0,0));
         int moved=0;
         for(int j:desks)if(j>=4 && moved++<64)
             desktop[j].move(new Protocol.Pose(desktop[j].id,eye.x(),eye.y(),eye.z()+2,0,0));
@@ -229,8 +239,12 @@ public final class Plaza extends MixedTrial {
         for(;;){
             drain(n);
             var p=c.players.get(blocker.id);
-            var view=CrowdView.select(eye,c.players.values(),true);
-            if(p!=null && p.x()==target+.5f && !view.full().contains(p) && !view.simple().contains(p))break;
+            long now=nanoTime();
+            var poses=c.remotePlayers.values().stream().map(remote->remote.sample(now))
+                    .filter(Objects::nonNull).toList();
+            var view=CrowdView.select(eye,poses,true);
+            if(p!=null && p.x()==target+.5f && poses.contains(p)
+                    && !view.full().contains(p) && !view.simple().contains(p))break;
             check(nanoTime()<deadline,"blocker still visible");
             Thread.sleep(10);
         }
