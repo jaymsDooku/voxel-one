@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T11:08:13+00:00",
+  "updatedAt": "2026-12-16T11:21:48+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9072,8 +9072,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "Planning authoritative movement, corrections and ordered interaction checks at 150 ms RTT. Checking shared body identifiers and reconnect rules against the physics work.",
-      "updatedAt": "2026-12-16T11:08:13+00:00"
+      "note": "Initial TLS tests at 150 ms RTT passed for walking, flight, riding, respawn and observer correction. Added an independent action sequence check to reject repeated mobile requests. Verifying actual click positions and compatibility.",
+      "updatedAt": "2026-12-16T11:21:48+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
