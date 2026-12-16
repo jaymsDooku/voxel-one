@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T10:30:50+00:00",
+  "updatedAt": "2026-12-16T10:41:56+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9037,8 +9037,8 @@
         }
       ],
       "status": "in_progress",
-      "note": "Planning a single owner for world changes, bounded input queues and deterministic replay checks under storage and encoding pressure.",
-      "updatedAt": "2026-12-16T10:30:50+00:00"
+      "note": "Six initial replays produced one state hash and met the 35 ms p99 budget. Updating gateway tests that paused the former server lock and repeating with both storage and encoding blocked.",
+      "updatedAt": "2026-12-16T10:41:56+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
