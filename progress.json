@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T11:29:54+00:00",
+  "updatedAt": "2026-12-16T11:47:45+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9074,11 +9074,16 @@
           "kind": "link",
           "label": "Changes and review",
           "url": "https://github.com/jaymsDooku/voxel-one/pull/421"
+        },
+        {
+          "kind": "link",
+          "label": "Windows check",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49787275923/job/153380562019"
         }
       ],
       "status": "in_progress",
-      "note": "Independent review reproduced false corrections when stepping off a ledge and during long falls at the mobile client\u2019s descent rate. Returned both cases for fixes and regression tests.",
-      "updatedAt": "2026-12-16T11:29:54+00:00"
+      "note": "The reviewer verified all three movement fixes and 99 selected checks passed. Windows CI exposed a partial socket write in the delayed TLS test relay during a City login. Fixing the relay before submitting for another review.",
+      "updatedAt": "2026-12-16T11:47:45+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
