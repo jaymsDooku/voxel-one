@@ -56,10 +56,10 @@ public final class WorldLighting implements AutoCloseable {
             for(int i=0;i<36;i++)if(geometry[i]!=w.geometryRevision(Math.floorDiv(x-48,16)+i%6,Math.floorDiv(z-48,16)+i/6))return false;
             return true;
         }
-        int slot(int px,int py,int pz){return (px-x+48)/16+6*((py-y)/16+8*((pz-z+48)/16));}
+        int slot(int px, int py, int pz) { return chunkSlot(px, py, pz, x, y, z); }
         SparseVoxelOctree overrideAt(int px,int py,int pz){
             if(px<x-48||px>x+47||py<y||py>=y+128||pz<z-48||pz>z+47)return null;
-            var cells=overrides[slot(px,py,pz)];return cells==null?null:cells[Math.floorMod(px,16)+16*(Math.floorMod(py,16)+16*Math.floorMod(pz,16))];
+            var cells=overrides[slot(px,py,pz)];return cells==null?null:cells[cellIndex(px, py, pz)];
         }
         void releasePayload(){chunks=null;overrides=null;}
         boolean pump(long deadline) {
@@ -68,7 +68,7 @@ public final class WorldLighting implements AutoCloseable {
             while(System.nanoTime()<deadline&&steps++<1024) {
                 if(cells.hasNext()){
                     var c=cells.next();if(overrides[editing]==null)overrides[editing]=new SparseVoxelOctree[4096];
-                    overrides[editing][Math.floorMod(c.x(),16)+16*(Math.floorMod(c.y(),16)+16*Math.floorMod(c.z(),16))]=c.voxels();capturedCells++;continue;
+                    overrides[editing][cellIndex(c.x(), c.y(), c.z())]=c.voxels();capturedCells++;continue;
                 }
                 if(index==288)return true;
                 int i=index++,cx=Math.floorDiv(x-48,16)+i%6,cy=y/16+i/6%8,cz=Math.floorDiv(z-48,16)+i/48;
@@ -205,71 +205,93 @@ public final class WorldLighting implements AutoCloseable {
         submittedZ = cz;
         submittedRevision = prepared.stamp;
         submittedModels = prepared.modelsRevision;
-        int baseY=prepared.y;
-        var chunks=prepared.chunks;
-        var overrides=prepared.overrides;var ceilings=prepared.ceilings;
-        var timing=finishedWorkerTiming;long workerTicket=submitted;
+        // Retain only the snapshot payload and immutable inputs on the worker.
+        int baseY = prepared.y;
+        var chunks = prepared.chunks;
+        var overrides = prepared.overrides;
+        var ceilings = prepared.ceilings;
+        var timing = finishedWorkerTiming;
+        long workerTicket = submitted;
         long seed = world.terrain().seed;
         int generatorVersion = world.terrain().version;
         var stressGrid = world.terrain().stressGrid();
         ModelLibrary models = prepared.models;
-        var task =
-                new dev.jayms.PublishedFuture<LightVolume>(
-                        () -> {
-                            long started=System.nanoTime();var bean=java.lang.management.ManagementFactory.getThreadMXBean();long cpu=bean.isCurrentThreadCpuTimeSupported()?bean.getCurrentThreadCpuTime():-1;
-                            var terrain = new Terrain(seed, generatorVersion);
-                            terrain.stressGrid(stressGrid);
-                            WorldVoxels fallback = new WorldVoxels(terrain);
-
-                            var bakedField=LightVolume.bake(
-                                    cx - 48,
-                                    baseY,
-                                    cz - 48,
-                                    96,
-                                    128,
-                                    96,
-                                    skyStrength,
-                                    new LightVolume.Sampler() {
-                                        public float skyVisibility(float x,float y,float z){return WorldLighting.skyVisibility(globalSky,ceilings,cx,cz,x,y,z);}
-                                        private final Map<Integer, SparseVoxelOctree> geometry =
-                                                new HashMap<>();
-
-                                        private SparseVoxelOctree cell(int x, int y, int z) {
-                                            int slot=(x-cx+48)/16+6*((y-baseY)/16+8*((z-cz+48)/16));
-                                            var octree=chunks[slot];var cells=overrides[slot];
-                                            var override=cells==null?null:cells[Math.floorMod(x,16)+16*(Math.floorMod(y,16)+16*Math.floorMod(z,16))];
-                                            return octree == null
-                                                    ? override==null?fallback.cell(x,y,z):override
-                                                    : octree.region(
-                                                            Math.floorMod(x, 16) * 16,
-                                                            Math.floorMod(y, 16) * 16,
-                                                            Math.floorMod(z, 16) * 16,
-                                                            16);
-                                        }
-
-                                        public int value(int x, int y, int z) {
-                                            int slot=(x-cx+48)/16+6*((y-baseY)/16+8*((z-cz+48)/16));
-                                            var root=chunks[slot];var cells=overrides[slot];var override=cells==null?null:cells[Math.floorMod(x,16)+16*(Math.floorMod(y,16)+16*Math.floorMod(z,16))];
-                                            int value=root!=null?root.uniform(Math.floorMod(x,16)*16,Math.floorMod(y,16)*16,Math.floorMod(z,16)*16,16):override!=null?override.uniform(0,0,0,16):WorldVoxels.encode(terrain.block(x,y,z));
-                                            return WorldVoxels.decode(value) == Blocks.PARTIAL || Blocks.isModel(WorldVoxels.decode(value))
-                                                    ? -1
-                                                    : value;
-                                        }
-
-                                        public SparseVoxelOctree detail(int x, int y, int z) {
-                                            var tree = cell(x, y, z);
-                                            int type =
-                                                    WorldVoxels.decode(
-                                                            tree.uniform(0, 0, 0, 16));
-                                            if (!Blocks.isModel(type)) return tree;
-                                            return geometry.computeIfAbsent(
-                                                    type, id -> modelGeometry(models.get(id)));
-                                        }
-                                    },dynamicSky);
-                            long endCpu=bean.isCurrentThreadCpuTimeSupported()?bean.getCurrentThreadCpuTime():-1;timing.set(new WorkerTiming(workerTicket,System.nanoTime()-started,cpu<0||endCpu<0?-1:endCpu-cpu));return bakedField;
-                        });
+        var task = new PublishedFuture<LightVolume>(() -> {
+            long started = System.nanoTime();
+            var bean = java.lang.management.ManagementFactory.getThreadMXBean();
+            long cpu = bean.isCurrentThreadCpuTimeSupported() ? bean.getCurrentThreadCpuTime() : -1;
+            var terrain = new Terrain(seed, generatorVersion);
+            terrain.stressGrid(stressGrid);
+            var sampler = bakeSampler(cx, baseY, cz, chunks, overrides, ceilings, globalSky, terrain, models);
+            var baked = LightVolume.bake(cx - 48, baseY, cz - 48, 96, 128, 96, skyStrength, sampler, dynamicSky);
+            long endCpu = bean.isCurrentThreadCpuTimeSupported() ? bean.getCurrentThreadCpuTime() : -1;
+            timing.set(new WorkerTiming(workerTicket, System.nanoTime() - started,
+                    cpu < 0 || endCpu < 0 ? -1 : endCpu - cpu));
+            return baked;
+        });
         pending = task;
         worker.execute(task);
+    }
+
+    private static int chunkSlot(int x, int y, int z, int cx, int baseY, int cz) {
+        // The 96 x 128 x 96 volume contains 6 x 8 x 6 chunks, X fastest.
+        return (x - cx + 48) / 16 + 6 * ((y - baseY) / 16 + 8 * ((z - cz + 48) / 16));
+    }
+
+    private static int cellIndex(int x, int y, int z) {
+        return Math.floorMod(x, 16) + 16 * (Math.floorMod(y, 16) + 16 * Math.floorMod(z, 16));
+    }
+
+    private static LightVolume.Sampler bakeSampler(int cx, int baseY, int cz, SparseVoxelOctree[] chunks,
+            SparseVoxelOctree[][] overrides, boolean[] ceilings, WorldSkyVisibility globalSky,
+            Terrain terrain, ModelLibrary models) {
+        return new LightVolume.Sampler() {
+            private final WorldVoxels fallback = new WorldVoxels(terrain);
+            private final Map<Integer, SparseVoxelOctree> geometry = new HashMap<>();
+
+            @Override public float skyVisibility(float x, float y, float z) {
+                return WorldLighting.skyVisibility(globalSky, ceilings, cx, cz, x, y, z);
+            }
+
+            private SparseVoxelOctree editedCell(int slot, int x, int y, int z) {
+                var cells = overrides[slot];
+                return cells == null ? null : cells[cellIndex(x, y, z)];
+            }
+
+            private SparseVoxelOctree cell(int x, int y, int z) {
+                int slot = chunkSlot(x, y, z, cx, baseY, cz);
+                var root = chunks[slot];
+                if (root != null) {
+                    return root.region(Math.floorMod(x, 16) * 16, Math.floorMod(y, 16) * 16,
+                            Math.floorMod(z, 16) * 16, 16);
+                }
+                var edited = editedCell(slot, x, y, z);
+                return edited == null ? fallback.cell(x, y, z) : edited;
+            }
+
+            // Keep the uniform fast path free of region extraction.
+            @Override public int value(int x, int y, int z) {
+                int slot = chunkSlot(x, y, z, cx, baseY, cz);
+                var root = chunks[slot];
+                int value;
+                if (root != null) {
+                    value = root.uniform(Math.floorMod(x, 16) * 16, Math.floorMod(y, 16) * 16,
+                            Math.floorMod(z, 16) * 16, 16);
+                } else {
+                    var edited = editedCell(slot, x, y, z);
+                    value = edited == null ? WorldVoxels.encode(terrain.block(x, y, z)) : edited.uniform(0, 0, 0, 16);
+                }
+                int type = WorldVoxels.decode(value);
+                return type == Blocks.PARTIAL || Blocks.isModel(type) ? -1 : value;
+            }
+
+            @Override public SparseVoxelOctree detail(int x, int y, int z) {
+                var tree = cell(x, y, z);
+                int type = WorldVoxels.decode(tree.uniform(0, 0, 0, 16));
+                if (!Blocks.isModel(type)) return tree;
+                return geometry.computeIfAbsent(type, id -> modelGeometry(models.get(id)));
+            }
+        };
     }
 
     /**
