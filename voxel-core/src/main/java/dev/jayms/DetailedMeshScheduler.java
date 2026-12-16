@@ -75,7 +75,11 @@ public final class DetailedMeshScheduler implements AutoCloseable {
     public int queued(){return jobs.size()+(capture==null?0:1);}
     public int waiting(){return waiting.size();}
     public long oldestMillis(){long now=System.nanoTime(),oldest=now;for(var j:jobs.values())oldest=Math.min(oldest,j.created);if(!waitingAges.isEmpty())oldest=Math.min(oldest,waitingAges.firstKey());if(capture!=null)oldest=Math.min(oldest,capture.created);return (now-oldest)/1_000_000;}
-    public static long bytes(MeshData d){return d==null?0:4L*((long)d.vertices().length+d.indices().length+(d.surface()==null?0:d.surface().length));}
+    public static long bytes(MeshData d) {
+        if (d==null) return 0;
+        return 4L*((long)d.vertices().length+d.indices().length+(d.surface()==null ? 0 : d.surface().length))
+                +(d.coarseLayers()==null ? 0 : d.coarseLayers().length);
+    }
     private boolean valid(World world,Job j){return world.getLoadedChunks().get(j.pos)==j.chunk&&j.chunk.meshRevision()==j.revision&&world.models().revision()==j.modelRevision;}
     public boolean request(World world,ChunkPos p) {
         int trace=dev.jayms.OwnerTrace.begin("mesh.request");try{

@@ -6,7 +6,7 @@ import java.util.concurrent.*;
  * A cancelled Future can report done while its callable still owns scratch. */
 final class TerrainBuildQueue {
     static final long MIB=1L<<20, RESULT=4*MIB;
-    // Doubling the three arrays needs <2 results, plus one old array during growth.
+    // Doubling the mesh arrays (including optional layer bytes) needs <2 results, plus one old array during growth.
     // A partial cell can simultaneously own a 32,768-quad writer and its final copy.
     static final long WORKER=3*RESULT+10*MIB;
     static final long UPLOAD=256*1024, COVER=128*1024;

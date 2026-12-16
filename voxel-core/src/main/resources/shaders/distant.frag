@@ -32,6 +32,30 @@ float sunVisibility(vec3 normal){
     return mix(.25*lit,1.,smoothstep(.46,.5,edge));
 }
 
+// Crossfade neighbouring world scales before their 32x32 texels become
+// subpixel. Explicit gradients keep filtering valid after the coverage discards.
+float groundShade(vec2 uv, vec2 dx, vec2 dy, float layer, float mean, float footprint){
+    if(footprint>=10.) return mean;
+    float shade=mean;
+    if(footprint<.25){
+        float medium=textureGrad(uMaterials,vec3(uv/8.,layer),dx/8.,dy/8.).r;
+        shade=mix(mean,medium,.65);
+        if(footprint<.08){
+            float fine=textureGrad(uMaterials,vec3(uv,layer),dx,dy).r;
+            return mix(fine,shade,smoothstep(.02,.08,footprint));
+        }
+    }
+    if(footprint>.10 && footprint<2.){
+        float broad=textureGrad(uMaterials,vec3(uv/64.,layer),dx/64.,dy/64.).r;
+        shade=mix(shade,mix(mean,broad,.60),smoothstep(.10,.25,footprint));
+    }
+    if(footprint>1.){
+        float farBand=textureGrad(uMaterials,vec3(uv/256.,layer),dx/256.,dy/256.).r;
+        shade=mix(shade,mix(mean,farBand,.55),smoothstep(1.,2.,footprint));
+    }
+    return mix(shade,mean,smoothstep(3.,10.,footprint));
+}
+
 void main(){
     // Axis-aligned faces use the same world planes as the near triplanar shader.
     // Compute derivatives for the full quad, before transition and detail discards.
@@ -49,16 +73,24 @@ void main(){
         return;
     }
     vec3 albedo=vColor;
-    if(vSurface.z>=0.){
+    // Attribute 4 is either emission/roughness/layer or a negative signed
+    // byte on coarse quads. -1 means plain colour in the latter layout.
+    bool coarse=vSurface.x<0.;
+    float layer=coarse ? -vSurface.x-2. : vSurface.z;
+    if(layer>=0. && (!coarse || layer<=4.)){
         float footprint=max(length(dx),length(dy));
-        float mean=uMaterialMean[int(vSurface.z)];
-        float detail=textureGrad(uMaterials,vec3(uv,vSurface.z),dx,dy).r;
-        // A second, broader sample keeps terrain variation visible as blocks shrink.
-        // Fade both toward the layer mean even when the user has disabled mip filtering.
-        float broad=textureGrad(uMaterials,vec3(uv/8.,vSurface.z),dx/8.,dy/8.).r;
-        float blend=smoothstep(.04,.4,footprint);
-        float shade=mix(detail,mix(mean,broad,.65),blend);
-        albedo*=mix(shade,mean,smoothstep(.5,2.,footprint));
+        float mean=uMaterialMean[int(layer)];
+        float shade;
+        if(layer<=4.){
+            shade=groundShade(uv,dx,dy,layer,mean,footprint);
+        }else{
+            float detail=textureGrad(uMaterials,vec3(uv,layer),dx,dy).r;
+            float broad=textureGrad(uMaterials,vec3(uv/8.,layer),dx/8.,dy/8.).r;
+            shade=mix(detail,mix(mean,broad,.65),smoothstep(.04,.4,footprint));
+            shade=mix(shade,mean,smoothstep(.5,2.,footprint));
+        }
+        // The coarse colour already contains the material mean.
+        albedo*=coarse ? shade/mean : shade;
     }
     vec3 solar=uPlanetLighting==1?atmosphereDirect(vWorldPosition-uAtmosphereWorldCamera)/ATM_PI:vec3(1.5,1.38,1.15)*uDaylight;
     solar*=sunVisibility(N);
