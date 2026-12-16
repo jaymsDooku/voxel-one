@@ -56,6 +56,8 @@ public final class RenderPipeline implements AutoCloseable {
             fineLight = glGenTextures(),
             fineBuffer = glGenBuffers();
     private SceneTargets targets;
+    private final boolean requestDirect = Boolean.getBoolean("voxel.directScene");
+    private long finishBlits, waterBlits, directFinishes;
     public int samples;
     private final ShadowMap shadowMap;
     private final DistantShadowMap distantShadow;
@@ -681,7 +683,7 @@ public final class RenderPipeline implements AutoCloseable {
         opaqueDetailQuads = 0;
         int width = scaled(w);
         int height = scaled(h);
-        if (width != actualWidth() || height != actualHeight()) {
+        if (width != actualWidth() || height != actualHeight() || targets.samples != samples) {
             resize(width, height);
             temporal.reset();
         }
@@ -997,7 +999,13 @@ public final class RenderPipeline implements AutoCloseable {
             frameBudget.waterEnd();
             return;
         }
-        if (settings.water) targets.resolve();
+        TextureTarget opaque = null;
+        if (settings.water) {
+            opaque = targets.snapshotForWater();
+            waterBlits++;
+        }
+        // Reflection may have changed both framebuffer and viewport. Never bind the
+        // draw attachments as samplers, even for the non-optical shader branch.
         targets.bind();
         glEnable(GL_DEPTH_TEST);
         glEnable(GL_CULL_FACE);
@@ -1006,8 +1014,8 @@ public final class RenderPipeline implements AutoCloseable {
                 projection,
                 view,
                 eye,
-                targets.resolved.color,
-                targets.resolved.depth,
+                opaque == null ? 0 : opaque.color,
+                opaque == null ? 0 : opaque.depth,
                 environment,
                 width,
                 height,
@@ -1023,7 +1031,8 @@ public final class RenderPipeline implements AutoCloseable {
         frameBudget.postBegin();
         if (trace != null) trace.begin(POST);
         if (settings.particles) particles.render(viewProjection, targets.height);
-        targets.resolve();
+        if (targets.finishScene()) finishBlits++;
+        else directFinishes++;
         // Mixed opaque/transparent depth cannot be a safe occluder. The measured CPU
         // readback is kept in the diagnostic fixture only; production uses frustum culling.
         hiZ.invalidate();
@@ -1060,13 +1069,15 @@ public final class RenderPipeline implements AutoCloseable {
         return targets == null ? 0 : targets.height;
     }
 
+    public long sceneBytes() { return targets == null ? 0 : targets.estimatedBytes(); }
+    public long finishBlits() { return finishBlits; }
+    public long waterBlits() { return waterBlits; }
+    public long directFinishes() { return directFinishes; }
+
     public long estimatedTargetBytes() {
-        long pixels = (long) actualWidth() * actualHeight();
-        long scene = pixels * (samples + 1L) * 12;
-        long history = pixels * 2 * 12;
         return lightingStores.retainedBytes() + visibility.allocatedBytes()
-                + scene
-                + history
+                + sceneBytes()
+                + temporal.historyBytes()
                 + shadowMap.estimatedBytes() + distantShadow.estimatedBytes()
                 + settings.atmosphereQuality.bytes();
     }
@@ -1081,9 +1092,9 @@ public final class RenderPipeline implements AutoCloseable {
     }
 
     private void resize(int width, int height) {
-        // Keep the live surface until both new framebuffers are complete.
+        // Keep the live surface until all replacement attachments are complete.
         SceneTargets previous = targets;
-        targets = new SceneTargets(width, height, samples);
+        targets = new SceneTargets(width, height, samples, requestDirect);
         if (previous != null) previous.close();
     }
 

@@ -608,3 +608,54 @@ SHADOWS and PROBES measure enabled update calls including cache checks. These
 timestamps can include idle gaps. They omit other work such as UI and swap.
 Avoid adding them to infer frame time or treating the older latest-value and
 smoothed columns as source-frame samples.
+
+### Direct single-sample scene experiment (#427)
+
+Add `-Dvoxel.directScene=true` at launch to draw directly into the RGBA16F
+and D24 textures used by post-processing. The default keeps the renderbuffers
+and final blit. MSAA always uses renderbuffers. Optical water needs a frozen
+copy of opaque colour and depth. Direct drawing allocates that copy on first
+use and retains it until the scene surface is replaced or closed. Water without
+optics binds neither input. Particles still blend into the scene before post.
+
+Use the fixed route and paired comparison above. Change only the direct scene
+flag for the candidate and its separate reference run. With a supporting jar,
+report.properties includes `direct_requested`, actual `directFinishes`,
+`finishBlits`, `waterBlits` and final `sceneBytes`. These counters cover cold
+and warm frames together. Check their sum for finishes against the frame count.
+Previous clients omit unavailable counters. Scene bytes charge 8 bytes for HDR
+and 4 for depth per pixel per sample, including any retained snapshot. This
+estimate excludes padding, driver allocations and resize transients. History
+storage is estimated separately at the output dimensions. Use the diagnostic
+GPU procedure separately to inspect WATER and POST intervals.
+
+With a freshly built client jar, run the correctness checks on a local GL
+display. The following example uses Mesa to enforce the 3.3 cap.
+
+```sh
+JAR=target/voxel-one-1.0-SNAPSHOT-client.jar
+classes=target/direct-checks
+mkdir -p "$classes"
+javac -cp "$JAR" -d "$classes" deploy/DirectSceneSmoke.java deploy/RenderingSmoke.java
+for api in 45 33; do (
+  set -e
+  if [ "$api" = 33 ]; then
+    export MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330
+    set -- -Dvoxel.gl33=true
+  else
+    set --
+  fi
+  java "$@" -cp "$classes:$JAR" dev.jayms.render.DirectSceneSmoke
+  java "$@" -Dvoxel.directScene=true -cp "$classes:$JAR" RenderingSmoke "target/gallery-$api"
+) || exit 1; done
+```
+
+DirectSceneSmoke compares both paths in one context with fractional HDR,
+nonuniform depth, deterministic textured refraction and non-optical draws,
+fixed-step production particles, scaled and native temporal history and final
+screen pixels. It checks attachment identity, snapshot contents, storage,
+MSAA fallback and deletion. RenderingSmoke exercises the production water
+and reflection shaders, checks sampler and framebuffer bindings, toggles optics
+and checks blit counts. It also exercises dynamic scale, rejected resize,
+exposure and temporal processing. Both checks include synchronous reads and
+are unsuitable for measuring gameplay frame times.
