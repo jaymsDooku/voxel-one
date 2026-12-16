@@ -4,6 +4,7 @@ import java.io.*;
 import java.nio.channels.FileChannel;
 import java.nio.file.*;
 import java.util.*;
+import java.util.regex.Pattern;
 
 /** Versioned local player preferences. No world, account or simulation settings. */
 public final class GraphicsProfile {
@@ -89,15 +90,52 @@ public final class GraphicsProfile {
         }
         return new GraphicsProfile(preset,v);
     }
-    private void validate(){
-        for(Key k:Key.values()){String v=values.get(k);if(k==Key.RESOLUTION){if(v==null||!v.matches("[0-9]{3,4}x[0-9]{3,4}@[0-9]{2,3}")||width()<320||width()>8192||height()<240||height()>8192||refresh()<30||refresh()>360)throw new IllegalArgumentException("Invalid display mode");}
-            else if(!k.values.contains(v)) {
-                float n;try{n=Float.parseFloat(v);}catch(Exception e){throw new IllegalArgumentException("Unsupported "+k.label);}
-                float min,max;switch(k){case SCALE,MIN_SCALE,MAX_SCALE->{min=.5f;max=1;}case HAZE->{min=0;max=1;}case EXPOSURE->{min=.1f;max=4;}case TARGET->{min=5;max=100;}default->throw new IllegalArgumentException("Unsupported "+k.label);}
-                if(!Float.isFinite(n)||n<min||n>max)throw new IllegalArgumentException("Unsupported "+k.label);
-            }}
-        if(number(Key.MIN_SCALE)>number(Key.MAX_SCALE))throw new IllegalArgumentException("Minimum scale exceeds maximum scale");
+    private static final Pattern DISPLAY_MODE = Pattern.compile("([0-9]{3,4})x([0-9]{3,4})@([0-9]{2,3})");
+
+    private void validate() {
+        for (Key key : Key.values()) {
+            String value = get(key);
+            if (key == Key.RESOLUTION) {
+                validateDisplayMode(value);
+            } else if (!key.values.contains(value)) {
+                validateCustomNumber(key, value);
+            }
+        }
+        if (number(Key.MIN_SCALE) > number(Key.MAX_SCALE)) {
+            throw new IllegalArgumentException("Minimum scale exceeds maximum scale");
+        }
     }
+
+    private static void validateDisplayMode(String value) {
+        var mode = DISPLAY_MODE.matcher(value == null ? "" : value);
+        if (!mode.matches()) throw new IllegalArgumentException("Invalid display mode");
+
+        int width = Integer.parseInt(mode.group(1));
+        int height = Integer.parseInt(mode.group(2));
+        int refresh = Integer.parseInt(mode.group(3));
+        if (width < 320 || width > 8192 || height < 240 || height > 8192 || refresh < 30 || refresh > 360) {
+            throw new IllegalArgumentException("Invalid display mode");
+        }
+    }
+
+    // Only continuous settings accept values between the menu choices.
+    private static void validateCustomNumber(Key key, String value) {
+        float number;
+        try {
+            number = Float.parseFloat(value);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Unsupported " + key.label);
+        }
+        boolean supported = switch (key) {
+            case SCALE, MIN_SCALE, MAX_SCALE -> number >= .5f && number <= 1;
+            case HAZE -> number >= 0 && number <= 1;
+            case EXPOSURE -> number >= .1f && number <= 4;
+            case TARGET -> number >= 5 && number <= 100;
+            default -> false;
+        };
+        if (!supported) throw new IllegalArgumentException("Unsupported " + key.label);
+    }
+
     public Effective effective(Capabilities c){
         GraphicsProfile p=this;var reasons=new ArrayList<String>();String aa=get(Key.AA);int samples=aa.equals("MSAA4")?4:aa.equals("MSAA2")?2:1;
         if(samples>1&&(number(Key.SCALE)<1||on(Key.DYNAMIC))){p=p.effectiveWith(Key.AA,"TAA");reasons.add("MSAA uses TAA with fractional scale or dynamic resolution.");}
