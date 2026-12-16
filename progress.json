@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T14:14:09+00:00",
+  "updatedAt": "2026-12-16T14:21:40+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9164,11 +9164,96 @@
           "kind": "report",
           "label": "ft15 traces.zip",
           "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-traces.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 hd summary.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-hd-summary.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 hd frames.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-hd-frames.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 hd edits.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-hd-edits.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 base data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-base-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 candidate data.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-candidate-data.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 hd comparison.json",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-hd-comparison.json"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 hd images.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-hd-images.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 hd refs a.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-hd-refs-a.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 hd refs b.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-hd-refs-b.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 recheck.zip",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-recheck.zip"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 cold.csv",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-cold.csv"
+        },
+        {
+          "kind": "report",
+          "label": "ft15 results.md",
+          "url": "https://raw.githubusercontent.com/jaymsDooku/voxel-one/development-progress/evidence/ft15-results.md"
         }
       ],
       "status": "in_progress",
-      "note": "#430 is under independent review. GL 4.5 and 3.3 llvmpipe traces cover all seven active passes for 100 warm frames. Physical GPU qualification is still open. Matched uninstrumented runs are underway.",
-      "updatedAt": "2026-12-16T14:04:57+00:00"
+      "note": "FT-015 adds opt-in per-frame GPU timestamps. All seven active passes had full warm coverage on llvmpipe. No repeatable warm speedup. Full 1080p replays flagged slower startup, which did not reproduce in isolated startup checks.",
+      "updatedAt": "2026-12-16T14:21:40+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
