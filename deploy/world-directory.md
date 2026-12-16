@@ -37,9 +37,10 @@ city north 127.0.0.1 26103 CITY_PIN 32
 ```sh
 java -jar server.jar --game sandbox --bind 127.0.0.1 --tls-dir /srv/tls/north \
   --directory /srv/worlds.txt --fleet-root /srv/fleet --world-id north \
-  --session-limit mixed128 --provision-world
+  --session-limit mixed128 --subscriptions filter --provision-world
 ```
 
+   Mixed profiles require `--subscriptions filter` on every launch.
    Remove `--provision-world` for all subsequent launches. Directory mode derives
    the port, credentials and save path and rejects overrides. IDs match
    `[a-z][a-z0-9-]{0,31}`. Capacity must be 1 through the chosen profile limit.
@@ -71,8 +72,10 @@ IDs. A missing or inconsistent member of the assignment pair blocks admission,
 including after a crash between writes. Stop workers and recover the pair from a
 consistent backup. If first admission was interrupted after writing a verified
 complete `NAME.assigned` only, restore that same ID to `NAME.home` offline. Never
-erase both files, as the account would appear new. Incomplete first
-provisioning may reserve an ID before its checkpoint exists. Quarantine that ID
+erase both files, as the account would appear new.
+
+Option validation and socket binding precede ID reservation. A storage failure
+during first provisioning may reserve an ID before its checkpoint exists. Quarantine that ID
 and use a fresh ID for a new empty world. Never bypass integrity checks.
 
 For a move, stop ingress and close the old worker, waiting for save drain and exit.

@@ -206,6 +206,37 @@ class WorldDirectoryTest {
         }
     }
 
+    private MultiplayerServer mixed(boolean provision, Subscriptions.Mode mode) throws IOException {
+        var worker = new WorldWorker(directory.lookup(SANDBOX,"north"),root,provision);
+        return MultiplayerServer.launch(worker,HOST,tls,provision ? 11 : 22,
+                GameConfig.sandbox(),ProductionCatalog.cityGame(),Terrain.CURRENT_VERSION,
+                SessionProfile.MIXED128,mode,false);
+    }
+
+    @Test void invalidOptionsAndBusyPortLeaveMixedWorldAvailableForProvisioning() throws Exception {
+        Files.writeString(file,row(SANDBOX,"north",north).replace(" 1\n"," 125\n"));
+        directory = new WorldDirectory(file);
+        assertEquals(125,directory.lookup(SANDBOX,"north").limit());
+        assertThrows(IllegalArgumentException.class, () -> mixed(true,Subscriptions.Mode.OFF));
+        try (var occupied = new ServerSocket(north,1,InetAddress.getByName(HOST))) {
+            assertThrows(BindException.class, () -> mixed(true,Subscriptions.Mode.FILTER));
+        }
+        assertTrue(Files.notExists(root.resolve("sandbox/world-north.identity")));
+        assertTrue(Files.notExists(root.resolve("sandbox/world-north")));
+        try (var original = mixed(true,Subscriptions.Mode.FILTER)) {
+            assertEquals(north,original.port());
+        }
+        try (var restarted = mixed(false,Subscriptions.Mode.FILTER)) {
+            new Thread(() -> {
+                try { restarted.run(); } catch (IOException e) { throw new UncheckedIOException(e); }
+            }).start();
+            try (var alice = login(SANDBOX,north,"Alice")) {
+                assertEquals(11,alice.seed);
+                assertEquals(128,alice.sessionLimit);
+            }
+        }
+    }
+
     @Test void missingSaveCannotBeRecreatedAndLimitIsBounded() throws Exception {
         try (var server = start(SANDBOX,"north",true,11)) { assertEquals(north,server.port()); }
         Path folder = root.resolve("sandbox/world-north");

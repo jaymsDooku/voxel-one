@@ -12,12 +12,15 @@ record WorldWorker(WorldDirectory.Entry entry, Path root, boolean provision) {
 
     private Path assignment(String name) { return gameRoot().resolve(name + ".assigned"); }
 
-    void prepare(SessionProfile profile) throws IOException {
+    void validate(SessionProfile profile) throws IOException {
         if (entry.limit() > profile.capacity) throw new IOException("Admission exceeds session profile");
         if (Files.isSymbolicLink(gameRoot()))
             throw new IOException("Storage path alias");
         FileClaim.check(accounts());
         if (!Files.isRegularFile(accounts())) throw new IOException("Provision accounts before starting");
+    }
+
+    void prepare() throws IOException {
         Path directory = save().getParent();
         Path record = gameRoot().resolve("world-" + entry.id() + ".identity");
         Path marker = directory.resolve("identity");

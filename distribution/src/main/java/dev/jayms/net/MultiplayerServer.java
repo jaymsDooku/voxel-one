@@ -191,7 +191,7 @@ public final class MultiplayerServer implements AutoCloseable {
         var entry = worker.entry();
         if (entry.game() != GameIdentity.of(game.city()) || !entry.pin().equals(identity.fingerprint()))
             throw new IOException("Directory identity mismatch");
-        worker.prepare(profile);
+        worker.validate(profile);
         var server = new MultiplayerServer(bind,entry.port(),worker.save(),new AccountStore(worker.accounts()),
                 identity.context(),seed,game,production,generator,new Streams() {},profile,mode,strict,worker);
         if (worker.provision()) try {
@@ -201,6 +201,15 @@ public final class MultiplayerServer implements AutoCloseable {
             throw failure;
         }
         return server;
+    }
+
+    private static void validateSubscriptions(SessionProfile profile, Subscriptions.Mode mode, boolean city) {
+        Objects.requireNonNull(mode);
+        if (!profile.mixed() && mode != Subscriptions.Mode.OFF
+                && (city || profile != SessionProfile.STAGING && !profile.detail()))
+            throw new IllegalArgumentException("Subscriptions require staging or detail Sandbox");
+        if (profile.detail() && mode != Subscriptions.Mode.FILTER)
+            throw new IllegalArgumentException("Detail and mixed sessions require --subscriptions filter");
     }
 
     private MultiplayerServer(String bind, int port, Path save, AccountStore accounts,
@@ -214,8 +223,19 @@ public final class MultiplayerServer implements AutoCloseable {
         this.streams = streams;
         terrain = new Terrain(seed, requestedGenerator);
         this.save = save;
-        saveClaim = save == null ? null : new FileClaim(save);
+        this.tls = Objects.requireNonNull(tls);
+        if (worker != null) validateSubscriptions(profile,mode,game.city());
+        listener = new ServerSocket();
+        FileClaim acquired = null;
         try {
+            // Hold the actual listening socket before permanently reserving a new ID.
+            // No connections are accepted until launch has committed the first checkpoint.
+            if (worker != null) {
+                listener.bind(new InetSocketAddress(bind,port));
+                worker.prepare();
+            }
+            acquired = save == null ? null : new FileClaim(save);
+            saveClaim = acquired;
             store = save == null ? null : new DurableStore(save, streams);
             if (worker != null) worker.verify();
             this.accounts = accounts;
@@ -326,10 +346,7 @@ public final class MultiplayerServer implements AutoCloseable {
                             savedCity,
                             production);
             filtering = mode == Subscriptions.Mode.FILTER;
-            if (!profile.mixed() && mode != Subscriptions.Mode.OFF && (city.config().city() || profile != SessionProfile.STAGING && !profile.detail()))
-                throw new IllegalArgumentException("Subscriptions require staging or detail Sandbox");
-            if (profile.detail() && !filtering)
-                throw new IllegalArgumentException("Detail and mixed sessions require --subscriptions filter");
+            if (worker == null) validateSubscriptions(profile,mode,city.config().city());
             subscriptions = mode == Subscriptions.Mode.OFF ? null : new Subscriptions(spatial,
                     id -> {
                         Peer actor = peers.get(id);
@@ -351,11 +368,8 @@ public final class MultiplayerServer implements AutoCloseable {
             }
             bridgeTime = streams.bridgeNanos();
             city.collectHistory();
-            this.tls = Objects.requireNonNull(tls);
             deadlines.setRemoveOnCancelPolicy(true);
-            listener = new ServerSocket();
-            try { listener.bind(new InetSocketAddress(bind, port)); }
-            catch (IOException failure) { listener.close(); throw failure; }
+            if (worker == null) listener.bind(new InetSocketAddress(bind, port));
             encoder = new WorldEncoder();
             deadlines.scheduleWithFixedDelay(() -> {
                 long now = System.nanoTime();
@@ -370,7 +384,9 @@ public final class MultiplayerServer implements AutoCloseable {
                     }, profile.detail() ? guarded(this::sendDetail) : () -> {},
                     guarded(this::tickItems), guarded(this::autosave));
         } catch (Throwable failure) {
-            if (saveClaim != null) saveClaim.close();
+            try { listener.close(); } catch (IOException close) { failure.addSuppressed(close); }
+            if (acquired != null) try { acquired.close(); }
+            catch (IOException close) { failure.addSuppressed(close); }
             throw failure;
         }
     }
