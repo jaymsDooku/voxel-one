@@ -16,6 +16,79 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     public final int id;
     public final int serverProtocol, sessionLimit;
     private final boolean roadRepair, bridgeCapable;
+    public final boolean strictMovement;
+    private long generation, nextCommand, acknowledged, correctedThrough;
+    private int mount;
+    private MovementWire.Reply correction, authoritative;
+    public record Capture(Protocol.Pose pose, long sample, long generation, int mount, long at, long expected) {}
+    private final Deque<Capture> captures = new ArrayDeque<>();
+
+    public MovementWire.Reply authoritative() { return authoritative; }
+
+    public MovementWire.Reply takeCorrection() {
+        var result = correction;
+        correction = null;
+        return result;
+    }
+
+    private synchronized void reconcile(MovementWire.Reply reply) {
+        if (reply.command() <= acknowledged || reply.command() > nextCommand) return;
+        acknowledged = reply.command();
+        authoritative = reply;
+        boolean changed = mount != reply.mount() || generation != reply.generation();
+        generation = reply.generation();
+        mount = reply.mount();
+        if (changed || !reply.accepted() && acknowledged > correctedThrough) {
+            correction = reply;
+            correctedThrough = nextCommand;
+            if (reply.reason() == MovementWire.Reason.RESPAWN) respawn = reply.pose();
+        }
+    }
+
+    // Assign command IDs and capture the current life before handing off to the socket writer.
+    private synchronized boolean mutation(Protocol.Pose pose, boolean move, boolean extra, Write payload) {
+        if (!strictMovement) return send(payload);
+        return enqueueMutation(capture(pose,move),extra,payload);
+    }
+
+    /** Keep this token with a delayed click, even when its history slot has since expired. */
+    public synchronized Capture capture(Protocol.Pose pose) {
+        return capture(pose,false);
+    }
+
+    /** The local prediction may pass through the same point twice, e.g. after a fall. */
+    public synchronized Capture captureNow(Protocol.Pose pose) {
+        return capture(pose,true);
+    }
+
+    private Capture capture(Protocol.Pose pose, boolean move) {
+        long now = System.nanoTime();
+        if (!move && pose != null) for (var old : captures) {
+            if (old.pose.equals(pose)) return old;
+        }
+        return new Capture(pose,0,generation,mount,now,nextCommand+1);
+    }
+
+    private synchronized boolean enqueueMutation(Capture input, boolean extra, Write payload) {
+        if (!strictMovement) return send(payload);
+        long command = ++nextCommand;
+        var pose = input.pose;
+        Capture capture = input;
+        if (pose != null && capture.sample == 0) {
+            // A delayed, unsent input must never become a new movement sample.
+            long sample = command == input.expected && System.nanoTime()-input.at <= 2_000_000_000L
+                    ? command : -1;
+            capture = new Capture(pose,sample,input.generation,input.mount,input.at,command);
+            if (sample > 0) captures.addFirst(capture);
+            if (captures.size() > 128) captures.removeLast();
+        }
+        var header = new MovementWire.Header(capture.generation,command,capture.sample,
+                capture.mount,extra ? pose : null);
+        return send(() -> {
+            header.write(out);
+            payload.run();
+        });
+    }
     private volatile boolean subscribed;
     private boolean bridgeReady;
     private long sequence;
@@ -91,7 +164,9 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         serverProtocol = connection.version();
         roadRepair = connection.roadRepair();
         bridgeCapable = connection.bridgeCapable();
+        strictMovement = connection.strict();
         try {
+            if (strictMovement) generation = in.readLong();
             sessionLimit = SessionProfile.readCapacity(in, serverProtocol);
             id = in.readInt();
             spawn = Protocol.Pose.read(in);
@@ -181,11 +256,12 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     }
 
     private record Connection(
-            Socket socket, DataInputStream in, DataOutputStream out, int version, boolean roadRepair, boolean bridgeCapable) {}
+            Socket socket, DataInputStream in, DataOutputStream out, int version, boolean roadRepair, boolean bridgeCapable, boolean strict) {}
 
     private static Connection authenticate(
             String host, int port, String username, char[] password, boolean register,
             String fingerprint, int loginReadTimeoutMillis, SessionProfile gatewayProfile) throws IOException {
+        boolean negotiated = false;
         int requested = gatewayProfile!=null && gatewayProfile.mixed() ? gatewayProfile.version : Protocol.VERSION;
         for (;;) {
             Socket socket = SecureTransport.connect(host, port, fingerprint);
@@ -195,7 +271,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                 var out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
                 out.writeInt(Protocol.MAGIC);
                 out.writeInt(requested);
-                out.writeByte(register ? Protocol.REGISTER : Protocol.LOGIN);
+                out.writeByte((register ? Protocol.REGISTER : Protocol.LOGIN) | (negotiated ? MovementWire.LOGIN_FLAG : 0));
                 out.writeUTF(username);
                 out.writeUTF(new String(password));
                 out.flush();
@@ -225,10 +301,19 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                                     : "The server needs an update."));
                 boolean success = in.readBoolean();
                 String message = Protocol.readText(in, 256);
+                if (!success && !negotiated && MovementWire.REQUIRED.equals(message)) {
+                    socket.close();
+                    negotiated = true;
+                    continue;
+                }
                 if (!success) throw new AuthenticationException(message);
+                boolean strict = message.equals(SessionProfile.roadRepairWelcome(username)+MovementWire.SUFFIX)
+                        || message.equals(SessionProfile.bridgeWelcome(username)+MovementWire.SUFFIX);
+                if (strict != negotiated) throw new IOException("Movement negotiation mismatch");
+                if (strict) message = message.substring(0,message.length()-MovementWire.SUFFIX.length());
                 return new Connection(socket, in, out, version,
                         version >= 30 && message.equals(SessionProfile.roadRepairWelcome(username)),
-                        version >= 30 && message.equals(SessionProfile.bridgeWelcome(username)));
+                        version >= 30 && message.equals(SessionProfile.bridgeWelcome(username)),strict);
             } catch (IOException e) {
                 socket.close();
                 throw e;
@@ -307,6 +392,11 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     public boolean cityCommand(CityCommand command) { return cityCommand(command, null); }
 
     public synchronized boolean cityCommand(CityCommand command, java.util.function.Consumer<String> completion) {
+        return cityCommand(command,completion,null);
+    }
+
+    public synchronized boolean cityCommand(CityCommand command, java.util.function.Consumer<String> completion,
+            Protocol.Pose pose) {
         if (serverProtocol < 27 && (command.kind() == CityCommand.PARCEL
                 || command.kind() == CityCommand.ZONE && command.value() >= 4)) {
             notice = "Parcel layouts require a server update.";
@@ -352,7 +442,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         }
         java.util.function.Consumer<String> pending = result -> { if (completion != null) completion.accept(result); };
         cityResults.add(pending);
-        boolean sent = send(
+        boolean sent = mutation(pose,false,true,
                 () -> {
                     out.writeByte(Protocol.CITY_COMMAND);
                     command.write(out);
@@ -387,7 +477,10 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             while (connected) {
                 int type = in.readUnsignedByte();
                 Runnable event;
-                if (bridgeCapable && type >= Protocol.BRIDGE_RESULT && type <= Protocol.BRIDGE_REMOVE) {
+                if (strictMovement && type == MovementWire.RESPONSE) {
+                    var reply = MovementWire.Reply.read(in,id,generatorVersion);
+                    event = () -> reconcile(reply);
+                } else if (bridgeCapable && type >= Protocol.BRIDGE_RESULT && type <= Protocol.BRIDGE_REMOVE) {
                     var message = BridgeWire.read(type,in,generatorVersion);
                     if (!subscribed || (message instanceof BridgeWire.Ready) == ready)
                         throw new IOException("Invalid bridge subscription order");
@@ -553,7 +646,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
                     var p = Protocol.Pose.read(in);
                     var observer = probe;
                     if (observer != null) observer.received(type, p);
-                    event = () -> respawn = p;
+                    event = () -> { if (!strictMovement) respawn = p; };
                 } else if (type == Protocol.MODEL_DEFINE) {
                     var model = ModelLibrary.Entry.read(in);
                     wireModels.accept(model);
@@ -695,12 +788,16 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
             notice = "Wait for pending bridge requests";
             return false;
         }
-        move(pose);
-        return requestBridge(new BridgeWire.Load(++sequence,x,y,z));
+        if (!strictMovement) move(pose);
+        return requestBridge(new BridgeWire.Load(++sequence,x,y,z), pose);
     }
 
     boolean requestBridge(BridgeWire.Load load) {
-        return bridgeReady() && send(() -> { load.write(out); out.flush(); });
+        return requestBridge(load,null);
+    }
+
+    private boolean requestBridge(BridgeWire.Load load, Protocol.Pose pose) {
+        return bridgeReady() && mutation(pose,false,true,() -> { load.write(out); out.flush(); });
     }
 
     private void acceptBridge(BridgeWire.Message message, long received) {
@@ -730,7 +827,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     public void move(Protocol.Pose p) { offerMove(p); }
 
     public boolean offerMove(Protocol.Pose p) {
-        return send(
+        return mutation(p,true,false,
                 () -> {
                     out.writeByte(Protocol.MOVE);
                     p.write(out);
@@ -740,7 +837,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
 
     public boolean createModel(ModelDefinition model) {
         int request = ++nextRequest;
-        return send(
+        return mutation(null,false,false,
                 () -> {
                     out.writeByte(Protocol.MODEL_CREATE);
                     out.writeInt(request);
@@ -750,7 +847,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     }
 
     public void swap(int a, int b) {
-        send(
+        mutation(null,false,false,
                 () -> {
                     out.writeByte(Protocol.SWAP);
                     out.writeByte(a);
@@ -765,7 +862,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
         if(serverProtocol<29) { notice="Update the server to use the recipe book."; return false; }
         if(craftPending()||!connected) return false;
         int request=++nextRequest; pendingCraft=request;
-        boolean queued=send(() -> {
+        boolean queued=mutation(pose,false,false,() -> {
             out.writeByte(Protocol.CRAFT); out.writeInt(request); out.writeInt(recipe);
             out.writeInt(quantity); pose.write(out); out.flush();
         });
@@ -776,7 +873,7 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     public boolean drop(int slot,Protocol.Pose pose) {
         if(serverProtocol<29||craftPending()||!connected) return false;
         int request=++nextRequest; pendingCraft=request;
-        boolean queued=send(() -> {
+        boolean queued=mutation(pose,false,false,() -> {
             out.writeByte(Protocol.DROP_ITEM); out.writeInt(request); out.writeByte(slot);
             pose.write(out); out.flush();
         });
@@ -789,14 +886,18 @@ public final class MultiplayerClient implements AutoCloseable, HistoryConnection
     }
 
     public boolean edit(Protocol.Edit e, Protocol.Pose currentPose, int slot) {
+        return editCaptured(e,capture(currentPose),slot);
+    }
+
+    public boolean editCaptured(Protocol.Edit e, Capture input, int slot) {
         if (!connected || pending(e)) return false;
         int request = ++nextRequest;
         pending.put(request, e);
         boolean queued =
-                send(
+                enqueueMutation(input,false,
                         () -> {
                             out.writeByte(Protocol.BLOCK);
-                            new Protocol.BlockRequest(request, currentPose, e, slot).write(out);
+                            new Protocol.BlockRequest(request, input.pose, e, slot).write(out);
                             out.flush();
                         });
         if (!queued) pending.remove(request);

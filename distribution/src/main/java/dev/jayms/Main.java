@@ -89,7 +89,7 @@ public class Main {
         if (network == null) {
             notice = local.city.command(command, riderId(), player.pose(0));
             cityTools.roadResult(command, notice);
-        } else if (!network.cityCommand(command, result -> cityTools.roadResult(command, result))) {
+        } else if (!network.cityCommand(command, result -> cityTools.roadResult(command, result), player.pose(network.id))) {
             notice = network.notice().isBlank() ? "Disconnected: reconnect to use city tools" : network.notice();
             cityTools.roadResult(command, notice);
         }
@@ -1206,7 +1206,10 @@ public class Main {
                 WorldVoxels.remember(local.edits,edit);
             });
             var horse = riding();
-            player.mount(
+            if (network != null && network.strictMovement) {
+                var correction = network.takeCorrection();
+                if (correction != null) player.correct(correction.pose(), correction.mount() != 0);
+            } else player.mount(
                     horse != null,
                     horse == null ? null : new Vector3f(horse.x(), horse.y(), horse.z()));
             if (isometric
@@ -1982,7 +1985,7 @@ public class Main {
                 world.apply(edit);
                 if (place) player.swing(true);
             }
-        } else if (network.edit(edit, player.pose(network.id), inventoryHud.selected)) {
+        } else if (network.editCaptured(edit, network.captureNow(player.pose(network.id)), inventoryHud.selected)) {
             if (network.chunkStream()) {
                 if (place) player.swing(true);
                 return;

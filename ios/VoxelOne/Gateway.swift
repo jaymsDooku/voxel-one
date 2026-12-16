@@ -80,9 +80,14 @@ final class Gateway {
         token=response.token
         return response.state
     }
-    private func pose(_ world:VoxelWorld)->[String:Any] {
+    func pose(_ world:VoxelWorld)->[String:Any] {
         sequence+=1
         return ["x":world.position.x,"y":world.position.y,"z":world.position.z,"yaw":world.yaw,"pitch":world.pitch,"sequence":sequence]
+    }
+    func capture(_ input:[String:Any]) async throws {
+        var movement = input
+        movement["capture"] = true
+        _ = try await post("move", movement)
     }
     func move(_ world:VoxelWorld) async throws {
         _ = try await post("move",pose(world))
