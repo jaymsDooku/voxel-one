@@ -34,15 +34,21 @@ A client cannot select legacy movement on a strict server.
   A new embedded pose goes through movement and fall damage before the action.
 * Tag 39 is a reliable private reply with generation, command, pose, horse ID and
   reason. Flight is encoded in the pose. Mount and dismount use server horse state.
+  Both the click pose and current player must be within five blocks to mount.
+  A dismount removes the seat offset from the fall origin and preserves damage.
   A fatal landing rotates the generation, releases the horse, keeps inventory and
   cancels the action. Reconnect creates another generation. The long bridge body
   ID and persistent account receipt sequence have their own lifetimes.
 * The server charges elapsed time up to 500 ms, starting with 150 ms of credit.
   Sprint limits are 8 m/s on foot, 12 mounted and 14 in flight. The flight limit
-  applies to the full three-dimensional path. Ground motion permits an 8 m/s
-  jump impulse, gravity of 24 m/s² and terminal fall of 30 m/s. Sweeps use
-  enclosing boxes over segments no longer than 1/16 block per axis and query
-  authoritative solid geometry. Walking and riding steps require headroom.
+  applies to the full three-dimensional path. The accepted jump and fall envelope
+  includes desktop physics (8 m/s jump, 24 m/s² gravity, 30 m/s terminal speed)
+  and phone physics (7.2 m/s, 20 m/s², 20 m/s). A corrected player must make
+  downward progress to resume falling from rest. This preserves the original
+  fall distance and grants no new jump. Sweeps use enclosing boxes over segments
+  no longer than 1/16 block per axis and query authoritative solid geometry.
+  Steps require headroom. Leaving a ledge can follow the clients' horizontal
+  movement followed by descent, with the full body swept on both legs.
 * Hold a client capture token with a delayed edit. A pose supplied to
   `captureNow` is a fresh prediction. A saved capture referencing a past sample
   stays bound to its generation and sample after eviction. On mobile, an action
@@ -51,9 +57,9 @@ A client cannot select legacy movement on a strict server.
 
 ## Verification
 
-Test revision `47c86d68f1992a79224a71c5de047feadbca8408` includes implementation
-`c66d3ddf3ceee85c6c78f228f30c20ca2a5be138` based on `2c32bab7`. Run from the repository root on Linux with JDK 21 targeting Java 17,
-Maven 3.9.11 and software GL.
+Test revision `76d4e592f182ecf51c85115764e142eb2221947b` includes the review
+fixes on the branch based on `2c32bab7`. Run from the repository root on Linux
+with JDK 21 targeting Java 17, Maven 3.9.11 and software GL.
 
 ```sh
 LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24 +extension GLX' \
@@ -61,9 +67,16 @@ LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24 +extension GLX' \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-All 95 tests passed with zero failures, errors or skips. Maven reported 9 player
-tests and 86 distribution tests, including 5 movement authority and 6 strict
-network tests. The complete reactor took 2 minutes 11 seconds.
+All 99 tests passed with zero failures, errors or skips. Maven reported 9 player
+tests and 90 distribution tests, including 7 movement authority and 8 strict
+network tests. The complete reactor took 2 minutes 37 seconds.
+
+Review regressions cover walking down a one-block ledge at 5 m/s with 50 ms
+samples, with separate wall and headroom checks. The 4 Hz fall fixture integrates
+ten 25 ms phone frames per sample through an 80-block drop, both continuously
+and after a correction and rejected hover. Two City TLS cases check a delayed
+ride after flying six blocks above the original click and a ten-block fall
+interrupted by dismount. The latter lands with 13 health out of 20.
 
 A prior run found that the thin-wall fixture specified a full stone ID with a
 sixteenth-block depth. The client correctly refused the malformed edit. The test
