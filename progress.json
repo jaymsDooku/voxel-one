@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "project": "Voxel One",
-  "updatedAt": "2026-12-16T19:33:57+00:00",
+  "updatedAt": "2026-12-16T19:56:55+00:00",
   "release": {
     "name": "Playtest 28",
     "url": "https://github.com/jaymsDooku/voxel-one/releases/tag/playtest-28",
@@ -9584,11 +9584,21 @@
           "kind": "link",
           "label": "12-world repeat",
           "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49885795210"
+        },
+        {
+          "kind": "link",
+          "label": "3,000 clients",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49885795210"
+        },
+        {
+          "kind": "link",
+          "label": "40 worlds",
+          "url": "https://github.com/jaymsDooku/voxel-one/actions/runs/49890602036"
         }
       ],
       "status": "in_progress",
-      "note": "A 12-world attempt stopped during warm-up on a stale position. Keeping clients active while waiting for the synchronized start passed two local repeats. Rerunning with the original freshness threshold and a new delivery check.",
-      "updatedAt": "2026-12-16T19:33:57+00:00"
+      "note": "12 worlds passed with 3,000 active clients, 7.2M moves and 28,800 edits. Verified the 500 affected clients recovered in 99.803 seconds. Started the 40-world workload with on-demand replacement.",
+      "updatedAt": "2026-12-16T19:56:55+00:00"
     }
   ],
   "website": "https://voxel-one.jamesleaver1.chatgpt.site"
