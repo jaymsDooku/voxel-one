@@ -25,6 +25,24 @@ class CrowdViewTest {
     }
     static double length(Protocol.Pose p){return Math.sqrt(p.x()*p.x()+p.y()*p.y()+p.z()*p.z());}
 
+    @Test void reliableAdmissionMatchesFullRankAtTiesAndOverflow(){
+        var roster=new HashMap<Integer,Protocol.Pose>();
+        var work=new CrowdWork();
+        var random=new Random(236);
+        for(int count=1;count<=255;count++){
+            int x=count%4==0?16:random.nextInt(48);
+            roster.put(count,new Protocol.Pose(count,x,0,0,0,0));
+            var selected=DetailBudget.rank(eye,roster.keySet(),roster::get);
+            for(var actor:roster.values()){
+                assertEquals(selected.containsKey(actor.id()),
+                        DetailBudget.includes(eye,actor,roster.keySet(),roster::get,work));
+            }
+        }
+        assertTrue(work.probed>0);
+        var gone=roster.remove(1);
+        assertFalse(DetailBudget.includes(eye,gone,roster.keySet(),roster::get,work));
+    }
+
     @Test void overflowStillInteracts(){
         var roster=new HashMap<Integer,Protocol.Pose>();
         var index=new SpatialIndex(roster::get);

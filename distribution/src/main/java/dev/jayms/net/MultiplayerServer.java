@@ -1140,13 +1140,14 @@ public final class MultiplayerServer implements AutoCloseable {
         var view = DetailBudget.rank(receiver.pose, eligible, id -> peers.get(id).pose);
         spatial.work.ranked += eligible.size();
         spatial.work.rankNanos += System.nanoTime() - start;
+        var send = new ArrayList<Packet>(view.size());
         var sent = receiver.sent;
         var it = sent.keySet().iterator();
         while (it.hasNext()) {
             int id = it.next();
             if (!view.containsKey(id)) {
                 it.remove();
-                receiver.enqueue(leaveFrame(peers.get(id)));
+                send.add(leaveFrame(peers.get(id)));
             }
         }
         int near = 0;
@@ -1156,13 +1157,14 @@ public final class MultiplayerServer implements AutoCloseable {
             boolean far = entry.getValue();
             if (!far) near++;
             if (!sent.containsKey(id)) {
-                receiver.enqueue(joinFrame(actor));
+                send.add(joinFrame(actor));
                 sent.put(id, actor.latest);
             } else if (tick && actor.latest != sent.get(id) && DetailBudget.due(far, id, detailTick)) {
-                receiver.enqueue(far ? actor.distant : actor.latest);
+                send.add(far ? actor.distant : actor.latest);
                 sent.put(id, actor.latest);
             }
         }
+        receiver.enqueueDetail(send);
         spatial.work.refreshNanos += System.nanoTime() - start;
         if (tick) streams.visibility(near, view.size()-near);
     }
@@ -1198,7 +1200,14 @@ public final class MultiplayerServer implements AutoCloseable {
             if (profile.detail()) {
                 if (!replaceable) {
                     var receiver = peers.get(other);
-                    if (!receiver.sent.containsKey(id)) refresh(receiver, false);
+                    if (!receiver.sent.containsKey(id)) {
+                        long start = System.nanoTime();
+                        boolean include = DetailBudget.includes(receiver.pose, peer.pose,
+                                subscriptions.current(other).players(), key -> peers.get(key).pose, spatial.work);
+                        spatial.work.probeNanos += System.nanoTime()-start;
+                        if (!include) continue;
+                        refresh(receiver, false);
+                    }
                     if (receiver.sent.containsKey(id)) {
                         receiver.enqueue(move);
                         receiver.sent.put(id, move);
@@ -1768,6 +1777,21 @@ public final class MultiplayerServer implements AutoCloseable {
         }
 
         void enqueue(Event e) { enqueue(packet(e, false)); }
+
+        // One FIFO job per receiver. Preserve leave/join/move order, all
+        // retained byte charges and individual Outbox replacement fences.
+        void enqueueDetail(List<Packet> packets) {
+            if (packets.isEmpty()) return;
+            var batch = List.copyOf(packets);
+            long bytes = 0;
+            for (var packet : batch) bytes += packet.charge;
+            schedule(bytes, () -> {
+                for (var packet : batch) {
+                    if (box.stopped()) break;
+                    deliver(packet.frame());
+                }
+            });
+        }
 
         void enqueue(Packet packet) {
             schedule(packet.charge, () -> deliver(packet.frame()));

@@ -290,9 +290,12 @@ public final class Plaza extends MixedTrial {
         // Keep desktop connections live while the gateway scans the final floor.
         for(int i:mobiles){
             drain(n);
+            phones[i].open(port); // previous keep-alive may have expired during settlement
             phones[i].state();
             check(phones[i].count()==0 && ((List<?>)phones[i].previous.get("drops")).isEmpty(),"phone settlement");
         }
+        data.put("receiptMs",receipt.report());
+        data.put("edits",edits);data.put("blocked",blocked);data.put("pickupsWon",pickups);
         data.put("phonesDrained",mobiles.size());
         log("measured",data);
         render.capture(this);
