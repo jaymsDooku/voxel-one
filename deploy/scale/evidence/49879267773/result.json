@@ -1,0 +1,389 @@
+{
+  "active": {
+    "dispatchMs": {
+      "pooled": {
+        "count": 240000,
+        "max": 16,
+        "p50": 1,
+        "p95": 1,
+        "p99": 2
+      },
+      "worlds": {
+        "0": {
+          "count": 120000,
+          "max": 13,
+          "p50": 1,
+          "p95": 1,
+          "p99": 1
+        },
+        "1": {
+          "count": 120000,
+          "max": 16,
+          "p50": 1,
+          "p95": 1,
+          "p99": 2
+        }
+      },
+      "worst": {
+        "max": {
+          "value": 16,
+          "world": 1
+        },
+        "p50": {
+          "value": 1,
+          "world": 0
+        },
+        "p95": {
+          "value": 1,
+          "world": 0
+        },
+        "p99": {
+          "value": 2,
+          "world": 1
+        }
+      }
+    },
+    "editsMs": {
+      "pooled": {
+        "count": 960,
+        "max": 254,
+        "p50": 126,
+        "p95": 251,
+        "p99": 251
+      },
+      "worlds": {
+        "0": {
+          "count": 480,
+          "max": 252,
+          "p50": 126,
+          "p95": 251,
+          "p99": 251
+        },
+        "1": {
+          "count": 480,
+          "max": 254,
+          "p50": 126,
+          "p95": 251,
+          "p99": 251
+        }
+      },
+      "worst": {
+        "max": {
+          "value": 254,
+          "world": 1
+        },
+        "p50": {
+          "value": 126,
+          "world": 0
+        },
+        "p95": {
+          "value": 251,
+          "world": 0
+        },
+        "p99": {
+          "value": 251,
+          "world": 0
+        }
+      }
+    },
+    "loginMs": {
+      "pooled": {
+        "count": 500,
+        "max": 1171,
+        "p50": 582,
+        "p95": 786,
+        "p99": 1083
+      },
+      "worlds": {
+        "0": {
+          "count": 250,
+          "max": 1171,
+          "p50": 585,
+          "p95": 785,
+          "p99": 1080
+        },
+        "1": {
+          "count": 250,
+          "max": 1140,
+          "p50": 580,
+          "p95": 787,
+          "p99": 1132
+        }
+      },
+      "worst": {
+        "max": {
+          "value": 1171,
+          "world": 0
+        },
+        "p50": {
+          "value": 585,
+          "world": 0
+        },
+        "p95": {
+          "value": 787,
+          "world": 1
+        },
+        "p99": {
+          "value": 1132,
+          "world": 1
+        }
+      }
+    },
+    "lookupUs": {
+      "pooled": {
+        "count": 500,
+        "max": 4917,
+        "p50": 169,
+        "p95": 215,
+        "p99": 2181
+      },
+      "worlds": {
+        "0": {
+          "count": 250,
+          "max": 4917,
+          "p50": 169,
+          "p95": 208,
+          "p99": 3593
+        },
+        "1": {
+          "count": 250,
+          "max": 2194,
+          "p50": 169,
+          "p95": 233,
+          "p99": 1109
+        }
+      },
+      "worst": {
+        "max": {
+          "value": 4917,
+          "world": 0
+        },
+        "p50": {
+          "value": 169,
+          "world": 0
+        },
+        "p95": {
+          "value": 233,
+          "world": 1
+        },
+        "p99": {
+          "value": 3593,
+          "world": 0
+        }
+      }
+    },
+    "metrics": {
+      "0": {
+        "begin": 1797447909000,
+        "checkpoint": {
+          "bytes": 141176,
+          "sessions": 250,
+          "us": 15499
+        },
+        "elapsedMs": 37961,
+        "launchUs": 1492566,
+        "minPeer": 64,
+        "network": {
+          "down": 6706806,
+          "lagUs": 26590,
+          "up": 568925
+        },
+        "spreadMs": 37471,
+        "steadyNetwork": {
+          "down": 35800974,
+          "lagUs": 15040,
+          "up": 10005998
+        }
+      },
+      "1": {
+        "begin": 1797447909000,
+        "checkpoint": {
+          "bytes": 141176,
+          "sessions": 250,
+          "us": 14651
+        },
+        "elapsedMs": 37827,
+        "launchUs": 1495023,
+        "minPeer": 64,
+        "network": {
+          "down": 6652990,
+          "lagUs": 13970,
+          "up": 567250
+        },
+        "spreadMs": 37278,
+        "steadyNetwork": {
+          "down": 35799042,
+          "lagUs": 16020,
+          "up": 10006244
+        }
+      }
+    }
+  },
+  "attempt": "1",
+  "epoch": 1797448179000,
+  "finish": 1797448549000,
+  "handoffMs": 15481,
+  "head": "e2ed530372e380bcb80e7830b03f44e984806f0c",
+  "hz": 8,
+  "mode": "pilot",
+  "reconnectNetwork": {
+    "down": 15132561,
+    "lagUs": 14838,
+    "up": 1310378
+  },
+  "recoveryMs": 99843,
+  "resources": {
+    "0": {
+      "cpuMs": 712690,
+      "observedMs": 55011,
+      "provisionUs": 30098525,
+      "rssKiB": 1228348,
+      "steadyCores": 1.254,
+      "threads": 2040
+    },
+    "restore": {
+      "cpuMs": 550130,
+      "provisionUs": 31472373,
+      "rssKiB": 1066104,
+      "threads": 2039
+    },
+    "standby": {
+      "cpuMs": 312060,
+      "provisionUs": 29030871,
+      "rssKiB": 1194380,
+      "threads": 2040
+    }
+  },
+  "restored": {
+    "loginMs": {
+      "pooled": {
+        "count": 500,
+        "max": 975,
+        "p50": 400,
+        "p95": 598,
+        "p99": 702
+      },
+      "worlds": {
+        "0": {
+          "count": 250,
+          "max": 936,
+          "p50": 400,
+          "p95": 587,
+          "p99": 705
+        },
+        "1": {
+          "count": 250,
+          "max": 975,
+          "p50": 400,
+          "p95": 604,
+          "p99": 702
+        }
+      },
+      "worst": {
+        "max": {
+          "value": 975,
+          "world": 1
+        },
+        "p50": {
+          "value": 400,
+          "world": 0
+        },
+        "p95": {
+          "value": 604,
+          "world": 1
+        },
+        "p99": {
+          "value": 705,
+          "world": 0
+        }
+      }
+    },
+    "lookupUs": {
+      "pooled": {
+        "count": 500,
+        "max": 2386,
+        "p50": 123,
+        "p95": 290,
+        "p99": 465
+      },
+      "worlds": {
+        "0": {
+          "count": 250,
+          "max": 2386,
+          "p50": 122,
+          "p95": 274,
+          "p99": 368
+        },
+        "1": {
+          "count": 250,
+          "max": 1490,
+          "p50": 125,
+          "p95": 296,
+          "p99": 1048
+        }
+      },
+      "worst": {
+        "max": {
+          "value": 2386,
+          "world": 0
+        },
+        "p50": {
+          "value": 125,
+          "world": 1
+        },
+        "p95": {
+          "value": 296,
+          "world": 1
+        },
+        "p99": {
+          "value": 1048,
+          "world": 1
+        }
+      }
+    },
+    "metrics": {
+      "0": {
+        "begin": 1797448349000,
+        "checkpoint": {
+          "bytes": 141176,
+          "sessions": 250,
+          "us": 10503
+        },
+        "elapsedMs": 45244,
+        "launchUs": 1581630,
+        "minPeer": 64,
+        "network": {
+          "down": 7567947,
+          "lagUs": 14838,
+          "up": 645513
+        },
+        "spreadMs": 44743
+      },
+      "1": {
+        "begin": 1797448349000,
+        "checkpoint": {
+          "bytes": 141176,
+          "sessions": 250,
+          "us": 9687
+        },
+        "elapsedMs": 45270,
+        "launchUs": 1581388,
+        "minPeer": 64,
+        "network": {
+          "down": 7564614,
+          "lagUs": 14530,
+          "up": 664865
+        },
+        "spreadMs": 44772
+      }
+    }
+  },
+  "run": "49879267773",
+  "sessions": 500,
+  "steadyEnd": 1797448239000,
+  "steadyNetwork": {
+    "down": 71600016,
+    "lagUs": 16020,
+    "up": 20012242
+  }
+}

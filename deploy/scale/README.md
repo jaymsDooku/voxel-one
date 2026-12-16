@@ -1,5 +1,7 @@
 # NET-19 · Packed Sandbox fleet trial
 
+[NET-19 results and replay](NET-19.md) cover the hosted 10,000-client trial, including the failed cold replacement.
+
 The [NET-18 soak](../fleet/NET-18.md) verified two hours of concurrent
 movement at 8 × 125. Its edit p95 missed 150 ms by one histogram bucket.
 The scale experiment uses shorter windows and reports latency separately.
